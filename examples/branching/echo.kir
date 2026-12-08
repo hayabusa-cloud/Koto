@@ -1,0 +1,15 @@
+[
+  "koto/ir/1",
+  "resource buffer payload;\nsession ?Bool.!Bool.end;\nrecv Bool as reply;\nif reply {\n  send reply;\n  close;\n  release payload;\n  return reply;\n} else {\n  send reply;\n  close;\n  release payload;\n  return reply;\n}\n",
+  [
+    ["branch",1,5],
+    ["send",true,2],
+    ["close",3],
+    ["release",0,4],
+    ["return",true],
+    ["send",false,6],
+    ["close",7],
+    ["release",0,8],
+    ["return",false]
+  ]
+]

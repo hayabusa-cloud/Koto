@@ -1,0 +1,13 @@
+{
+  "format": "koto/link/1",
+  "roles": [
+    {"name": "desk0", "source": "home/role.koto", "peers": ["desk1", "desk1", "desk1", "desk1", "desk1", "desk7", "desk7", "desk7", "desk7", "desk7"]},
+    {"name": "desk1", "source": "home/role.koto", "peers": ["desk2", "desk2", "desk2", "desk2", "desk2", "desk0", "desk0", "desk0", "desk0", "desk0"]},
+    {"name": "desk2", "source": "away/role.koto", "peers": ["desk3", "desk3", "desk3", "desk3", "desk3", "desk1", "desk1", "desk1", "desk1", "desk1"]},
+    {"name": "desk3", "source": "home/role.koto", "peers": ["desk4", "desk4", "desk4", "desk4", "desk4", "desk2", "desk2", "desk2", "desk2", "desk2"]},
+    {"name": "desk4", "source": "home/role.koto", "peers": ["desk5", "desk5", "desk5", "desk5", "desk5", "desk3", "desk3", "desk3", "desk3", "desk3"]},
+    {"name": "desk5", "source": "away/role.koto", "peers": ["desk6", "desk6", "desk6", "desk6", "desk6", "desk4", "desk4", "desk4", "desk4", "desk4"]},
+    {"name": "desk6", "source": "home/role.koto", "peers": ["desk7", "desk7", "desk7", "desk7", "desk7", "desk5", "desk5", "desk5", "desk5", "desk5"]},
+    {"name": "desk7", "source": "home/role.koto", "peers": ["desk0", "desk0", "desk0", "desk0", "desk0", "desk6", "desk6", "desk6", "desk6", "desk6"]}
+  ]
+}

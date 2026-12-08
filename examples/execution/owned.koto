@@ -1,0 +1,9 @@
+resource buffer held;
+resource buffer spare;
+session none;
+let pending = held;
+let available = spare;
+release available;
+let final = pending;
+release final;
+return ();

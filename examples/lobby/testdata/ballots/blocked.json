@@ -1,0 +1,5 @@
+{
+  "format": "koto/fifo-cut/1",
+  "default_slots": 4,
+  "positions": {"desk0": 4, "desk1": 4, "desk2": 4, "desk3": 4, "desk4": 4, "desk5": 4, "desk6": 4, "desk7": 4}
+}

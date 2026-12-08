@@ -1,0 +1,7 @@
+resource buffer ballot;
+session !Bool.?Bool.end;
+send true;
+recv Bool as result;
+close;
+release ballot;
+return result;

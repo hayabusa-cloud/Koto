@@ -1,0 +1,169 @@
+// Copyright 2026 Hayabusa Cloud Co., Ltd.
+// SPDX-License-Identifier: MIT
+
+package targets_test
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"code.hybscloud.com/koto"
+	"code.hybscloud.com/koto/internal/lang"
+)
+
+// The expected triples are written from the two source contracts. The
+// native checks exercise each address and every commitment/Boolean class.
+type row struct{ offer, yes, no int }
+
+func assertions(rows []row, prefix string) string {
+	var b strings.Builder
+	for pc := -1; pc <= len(rows); pc++ {
+		valid := pc >= 0 && pc < len(rows)
+		offer := -1
+		if valid {
+			offer = rows[pc].offer
+		}
+		fmt.Fprintf(&b, "%sKotoOffer(%d) == %d &&\n", prefix, pc, offer)
+		for committed := range 2 {
+			for received := range 2 {
+				next := -1
+				if valid {
+					switch {
+					case committed == 0:
+						next = pc
+					case received == 1:
+						next = rows[pc].yes
+					default:
+						next = rows[pc].no
+					}
+				}
+				fmt.Fprintf(&b, "%sKotoNext(%d,%d,%d) == %d &&\n", prefix, pc, committed, received, next)
+			}
+		}
+	}
+	return b.String() + "true"
+}
+
+func run(t *testing.T, dir, tool string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), tool, args...)
+	cmd.Dir = dir
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s %v: %v\n%s", tool, args, err, output)
+	}
+	return string(output)
+}
+
+func write(t *testing.T, dir, name, data string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func execute(t *testing.T, dir, ext string, rows []row) {
+	t.Helper()
+	switch ext {
+	case "go":
+		write(t, dir, "endpoint_test.go", "package endpoint\nimport \"testing\"\nfunc TestABI(t *testing.T) { if !("+assertions(rows, "")+") { t.Fatal(\"address or offer\") } }")
+		run(t, dir, "go", "test", "endpoint.go", "endpoint_test.go")
+	case "hpp":
+		write(t, dir, "probe.cpp", "#include \"endpoint.hpp\"\nint main(){ return ("+assertions(rows, "koto::")+") ? 0 : 1; }")
+		probe := filepath.Join(dir, "probe")
+		run(t, dir, "c++", "-std=c++17", "-Wall", "-Werror", "-o", probe, "probe.cpp")
+		run(t, dir, probe)
+	case "cs":
+		write(t, dir, "Probe.cs", "public class Probe { public static int Main(){ return ("+assertions(rows, "KotoEndpoint.")+") ? 0 : 1; }}")
+		runCSharp(t, dir)
+	case "ts", "wasm":
+		load := "import {KotoOffer,KotoNext} from './endpoint.ts';\n"
+		if ext == "wasm" {
+			load = "import {readFileSync} from 'node:fs';\nconst {instance} = await WebAssembly.instantiate(readFileSync(new URL('./endpoint.wasm',import.meta.url)));\nconst {KotoOffer,KotoNext}=instance.exports;\n"
+		}
+		write(t, dir, "probe.mjs", load+"if (!("+assertions(rows, "")+")) process.exit(1);\n")
+		run(t, dir, "node", "probe.mjs")
+	default:
+		t.Fatalf("unknown target extension %q", ext)
+	}
+}
+
+func runCSharp(t *testing.T, dir string) {
+	t.Helper()
+	sdks := strings.Fields(run(t, dir, "dotnet", "--version"))
+	if len(sdks) == 0 {
+		t.Fatal("the C# probe requires a .NET SDK")
+	}
+	major, _, _ := strings.Cut(sdks[0], ".")
+	if _, err := strconv.Atoi(major); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "probe.csproj", `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net`+major+`.0</TargetFramework></PropertyGroup></Project>`)
+	write(t, dir, "NuGet.Config", `<configuration><packageSources><clear/></packageSources></configuration>`)
+	run(t, dir, "dotnet", "run", "--project", "probe.csproj")
+}
+
+func TestNativeTargets(t *testing.T) {
+	selected := os.Getenv("KOTO_NATIVE_TARGETS")
+	if selected == "" {
+		if os.Getenv("KOTO_REQUIRE_LEAN") != "1" {
+			t.Skip("select installed target toolchains with KOTO_NATIVE_TARGETS=go,hpp,cs,ts,wasm")
+		}
+		selected = "go"
+	}
+	root := t.TempDir()
+	if err := os.CopyFS(root, koto.ProofFiles()); err != nil {
+		t.Fatal(err)
+	}
+	run(t, root, "lake", "build", "Proof")
+	echo, err := os.ReadFile(filepath.Join("..", "branching", "echo.kir"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const unit = "resource fd a; resource buffer b; session !Unit.?Unit.?Bool.end; let stored = b; send (); recv Unit; recv Bool; close; let final = stored; release final; release a; return ();"
+	unitImage := lang.EncodeImage(unit, []lang.Instruction{
+		{Kind: "action", Action: lang.Action{Kind: "send", Value: lang.Value{Type: lang.Unit}}, Next: 1},
+		{Kind: "action", Action: lang.Action{Kind: "recv", Payload: lang.Unit}, Next: 2},
+		{Kind: "action", Action: lang.Action{Kind: "recv", Payload: lang.Bool}, Next: 3},
+		{Kind: "action", Action: lang.Action{Kind: "close"}, Next: 4},
+		{Kind: "action", Action: lang.Action{Kind: "release", Resource: 1}, Next: 5},
+		{Kind: "action", Action: lang.Action{Kind: "release", Resource: 0}, Next: 6},
+		{Kind: "return", Value: lang.Value{Type: lang.Unit}},
+	})
+	for _, tc := range []struct {
+		name  string
+		image []byte
+		rows  []row
+	}{
+		{"branch", echo, []row{{7, 1, 5}, {5, 2, 2}, {8, 3, 3}, {9, 4, 4}, {2, 4, 4}, {4, 6, 6}, {8, 7, 7}, {9, 8, 8}, {1, 8, 8}}},
+		{"unit", unitImage, []row{{3, 1, 1}, {6, 2, 2}, {7, 3, 3}, {8, 4, 4}, {10, 5, 5}, {9, 6, 6}, {0, 6, 6}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			image := filepath.Join(dir, "input.kir")
+			write(t, dir, "input.kir", string(tc.image))
+			e, err := lang.ReadEndpoint(image, tc.image)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tree, out, err := e.Elaborate()
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, dir, "Target.lean", lang.TargetCertificate(e, tree, out, e.Image))
+			for _, ext := range strings.Split(selected, ",") {
+				t.Run(ext, func(t *testing.T) {
+					output := t.TempDir()
+					run(t, root, "lake", "env", "lean", "--run", filepath.Join(dir, "Target.lean"), image, filepath.Join(output, "endpoint."+ext))
+					execute(t, output, ext, tc.rows)
+				})
+			}
+		})
+	}
+	testUtilities(t, root, strings.Split(selected, ","))
+}

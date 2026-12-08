@@ -1,0 +1,5 @@
+session !Bool.?Bool.end;
+send false;
+recv Bool as receipt;
+close;
+return receipt;

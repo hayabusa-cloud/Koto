@@ -1,0 +1,45 @@
+{
+  "format": "koto/F_seq/1",
+  "source_sha256": "4e25471d1caa8c37aceffaa1041bbb2d02f3de7d70a0f6544ea0cbb003149b2a",
+  "binding_sha256": "289769cff94c8b60441048cd2348ccf72122e153792c1d88b614f9127d5b5e96",
+  "target_sha256": "5a6f158b4c898f3bd74505737fc128e667004b6a5db2343526ddb64d980f3d58",
+  "proof": {
+    "toolchain": "leanprover/lean4:v4.35.0",
+    "inputs_sha256": "a085a672c6a3b39bc9b4b5923297f0dd6ff2d78da51e723deda416fd6468a6c3",
+    "certificate_sha256": "71ac9d709b240bf7077c7a97366dacbf22116bf157c1f17eaeeb1fb990bb2137"
+  },
+  "host_typing": {
+    "package": "code.hybscloud.com/koto/examples/compiler/exchange",
+    "methods": {
+      "close": "func() (uint64, error)",
+      "recv.unit": "func() (uint64, error)",
+      "release.payload": "func() (uint64, error)",
+      "send.bool": "func(value bool) (uint64, error)"
+    },
+    "source_sha256": {
+      "direct.go": "589fa137aa551710ed25e52dc84fc1efc14843cade77c2490887e41add923be3",
+      "host.go": "bef4976bcae58e8a1c31bfdeae87e54ae30024f3f9d9e6381d89e99a608923a3"
+    },
+    "goos": "linux",
+    "goarch": "amd64"
+  },
+  "residual": {
+    "Resources": null,
+    "Session": [],
+    "HasSession": false
+  },
+  "checked": [
+    "source typing and residual obligations",
+    "flat target image",
+    "abstract machine preservation",
+    "conditional polling bound in the checked model",
+    "direct Go control skeleton",
+    "concrete Go host signatures"
+  ],
+  "assumptions": [
+    "host methods refine the action contracts",
+    "single owner; no copying after use or concurrent polling",
+    "same host and resource identities across polls",
+    "Go compiler and target recognizer correspondence"
+  ]
+}

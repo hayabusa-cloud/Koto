@@ -1,0 +1,15 @@
+resource buffer ballot;
+session !Bool.!Bool.!Bool.!Bool.!Bool.?Bool.?Bool.?Bool.?Bool.?Bool.end;
+send true;
+send false;
+send true;
+send false;
+send true;
+recv Bool;
+recv Bool;
+recv Bool;
+recv Bool;
+recv Bool as tie;
+close;
+release ballot;
+return tie;

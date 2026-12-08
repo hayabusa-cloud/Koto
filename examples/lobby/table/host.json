@@ -1,0 +1,11 @@
+{
+  "package": "table",
+  "machine": "Role",
+  "host": "Host",
+  "methods": {
+    "send.bool": "SendBool",
+    "recv.bool": "ReceiveBool",
+    "close": "Close",
+    "release.ballot": "ReleaseBallot"
+  }
+}

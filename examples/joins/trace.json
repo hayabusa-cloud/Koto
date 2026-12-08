@@ -1,0 +1,16 @@
+{
+  "requests": [{"token": 9, "generation": 1, "loans": ["left"]}],
+  "events": [
+    {"kind": "admit", "token": 9, "generation": 1},
+    {"kind": "poll", "progress": 0, "control": "wouldBlock", "value": true},
+    {"kind": "poll", "progress": 0, "control": "errMore", "value": true},
+    {"kind": "poll", "progress": 0, "control": "ok", "value": false},
+    {"kind": "poll", "progress": 0, "control": "ok"},
+    {"kind": "result", "token": 9, "generation": 1},
+    {"kind": "cqe", "token": 9, "generation": 1, "more": true},
+    {"kind": "poll", "progress": 0, "control": "ok"},
+    {"kind": "cqe", "token": 9, "generation": 1, "more": false},
+    {"kind": "poll", "progress": 0, "control": "ok"},
+    {"kind": "poll", "progress": 0, "control": "ok"}
+  ]
+}

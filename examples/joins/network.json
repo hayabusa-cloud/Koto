@@ -1,0 +1,7 @@
+{
+  "format": "koto/link/1",
+  "roles": [
+    {"name": "ballot", "source": "vote.koto"},
+    {"name": "voter", "source": "peer.koto"}
+  ]
+}

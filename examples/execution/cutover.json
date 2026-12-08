@@ -1,0 +1,38 @@
+{
+  "max_noncommitting": 1,
+  "requests": [
+    {"token": 7, "generation": 1, "loans": ["home", "away"]},
+    {"token": 8, "generation": 1, "loans": ["home"]}
+  ],
+  "events": [
+    {"kind": "admit", "token": 7, "generation": 1},
+    {"kind": "poll", "control": "ok", "progress": 0, "value": true},
+    {"kind": "poll", "control": "ok", "progress": 0},
+    {"kind": "cqe", "token": 7, "generation": 1, "more": false},
+    {"kind": "admit", "token": 8, "generation": 1},
+    {"kind": "poll", "control": "wouldBlock", "progress": 0},
+    {"kind": "cqe", "token": 8, "generation": 1, "more": false},
+    {"kind": "poll", "control": "ok", "progress": 0},
+    {"kind": "poll", "control": "ok", "progress": 0}
+  ],
+  "cutover": [
+    {"op": "host", "event": 0},
+    {"op": "poll", "ticket": 0, "event": 1},
+    {"op": "take"},
+    {"op": "poll", "ticket": 0, "event": 1},
+    {"op": "poll", "ticket": 2, "event": 2},
+    {"op": "poll", "ticket": 3, "event": 7},
+    {"op": "host", "event": 3},
+    {"op": "host", "event": 4},
+    {"op": "poll", "ticket": 3, "event": 7},
+    {"op": "poll", "ticket": 3, "event": 5},
+    {"op": "poll", "ticket": 3, "event": 5},
+    {"op": "host", "event": 6},
+    {"op": "take"},
+    {"op": "poll", "ticket": 5, "event": 7},
+    {"op": "take"},
+    {"op": "poll", "ticket": 5, "event": 7},
+    {"op": "poll", "ticket": 7, "event": 8},
+    {"op": "poll", "ticket": 7, "event": 8}
+  ]
+}

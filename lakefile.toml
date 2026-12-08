@@ -1,0 +1,9 @@
+name = "koto"
+version = "0.1.0"
+defaultTargets = ["Proof", "Proof.Audit"]
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Proof"

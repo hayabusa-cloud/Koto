@@ -1,0 +1,7 @@
+resource buffer payload;
+session !Bool.?Unit.end;
+send true;
+recv Unit;
+close;
+release payload;
+return true;

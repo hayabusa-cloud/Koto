@@ -1,0 +1,22 @@
+{
+  "requests": [
+    {"token": 7, "generation": 1, "loans": ["payload"], "entry": "Archive"},
+    {"token": 8, "generation": 1, "loans": [], "entry": "Mark"}
+  ],
+  "permissions": [
+    {"after": 0, "op": "grant", "site": "east", "key": {"token": 7, "generation": 1}},
+    {"after": 0, "op": "grant", "site": "west", "key": {"token": 7, "generation": 1}},
+    {"after": 0, "op": "seal", "site": "east"},
+    {"after": 0, "op": "report", "site": "east", "keys": [{"token": 7, "generation": 1}]},
+    {"after": 1, "op": "deliver", "site": "east", "key": {"token": 7, "generation": 1}},
+    {"after": 3, "op": "learn", "key": {"token": 7, "generation": 1}}
+  ],
+  "events": [
+    {"kind": "poll", "progress": 0, "control": "wouldBlock"},
+    {"kind": "admit", "token": 7, "generation": 1},
+    {"kind": "cqe", "token": 7, "generation": 1, "more": false},
+    {"kind": "poll", "progress": 0, "control": "ok"},
+    {"kind": "admit", "token": 8, "generation": 1},
+    {"kind": "cqe", "token": 8, "generation": 1, "more": false}
+  ]
+}

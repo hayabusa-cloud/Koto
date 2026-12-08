@@ -1,0 +1,19 @@
+[
+  "koto/ir/1",
+  "resource buffer ballot;\nsession ?Bool.?Bool.!Bool.!Bool.end;\nrecv Bool as left;\nrecv Bool;\nlet ready = left;\nsend ready;\nsend ready;\nclose;\nrelease ballot;\nreturn ready;\n",
+  [
+    ["branch",12,6],
+    ["return",false],
+    ["release",0,1],
+    ["close",2],
+    ["send",false,3],
+    ["send",false,4],
+    ["recv","Bool",5],
+    ["return",true],
+    ["release",0,7],
+    ["close",8],
+    ["send",true,9],
+    ["send",true,10],
+    ["recv","Bool",11]
+  ]
+]

@@ -1,0 +1,277 @@
+// Copyright 2026 Hayabusa Cloud Co., Ltd.
+// SPDX-License-Identifier: MIT
+
+// Package verify checks each compilation in a fresh product-owned Lean project.
+package verify
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"code.hybscloud.com/koto"
+	"code.hybscloud.com/koto/internal/process"
+)
+
+type Evidence struct {
+	Toolchain         string `json:"toolchain"`
+	InputsSHA256      string `json:"inputs_sha256"`
+	CertificateSHA256 string `json:"certificate_sha256"`
+}
+
+func Digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
+
+// Identity identifies the pinned inputs and certificate without accepting a proof.
+func Identity(certificate string) (Evidence, error) {
+	var evidence Evidence
+	inputs := koto.ProofFiles()
+	selector, err := fs.ReadFile(inputs, "lean-toolchain")
+	if err != nil {
+		return evidence, err
+	}
+	evidence.Toolchain = strings.TrimSpace(string(selector))
+	hash := sha256.New()
+	err = fs.WalkDir(inputs, ".", func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || entry.IsDir() {
+			return walkErr
+		}
+		data, err := fs.ReadFile(inputs, path)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(hash, "%s\x00%d\x00", path, len(data))
+		hash.Write(data)
+		return nil
+	})
+	if err != nil {
+		return evidence, err
+	}
+	evidence.InputsSHA256 = hex.EncodeToString(hash.Sum(nil))
+	evidence.CertificateSHA256 = Digest([]byte(certificate))
+	return evidence, nil
+}
+
+func Check(ctx context.Context, certificate string) (Evidence, error) {
+	return CheckImage(ctx, certificate, nil)
+}
+
+// CheckImage additionally runs the certificate's Lean reader on the supplied file.
+func CheckImage(ctx context.Context, certificate string, image []byte) (Evidence, error) {
+	return replay(ctx, certificate, image, nil, nil)
+}
+
+// RenderRetryPolicy reopens the proposed policy and any portable endpoint image,
+// then reads the decision computed at the certified cut.
+func RenderRetryPolicy(ctx context.Context, certificate string, image, policy []byte) ([]byte, Evidence, error) {
+	target := renderedTarget{filename: "decision.json"}
+	evidence, err := replay(ctx, certificate, image, policy, &target)
+	return target.data, evidence, err
+}
+
+// CheckImageSource also supplies the original source bytes to the Lean image reader.
+func CheckImageSource(ctx context.Context, certificate string, image, source []byte) (Evidence, error) {
+	return replay(ctx, certificate, image, source, nil)
+}
+
+// CheckReplacement independently reads both captured layouts in one Lean replay.
+func CheckReplacement(ctx context.Context, certificate string, oldImage, newImage []byte) (Evidence, error) {
+	return replay(ctx, certificate, oldImage, newImage, nil)
+}
+
+// RenderRelocationTable reads both images in Lean before obtaining any rows.
+func RenderRelocationTable(ctx context.Context, certificate string, oldImage, newImage []byte) ([]byte, error) {
+	target := renderedTarget{filename: "resume.json"}
+	_, err := replay(ctx, certificate, oldImage, newImage, &target)
+	return target.data, err
+}
+
+// RenderUtilityBindings checks the captured source and WebAssembly bytes before
+// reading the inferred callback names in the module's import order.
+func RenderUtilityBindings(ctx context.Context, certificate string, source, wasm []byte) ([]byte, error) {
+	target := renderedTarget{filename: "bindings.json"}
+	_, err := replay(ctx, certificate, source, wasm, &target)
+	return target.data, err
+}
+
+// RenderRoleChange reopens the two manifests and their named inputs in Lean.
+func RenderRoleChange(ctx context.Context, certificate, network, request string) ([]byte, Evidence, error) {
+	target := renderedTarget{filename: "change.json"}
+	for _, path := range []string{network, request} {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return nil, Evidence{}, err
+		}
+		target.externalInputs = append(target.externalInputs, abs)
+	}
+	evidence, err := replay(ctx, certificate, nil, nil, &target)
+	return target.data, evidence, err
+}
+
+// RenderSpecialization obtains the checked expression and its source call count.
+func RenderSpecialization(ctx context.Context, certificate string, image []byte) ([]byte, error) {
+	target := renderedTarget{filename: "expression.json"}
+	_, err := replay(ctx, certificate, image, nil, &target)
+	return target.data, err
+}
+
+// RenderExclusion runs the checked issuer calculation on its embedded layout.
+func RenderExclusion(ctx context.Context, certificate string) ([]byte, error) {
+	target := renderedTarget{filename: "exclusion.json"}
+	_, err := replay(ctx, certificate, nil, nil, &target)
+	return target.data, err
+}
+
+type renderedTarget struct {
+	filename       string
+	data           []byte
+	externalInputs []string
+}
+
+// RenderTarget obtains the artifact from the pinned Lean image reader and emitter.
+func RenderTarget(ctx context.Context, certificate string, image []byte, ext string) ([]byte, error) {
+	switch ext {
+	case ".go", ".hpp", ".cs", ".ts", ".wasm":
+	default:
+		return nil, fmt.Errorf("target output requires .go, .hpp, .cs, .ts or .wasm")
+	}
+	target := renderedTarget{filename: "endpoint" + ext}
+	_, err := replay(ctx, certificate, image, nil, &target)
+	return target.data, err
+}
+
+func replay(ctx context.Context, certificate string, image, secondInput []byte, target *renderedTarget) (Evidence, error) {
+	evidence, err := Identity(certificate)
+	if err != nil {
+		return evidence, err
+	}
+	if err := installedToolchain(ctx, evidence.Toolchain); err != nil {
+		return evidence, err
+	}
+	dir, err := os.MkdirTemp("", "koto-proof-")
+	if err != nil {
+		return evidence, err
+	}
+	defer os.RemoveAll(dir)
+	inputs := koto.ProofFiles()
+	err = fs.WalkDir(inputs, ".", func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			return os.MkdirAll(filepath.Join(dir, path), 0700)
+		}
+		data, err := fs.ReadFile(inputs, path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, path), data, 0600)
+	})
+	if err != nil {
+		return evidence, err
+	}
+	env := leanEnvironment()
+	run := func(input string, args ...string) error {
+		cmd := process.Command(ctx, "elan", append([]string{"run", evidence.Toolchain, "lake"}, args...)...)
+		cmd.Dir, cmd.Env = dir, env
+		cmd.Stdin = strings.NewReader(input)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("Lean validation: %w\n%s", err, output)
+		}
+		if bytes.Contains(output, []byte("sorryAx")) {
+			return fmt.Errorf("Lean validation admitted sorryAx")
+		}
+		return nil
+	}
+	if err := run("", "build"); err != nil {
+		return evidence, err
+	}
+	if image != nil || target != nil {
+		if err := os.WriteFile(filepath.Join(dir, "Image.lean"), []byte(certificate), 0600); err != nil {
+			return evidence, err
+		}
+		args := []string{"env", "lean", "-DwarningAsError=true", "--run", "Image.lean"}
+		if image != nil {
+			if err := os.WriteFile(filepath.Join(dir, "input.kir"), image, 0600); err != nil {
+				return evidence, err
+			}
+			args = append(args, "input.kir")
+		}
+		if secondInput != nil {
+			if err := os.WriteFile(filepath.Join(dir, "second.input"), secondInput, 0600); err != nil {
+				return evidence, err
+			}
+			args = append(args, "second.input")
+		}
+		if target != nil {
+			args = append(args, target.externalInputs...)
+			args = append(args, target.filename)
+		}
+		err = run("", args...)
+		if err == nil && target != nil {
+			target.data, err = os.ReadFile(filepath.Join(dir, target.filename))
+		}
+	} else {
+		err = run(certificate, "env", "lean", "-DwarningAsError=true", "--stdin")
+	}
+	if err != nil {
+		return evidence, err
+	}
+	return evidence, nil
+}
+
+// InspectToolchain runs only version queries for the installed, embedded pin.
+// Success is tool availability, not acceptance of the proof library.
+func InspectToolchain(ctx context.Context) (string, error) {
+	selector, err := fs.ReadFile(koto.ProofFiles(), "lean-toolchain")
+	if err != nil {
+		return "", err
+	}
+	toolchain := strings.TrimSpace(string(selector))
+	if err := installedToolchain(ctx, toolchain); err != nil {
+		return "", err
+	}
+	var versions []string
+	for _, tool := range []string{"lean", "lake"} {
+		cmd := process.Command(ctx, "elan", "run", toolchain, tool, "--version")
+		cmd.Env = leanEnvironment()
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("inspect pinned %s: %w\n%s", tool, err, output)
+		}
+		versions = append(versions, strings.TrimSpace(string(output)))
+	}
+	return strings.Join(versions, "; "), nil
+}
+
+func installedToolchain(ctx context.Context, selector string) error {
+	cmd := process.Command(ctx, "elan", "toolchain", "list")
+	installed, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("inspect installed Lean toolchains: %w", err)
+	}
+	for line := range strings.SplitSeq(string(installed), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 0 && fields[0] == selector {
+			return nil
+		}
+	}
+	return fmt.Errorf("required toolchain %s is not installed", selector)
+}
+
+func leanEnvironment() []string {
+	var env []string
+	for _, setting := range os.Environ() {
+		key, _, _ := strings.Cut(setting, "=")
+		if key != "LEAN_PATH" && key != "LEAN_SRC_PATH" && key != "LEAN_SYSROOT" && key != "ELAN_TOOLCHAIN" {
+			env = append(env, setting)
+		}
+	}
+	return env
+}

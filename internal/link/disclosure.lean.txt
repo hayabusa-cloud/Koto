@@ -1,0 +1,109 @@
+
+private def missingRun (j : Fin initial.size) := (missingRuns[j.val]?).getD []
+def missingPosition (j i : Fin initial.size) := (localWord i (missingRun j)).length
+private def maximum (i : Fin initial.size) := (localWord i heldRun).length
+
+private theorem heldBound {w u} (run : Buffered.Run capacity start w u)
+    (here : (localWord focus w).length = past.length) (i : Fin initial.size) :
+    (localWord i w).length ≤ maximum i := by
+  let endRoom := after capacity start heldRun
+  have reachedEnd : Buffered.Run capacity start heldRun endRoom := checked_run (by decide)
+  have atEnd : (localWord focus heldRun).length = past.length := by decide
+  have only : ∀ i : Fin initial.size, ready capacity endRoom i = true → i = focus := by decide
+  let budgets : List (Nat × Nat) := [(focus.val,past.length)]
+  have fits : ∀ b ∈ budgets, Concurrent.Observer.count (Turn.view b.1) heldRun ≤ b.2 := by
+    intro b h
+    obtain rfl : b = (focus.val,past.length) := by simpa [budgets] using h
+    exact Nat.le_of_eq atEnd
+  have within : ∀ b ∈ budgets, Concurrent.Observer.count (Turn.view b.1) w ≤ b.2 := by
+    intro b h
+    obtain rfl : b = (focus.val,past.length) := by simpa [budgets] using h
+    exact Nat.le_of_eq here
+  have stop : ∀ e t, Buffered.Step capacity endRoom e t → ∃ b ∈ budgets,
+      Concurrent.Observer.count (Turn.view b.1) heldRun = b.2 ∧ (e.view b.1).isSome = true := by
+    intro e t st
+    have eq : e.actor = focus.val := congrArg Fin.val (only ⟨e.actor,e.actor_lt st.legal⟩ st.ready)
+    exact ⟨(focus.val,past.length),by simp [budgets], atEnd, by simp [Turn.view,eq]⟩
+  obtain ⟨tail,_,words⟩ := Concurrent.Observer.bounded_complete (commutes capacity initial.size)
+    budgets reachedEnd fits stop run within
+  have eq := congrArg List.length (words i)
+  simp only [List.filterMap_append, List.length_append] at eq
+  change (w.filterMap (Turn.view i)).length ≤ (heldRun.filterMap (Turn.view i)).length
+  omega
+
+private theorem capped : ∀ j : Fin initial.size, threshold j ≠ 0 →
+    accepts capacity start (missingRun j) = true ∧ missingPosition j focus ≤ past.length ∧
+    missingPosition j j < threshold j ∧
+    ∀ i : Fin initial.size, ready capacity (after capacity start (missingRun j)) i = true →
+      (i = focus ∧ missingPosition j focus = past.length) ∨
+      (i = j ∧ missingPosition j j + 1 = threshold j) := by decide
+
+def missingSenders := (List.finRange initial.size).filter fun (j : Fin initial.size) =>
+  decide (threshold j ≠ 0 ∧ missingPosition j focus = past.length)
+def possibleReports (j : Fin initial.size) := (List.finRange initial.size).filter fun (i : Fin initial.size) =>
+  decide (i ≠ focus ∧ missingPosition j i < maximum i)
+def confirmed (lower : Fin initial.size → Nat) : Prop :=
+  ∀ j ∈ missingSenders, ∃ i ∈ possibleReports j, missingPosition j i < lower i
+
+private theorem oneReport (lower : Fin initial.size → Nat) (bounds : ∀ i, lower i ≤ maximum i)
+    (held : lower focus ≤ past.length) (j : Fin initial.size) :
+    (∀ {w u}, Buffered.Run capacity start w u → (localWord focus w).length = past.length →
+      (∀ i : Fin initial.size, lower i ≤ (localWord i w).length) →
+      threshold j ≤ (localWord j w).length) ↔
+    (j ∈ missingSenders → ∃ i ∈ possibleReports j, missingPosition j i < lower i) := by
+  by_cases zero : threshold j = 0
+  · simp [zero,missingSenders]
+  · obtain ⟨valid,atMost,short,stopped⟩ := capped j zero
+    rw [Disclosure.guard_iff focus j past.length (threshold j) lower (checked_run valid)
+      atMost short stopped]
+    change (missingPosition j focus < past.length ∨ ∃ i, missingPosition j i < lower i) ↔ _
+    have needs : j ∈ missingSenders ↔ missingPosition j focus = past.length := by
+      simp [missingSenders,zero]
+    rw [needs]
+    constructor
+    · rintro (early | ⟨i,beyond⟩) same
+      · omega
+      · have other : i ≠ focus := by rintro rfl; omega
+        have possible : missingPosition j i < maximum i := Nat.lt_of_lt_of_le beyond (bounds i)
+        exact ⟨i, by simp [possibleReports,other,possible], beyond⟩
+    · intro sufficient
+      by_cases same : missingPosition j focus = past.length
+      · obtain ⟨i,_,strict⟩ := sufficient same
+        exact Or.inr ⟨i,strict⟩
+      · exact Or.inl (by omega)
+
+/-- The published clauses hold precisely when every compatible held cut
+contains all requested words. Each retained counterexample cut is reachable. -/
+theorem reportsExact (lower : Fin initial.size → Nat) (bounds : ∀ i, lower i ≤ maximum i)
+    (held : lower focus ≤ past.length) :
+    confirmed lower ↔ ∀ {w u}, Buffered.Run capacity start w u →
+      (localWord focus w).length = past.length →
+      (∀ i : Fin initial.size, lower i ≤ (localWord i w).length) →
+      ∀ sender : Nat, (known sender).IsPrefix (u.queues (sender,focus)) := by
+  constructor
+  · intro pass w u run here observed
+    apply (disclosuresReady run here).mp
+    exact fun j => (oneReport lower bounds held j).mpr (pass j) run here observed
+  · intro safe j
+    apply (oneReport lower bounds held j).mp
+    intro w u run here observed
+    exact (disclosuresReady run here).mpr (safe run here observed) j
+
+theorem installFromReports {w u} (run : Buffered.Run capacity start w u)
+    (here : (localWord focus w).length = past.length) (lower : Fin initial.size → Nat)
+    (observed : ∀ i : Fin initial.size, lower i ≤ (localWord i w).length)
+    (pass : confirmed lower) (ok : verdict = none) :
+    let next : Room initial.size := ⟨replaceRole u.roles focus revised,u.queues⟩
+    ∀ z, (∀ {f}, Buffered.Run capacity u z f → ∃ g, Buffered.Run capacity next z g ∧
+      f.queues = g.queues ∧ ∀ i, view (f.roles i) = view (g.roles i)) ∧
+      (∀ {g}, Buffered.Run capacity next z g → ∃ f, Buffered.Run capacity u z f ∧
+      f.queues = g.queues ∧ ∀ i, view (f.roles i) = view (g.roles i)) := by
+  have bounds (i : Fin initial.size) : lower i ≤ maximum i :=
+    Nat.le_trans (observed i) (heldBound run here i)
+  have held : lower focus ≤ past.length := here ▸ observed focus
+  have words := (reportsExact lower bounds held).mp pass run here observed
+  exact installAt run here ((disclosuresReady run here).mpr words) ok
+
+#koto_audit reportsExact
+#koto_audit installFromReports
+

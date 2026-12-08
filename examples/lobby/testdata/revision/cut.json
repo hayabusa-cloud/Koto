@@ -1,0 +1,10 @@
+{
+  "format": "koto/fifo-cut/1",
+  "default_slots": 4,
+  "positions": {
+    "table1": 3, "table2": 3, "table3": 3,
+    "table4": 3, "table5": 3, "table6": 3,
+    "player1": 1, "player2": 1, "player3": 1, "player4": 1,
+    "player5": 1, "player6": 1, "player7": 1, "player8": 1
+  }
+}

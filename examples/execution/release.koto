@@ -1,0 +1,4 @@
+resource buffer payload;
+session none;
+release payload;
+return ();

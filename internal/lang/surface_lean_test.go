@@ -1,0 +1,134 @@
+// Copyright 2026 Hayabusa Cloud Co., Ltd.
+// SPDX-License-Identifier: MIT
+
+package lang_test
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	"code.hybscloud.com/koto/internal/lang"
+	"code.hybscloud.com/koto/internal/verify"
+)
+
+func TestSurfaceCertificates(t *testing.T) {
+	if _, err := verify.InspectToolchain(t.Context()); err != nil {
+		if os.Getenv("KOTO_REQUIRE_LEAN") == "1" {
+			t.Fatal(err)
+		}
+		t.Skipf("pinned Lean toolchain unavailable: %v", err)
+	}
+	// Check distinct surface forms in one fresh proof project. Each namespace
+	// retains the full per-program proof, including source/target execution.
+	var certificates strings.Builder
+	certificates.WriteString("import Proof\n")
+	join, err := os.ReadFile("../../examples/joins/vote.koto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, source := range []string{
+		string(join),
+		"resource fd a; session none; let (u: Unit, x: fd) = if true { ((), a) } else { ((), a) }; release x; return u;",
+		unusedReceiveSource(3),
+		unusedReceiveSource(11),
+		"session ?Unit.!Unit.end; recv Unit as x; send x; close; return x;",
+		"session ?Bool.!Bool.end; recv Bool as x; if x { send x; return x; } else { send x; return false; }",
+		"session ?Bool.?Bool.!Bool.end; recv Bool as first; recv Bool as second; if second { send first; return first; } else { send second; return first; }",
+		"session ?Bool.?Bool.end; recv Bool as x; recv Bool as y; if x { if y { return x; } else { return y; } } else { return y; }",
+		"resource buffer b; session ?Bool.end; recv Bool; if true { close; release b; return (); } else { close; release b; return (); }",
+		"session ?Bool.end; recv Bool as 返答; return 返答;",
+		"session none; if false { return true; } else { if true { return false; } else { return true; } }",
+		"session ?Bool.?Bool.!Bool.end; recv Bool as x; recv Bool as y; let vote = x && !y; send vote; close; return vote || y;",
+		"session ?Unit.end; recv Unit as x; let next = x; if true { let done = next; return done; } else { return next; }",
+		"resource buffer a; resource fd b; session ?Unit.?Bool.!Bool.end; recv Unit; let held = a; recv Bool as reply; let vote = !reply; if vote { let sink = held; send vote; release sink; release b; close; return vote; } else { let sink = b; send vote; release sink; release held; close; return reply; }",
+	} {
+		p, err := lang.Parse("surface.koto", strings.NewReader(source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree, out, err := lang.Elaborate(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		certificate := lang.BranchCertificate(p, tree, out, tree.Lower())
+		certificate = strings.TrimPrefix(certificate, "import Proof\n")
+		certificate = strings.ReplaceAll(certificate, "Koto.BranchCertificate", fmt.Sprintf("Koto.SurfaceCase%d", i))
+		certificates.WriteString(certificate)
+	}
+	if _, err := verify.Check(t.Context(), certificates.String()); err != nil {
+		t.Fatal(err)
+	}
+
+	// A corrupted specializer can still produce a well-typed tree and matching
+	// graph. This certificate must fail specifically at the surface connection.
+	p, err := lang.Parse("corrupt.koto", strings.NewReader("session ?Bool.end; recv Bool as x; return x;"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, out, err := lang.Elaborate(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree.Next.Value.Bool = false
+	certificate := lang.BranchCertificate(p, tree, out, tree.Lower())
+	if _, err := verify.Check(t.Context(), certificate); err == nil || !strings.Contains(err.Error(), "specialize source [] = some residual") || !strings.Contains(err.Error(), "decide") {
+		t.Fatalf("expected source-specialization rejection, got %v", err)
+	}
+
+	// The specialized tree and graph are valid, but the unselected source arm
+	// contains an unbound name. Bypass the Go checker to exercise Lean admission.
+	p, err = lang.Parse("dead-arm.koto", strings.NewReader("session none; if true { return (); } else { return missing; }"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree = &lang.Tree{Kind: "return", Value: lang.Value{Type: lang.Unit}}
+	out = lang.BranchResult{Type: lang.Unit}
+	certificate = lang.BranchCertificate(p, tree, out, tree.Lower())
+	if _, err := verify.Check(t.Context(), certificate); err == nil || !strings.Contains(err.Error(), "Surface.check source reserved initial") || !strings.Contains(err.Error(), "decide") {
+		t.Fatalf("expected all-arm source rejection, got %v", err)
+	}
+
+	// Alter only the arguments on the untaken edge after the Go checker ran.
+	// The selected tree and all graph operations still agree with the good input.
+	const binding = "resource fd a; resource fd b; session none; let (x: fd, y: fd) = if true { (a, b) } else { (b, a) }; release x; release y; return ();"
+	p, err = lang.Parse("join.koto", strings.NewReader(binding))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, out, err = lang.Elaborate(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificate = lang.BranchCertificate(p, tree, out, tree.Lower())
+	aVar, bVar := "(.var "+lang.LeanName("a")+")", "(.var "+lang.LeanName("b")+")"
+	bad := strings.Replace(certificate, "["+bVar+", "+aVar+"]", "["+bVar+", "+bVar+"]", 1)
+	if bad == certificate {
+		t.Fatal("the certificate must retain the untaken argument vector")
+	}
+	if _, err := verify.Check(t.Context(), bad); err == nil || !strings.Contains(err.Error(), "decide") {
+		t.Fatalf("expected independent rejection of a duplicated owner, got %v", err)
+	}
+
+	// The common Unit argument erases. Its untaken operand still has to typecheck.
+	const same = "resource fd a; session none; let (u: Unit, x: fd) = if true { ((), a) } else { ((), a) }; release x; return u;"
+	p, err = lang.Parse("uniform.koto", strings.NewReader(same))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, out, err = lang.Elaborate(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificate = lang.BranchCertificate(p, tree, out, tree.Lower())
+	edge := "[(.literal .unit), " + aVar + "]"
+	at := strings.LastIndex(certificate, edge)
+	if at < 0 {
+		t.Fatal("missing source arguments in the certificate")
+	}
+	bad = certificate[:at] + strings.Replace(certificate[at:], edge, "[(.literal (.bool false)), "+aVar+"]", 1)
+	if _, err := verify.Check(t.Context(), bad); err == nil || !strings.Contains(err.Error(), "decide") {
+		t.Fatalf("expected rejection of the erased Unit argument, got %v", err)
+	}
+}

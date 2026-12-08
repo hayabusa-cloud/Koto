@@ -1,0 +1,74 @@
+// Copyright 2026 Hayabusa Cloud Co., Ltd.
+// SPDX-License-Identifier: MIT
+
+package urex
+type controlTargetHold struct { pending int; terminal *uring.ExtSQE }
+
+func (b *Backend) retainControlTarget(ext *uring.ExtSQE) {
+	sqe := uring.ViewExtSQE(ext)
+	if op := sqe.Opcode(); op != uring.IORING_OP_ASYNC_CANCEL && op != uring.IORING_OP_POLL_REMOVE { return }
+	target := takt.Token(sqe.Addr())
+	if b.controlTargets == nil { b.controlTargets = make(map[takt.Token]controlTargetHold) }
+	hold := b.controlTargets[target]
+	hold.pending++
+	b.controlTargets[target] = hold
+	ext.UserData[trackedControlOffset] = 1
+}
+
+func (b *Backend) releaseControlTarget(target takt.Token) {
+	hold := b.controlTargets[target]
+	hold.pending--
+	if hold.pending != 0 { b.controlTargets[target] = hold; return }
+	delete(b.controlTargets, target)
+	if hold.terminal != nil { b.returnPolledContext(hold.terminal) }
+}
+
+func (b *Backend) returnPolledContext(ext *uring.ExtSQE) {
+	if ext == b.controlSQE { *ext = uring.ExtSQE{}; return }
+	b.ring.PutExtSQE(ext)
+}
+
+func (b *StreamBackend) observeCancel(target takt.Token, res int32, anonymous bool) {
+	if res < 0 && !anonymous { return }
+	route, live := b.routes.Load(target)
+	if !live || route.cancelled { return }
+	switch {
+	case res >= 0 || res == -int32(zcall.ENOENT) || res == -int32(zcall.EALREADY):
+		route.cancelled = true
+		b.routes.Store(target, route)
+	case res != -int32(zcall.EAGAIN) && b.drainErr == 0:
+		b.drainErr = zcall.Errno(-res)
+	}
+}
+
+func streamCompletionFromCQE(id takt.RouteID, cqe *uring.ExtCQE) takt.StreamCompletion[CQEResult] {
+	completion := takt.StreamCompletion[CQEResult]{ID: id, More: cqe.HasMore()}
+	if cqe.Res >= 0 || cqe.HasBuffer() {
+		completion.Value = cqeResult(cqe)
+		completion.HasValue = true
+	}
+	if cqe.Res < 0 { _, completion.EventErr = decodeResult(cqe) }
+	return completion
+}
+
+func (b *Backend) retirePolledContext(cqe *uring.ExtCQE) {
+	ext := cqe.Ext
+	if len(b.controlTargets) != 0 {
+		if ext.UserData[trackedControlOffset] != 0 {
+			target := takt.Token(uring.ViewExtSQE(ext).Addr())
+			if b.stream != nil {
+				b.stream.observeCancel(target, cqe.Res, loadCompletionOwner(ext) == completionStreamControl)
+			}
+			b.releaseControlTarget(target)
+		}
+		tok := loadToken(ext)
+		if hold, ok := b.controlTargets[tok]; ok {
+			hold.terminal = ext
+			b.controlTargets[tok] = hold
+			return
+		}
+		b.returnPolledContext(ext)
+		return
+	}
+	b.ring.PutExtSQE(ext)
+}

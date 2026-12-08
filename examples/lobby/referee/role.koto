@@ -1,0 +1,10 @@
+resource buffer ballot;
+session ?Bool.?Bool.!Bool.!Bool.end;
+recv Bool as left;
+recv Bool as right;
+let ready = left && right;
+send ready;
+send ready;
+close;
+release ballot;
+return ready;

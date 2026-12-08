@@ -1,0 +1,48 @@
+{
+  "format": "koto/F_branch/3",
+  "source_sha256": "3533dfd005489650cdd9bf980c0532c286a26ebe6bfe1391fce01ec4205e49c6",
+  "binding_sha256": "07cdb381de8420819ee82e2826dd8dbb5e0de15332a68004d2a05b2b014c5d84",
+  "target_sha256": "72ab844612d3cbdb86b1a4153e558dac6ca27fa2a235fe6812c42c186485f327",
+  "proof": {
+    "toolchain": "leanprover/lean4:v4.35.0",
+    "inputs_sha256": "a085a672c6a3b39bc9b4b5923297f0dd6ff2d78da51e723deda416fd6468a6c3",
+    "certificate_sha256": "fa3d8a5020bf61e2afed0a7d0effb91e82a2579a525115b56e8a68c674ce3167"
+  },
+  "host_typing": {
+    "package": "code.hybscloud.com/koto/examples/branching",
+    "methods": {
+      "close": "func() (uint64, error)",
+      "recv.bool": "func() (bool, uint64, error)",
+      "release.payload": "func() (uint64, error)",
+      "send.bool": "func(value bool) (uint64, error)"
+    },
+    "source_sha256": {
+      "direct.go": "9baa08684f3931fae29117acd065a4ae9d9830c4ed3081970067561c65fd3cde",
+      "host.go": "6c23fc34f298358b45cad1c0313d599b6a1a812a50fca4abcaef8ba4375f0176"
+    },
+    "goos": "linux",
+    "goarch": "amd64"
+  },
+  "residual": {
+    "Resources": null,
+    "Session": [],
+    "HasSession": false
+  },
+  "checked": [
+    "all-arm source typing and uniform residuals",
+    "checked surface specialization",
+    "recovered control graph represents the specialized source",
+    "same-reply surface execution and exact returned values",
+    "abstract machine preservation and returned type/residual",
+    "conditional polling bound by maximum path length",
+    "direct Go control skeleton",
+    "concrete Go host signatures"
+  ],
+  "assumptions": [
+    "host methods refine the action contracts",
+    "single owner; no copying after use or concurrent polling",
+    "same host and resource identities across polls",
+    "Go compiler and target recognizer correspondence",
+    "source parser and direct surface encoding correspondence"
+  ]
+}

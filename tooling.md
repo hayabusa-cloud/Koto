@@ -1,0 +1,164 @@
+# Developer Tools
+
+Koto supplies two Go commands. `koto` checks finite programs and embeds its Lean
+project, so it can locate proof inputs outside the checkout. `koto-validate`
+checks the source distribution selected by `-root`; that distribution must
+contain the documented sources, proofs, and examples. Host compilation requires
+the selected Go package and its dependencies.
+
+See [installation](README.md#installation) for the `code.hybscloud.com` package catalog and application dependency setup.
+
+## Inference and protocol linking
+
+`koto infer 'inl ()'` prints `∀ a0. (Unit + a0)`. The constructor grammar
+accepts `()`, Booleans, pairs, `inl` and `inr`. Each unchosen alternative
+gets a fresh type variable. Lean checks that the scheme's ground instances
+are exactly the declaratively valid types of the supplied expression.
+
+`koto link examples/lobby/inferred.json` recovers missing peers from the
+local session types and declared names, then prints the checked wire history
+and returned values as JSON. Add `-emit-lean` before the path to inspect the
+proof of peer uniqueness and joint execution. [Link input and semantics](realization/linking.md)
+
+
+## Build
+
+From the repository root, with Go 1.27+ installed:
+
+```bash
+GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go build -o /tmp/koto ./cmd/koto
+GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go build -o /tmp/koto-validate ./cmd/koto-validate
+/tmp/koto help
+/tmp/koto doctor
+/tmp/koto-validate -h
+```
+
+Choose another output directory as needed. These builds use the standard
+library and bundled proof sources, with toolchain and module downloads disabled.
+Formatting and help work without Lean. Checking, compilation, verification,
+and traces require `elan` and the installed toolchain in
+[lean-toolchain](lean-toolchain). No command installs missing tools.
+
+## Workflow
+
+| Task | Command |
+|------|---------|
+| Diagnose installed tools | `koto doctor` or `koto doctor -json` |
+| Preview formatted source | `koto fmt source.koto` |
+| Format a file explicitly | `koto fmt -w source.koto` |
+| Check formatting in CI | `koto fmt -check source.koto` |
+| Format standard input | `koto fmt -` |
+| Check source and inspect obligations | `koto check -json source.koto` |
+| Find the minimal starting queue allocations that let a room finish | `koto link -placements network.json` |
+| Check recorded host polls and returns against linked sources | `koto link -calls calls.json network.json` |
+| Find every queue size that preserves behavior from a running cut | `koto link -resize cut.json network.json` |
+| Check a role change using published inputs at a running cut | `koto link -replace change.json network.json` |
+| Export a portable graph and its Lean proof | `koto ir -o endpoint.kir source.koto` |
+| Verify a saved graph and proof against the current source | `koto ir -check -o endpoint.kir source.koto` |
+| Check an image on its own | `koto check -json endpoint.kir` |
+| Project an image into a host-driven target | `koto target -o endpoint.wasm endpoint.kir` |
+| Compile a pure utility to native calls | `koto target -fuel 3 -o utility.go examples/roles.kir` |
+| Bind an existing WebAssembly module to a utility | `koto target -bind utility.wasm -o bindings.json program.kir`. [Example and replay](examples/pure.md#binding-an-existing-module) |
+| Check a WebSocket masking operation and save the proof | `koto refine -o mask.lean websocket examples/protocol/mask.go` |
+| Derive the minimum exclusions for a resource across issuer versions | `koto refine -layout ranges.json -o proof.lean issuer original.go revised.go` |
+| Check WebSocket text continuation and frame admission | `koto refine -o text.lean websocket-text examples/protocol/text.go` |
+| Derive a resume destination or refusal for every old address | `koto relocate -o resume.json old.kir new.kir` |
+| Recheck an installed resume table and companion in place | `koto relocate -check -o resume.json old.kir new.kir` |
+| Compare the certified table with a Go host's embedded input | `koto relocate -check -host-report target.go.json -o resume.json old.kir new.kir` |
+| Find a live address in a revised image with the same pending behavior | `koto relocate -pc 2 -o change.lean old.kir new.kir` |
+| Compile for a concrete Go host | `koto compile -binding host.json -host directory -o target.go source.koto` |
+| Recheck saved artifacts | `koto verify -binding host.json -host directory -target target.go source.koto` |
+| Check a reported execution | `koto trace -events trace.json source.koto` |
+| Check a successor's retry policy at a recorded handoff | `koto trace -events trace.json -retry-policy policy.json source.koto` |
+| Check distribution formatting and documentation | `koto-validate -static -root directory` |
+| Validate a source distribution | `koto-validate -root directory` |
+
+Use a `.kir` input with `compile`, `verify`, `trace` or a manifest role to preserve the supplied graph layout. The saved companion can also replay the image directly with Lean. [Portable endpoint IR](realization/endpoint-ir.md)
+
+`refine` accepts single-file iox, HTTP/2, WebSocket and QUIC operations. For a WebSocket text receiver, pass any additional Go files that define its continuation opcode after the receiver file. The urex mode follows the completion flag through stream publication and retirement across four Linux build inputs. An optional fifth file checks when the backend hands back a completed context with outstanding control references. [Operation inputs](refs/protocols.md#supported-go-operations) · [Stream and custody inputs](refs/lifetimes.md#stream-completion-refinement)
+
+Use `koto help <command>` or `koto-validate -h` for flags. Put flags before the
+source path; the validator takes no positional arguments. Both commands print
+help to standard output and exit successfully without inspecting sources or
+starting tools. Errors exit with status 1 and diagnostics on standard error.
+Successful results go to standard output. The [compiler guide](compiler.md)
+defines the source language, host signatures, and evidence limits.
+
+## Formatting
+
+`fmt` emits one statement per line, normalizes whitespace, and preserves comment
+contents and token order. It accepts source that the frontend can parse;
+session/ownership typing and Lean acceptance remain the job of `check`.
+
+The default writes only standard output. `-w` replaces a regular file after
+formatting succeeds, preserves its permission bits, and rejects symlinks.
+`-check` writes nothing and fails when a change is needed. These modes are
+mutually exclusive; `-w` cannot consume standard input. Syntax errors leave
+the source unchanged. Formatting changes source bytes, so previously compiled
+evidence must be regenerated even when meaning is preserved.
+
+## Machine-Readable Results
+
+For `F_seq`, `check -json` prints one `koto/check/1` object only after a fresh Lean build,
+axiom audit, and certificate check. It contains the source path and SHA-256,
+action count, constant result, distinct `required_bindings` in first-use order,
+exact `residual`, proof input/certificate identities, checked claims, and
+assumptions. Invalid source or failed proof checking produces no JSON success
+record. It does not write artifacts.
+
+`result` uses `Type` (`Unit` or `Bool`) and `Bool` (meaningful only for `Bool`).
+`residual` follows the compiler evidence schema: `Resources` entries carry
+`Kind`, `Name`, and declaration-order `ID`; `Session` entries carry `Send` and
+`Type`; `HasSession` distinguishes an owned `end` endpoint from no endpoint.
+An empty resource/session list may encode as `null`. Residual ownership remains
+an obligation even when the program returns.
+
+For [received-value branching](realization/branching.md), it prints
+`koto/check/2`: `fragment` is `F_branch`, `graph_nodes` counts the specialized
+graph including returns, and `result_type` gives `Unit` or `Bool`. There is no
+constant `result` or linear `actions` count. The source identity, required
+bindings, residual, proof identity, checked claims and assumptions retain
+their roles. Checked claims include a conditional polling bound by maximum
+path length. This proves the bound under a bounded-response premise; it does
+not establish that a concrete host meets that premise.
+
+Source checks, saved compiler artifacts, and execution reports have separate
+schemas:
+
+| Output | `F_seq` | `F_branch` |
+|--------|---------|------------|
+| `check -json` | `koto/check/1` | `koto/check/2` |
+| Saved compiler evidence | `koto/F_seq/1` | `koto/F_branch/3` |
+| `trace` | `koto/execution/1` | `koto/execution/2` |
+
+The [trace checker](realization/execution.md) checks the supplied prefix's
+resource loans and optional polling budget. Physical event capture, host
+refinement and future compliance remain explicit assumptions.
+
+`doctor -json` prints one `koto/doctor/1` object on both availability success
+and failure. `ready` is true only when Go 1.27+ and the pinned Lean and Lake
+version queries succeed. `checks` reports each result; the report also identifies
+the binary's Go compiler and embedded proof inputs. Failure still exits with
+status 1. `-timeout` bounds the combined queries (default `10s`), with up to
+one additional second for subprocess pipe cleanup per query. See
+[timeout behavior](#timeouts).
+
+Diagnosis runs the installed Go command with automatic toolchain selection
+disabled, and checks the exact Lean pin without installing it. A successful
+diagnosis establishes tool availability. Use [standalone acceptance](validation.md)
+to check the distribution, proof library, and saved examples. Concrete host
+behavior, physical I/O, timing, and general cost guarantees need their own
+evidence.
+
+## Timeouts
+
+Go and Lean subprocesses share the command's `-timeout` deadline. After a
+subprocess exits or the deadline expires, Koto allows one second for captured
+output pipes to close. A child that retains an output pipe cannot keep that
+wait open indefinitely. Incomplete pipe cleanup is an error; captured output
+alone never establishes a successful check.
+
+Cancellation targets the immediate subprocess. Descendants may continue running;
+the pipe limit does not establish their termination. In-process parsing,
+type checking, and filesystem work are outside this cancellation mechanism.
+These limits bound subprocess waiting, not the entire command's elapsed time.

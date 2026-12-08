@@ -1,0 +1,10 @@
+{
+  "package": "framed",
+  "machine": "Send",
+  "host": "Host",
+  "methods": {
+    "send.bool": "SendBool",
+    "close": "CloseOutput",
+    "release.payload": "ReleasePayload"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "format": "koto/link/1",
+  "roles": [
+    {"name": "referee", "source": "referee/role.koto", "peers": ["table1", "table2", "table1", "table2"]},
+    {"name": "table1", "source": "table/role.koto", "peers": ["table3", "table4", "referee", "referee", "table3", "table4"]},
+    {"name": "table2", "source": "table/role.koto", "peers": ["table5", "table6", "referee", "referee", "table5", "table6"]},
+    {"name": "table3", "source": "table/role.koto", "peers": ["player1", "player2", "table1", "table1", "player1", "player2"]},
+    {"name": "table4", "source": "table/role.koto", "peers": ["player3", "player4", "table1", "table1", "player3", "player4"]},
+    {"name": "table5", "source": "table/role.koto", "peers": ["player5", "player6", "table2", "table2", "player5", "player6"]},
+    {"name": "table6", "source": "table/role.koto", "peers": ["player7", "player8", "table2", "table2", "player7", "player8"]},
+    {"name": "player1", "source": "ready/role.koto", "peers": ["table3", "table3"]},
+    {"name": "player2", "source": "ready/role.koto", "peers": ["table3", "table3"]},
+    {"name": "player3", "source": "ready/role.koto", "peers": ["table4", "table4"]},
+    {"name": "player4", "source": "ready/role.koto", "peers": ["table4", "table4"]},
+    {"name": "player5", "source": "ready/role.koto", "peers": ["table5", "table5"]},
+    {"name": "player6", "source": "ready/role.koto", "peers": ["table5", "table5"]},
+    {"name": "player7", "source": "away/role.koto", "peers": ["table6", "table6"]},
+    {"name": "player8", "source": "ready/role.koto", "peers": ["table6", "table6"]}
+  ]
+}

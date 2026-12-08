@@ -1,0 +1,14 @@
+# Koto References
+
+| Source record | Scope |
+|---------------|-------|
+| [Progress in refinement](refinement.md) | Finite and infinite traces, typed peer experiments, choreography extraction, and replacement of a participant |
+| [Evaluation and control](evaluation.md) | Value/computation separation, machine states, and substructural delimited control |
+| [Lexical resource ownership](ownership.md) | Residual scope, returned handles, existential exports, affine control and scoped storage |
+| [Protocol specifications and operation refinements](protocols.md) | HTTP/2 flow control, WebSocket masking and fragments, QUIC widths, streams and datagrams, and iox classification |
+| [Lean validation](proofs.md) | Proof meaning, kernel and axiom acceptance, pinned tool behavior |
+| [Request lifetimes](lifetimes.md) | Linux completion flags, urex context retirement and the identity of copied notices |
+| [Release order](release-order.md) | Event order, transition independence, safe reclamation, progress frontiers and terminal evidence |
+| [Causal observations](causality.md) | Consistent cuts, predicate detection, instance complexity and set-cover selection |
+
+Retain only verified provenance needed to interpret a specification claim: source identity and version, supported claim, assumptions, and Koto plane mapping. Prefer primary papers, standards, official documentation, and source artifacts. External sources do not override local definitions; keep design rationale in [notes](../notes/INDEX.md) and index each source record here.

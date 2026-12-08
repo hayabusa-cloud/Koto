@@ -1,0 +1,27 @@
+{
+  "requests": [
+    {"token": 7, "generation": 1, "loans": []},
+    {"token": 7, "generation": 2, "loans": ["payload"]}
+  ],
+  "captures": [
+    {"after": 1, "notices": [{"token": 7, "more": false}]},
+    {"after": 4, "notices": [{"token": 7, "more": false}]}
+  ],
+  "events": [
+    {"kind": "admit", "token": 7, "generation": 1},
+    {"kind": "admit", "token": 7, "generation": 2},
+    {"kind": "cqe", "capture": 0},
+    {"kind": "poll", "progress": 0, "control": "wouldBlock"},
+    {"kind": "cqe", "capture": 1},
+    {"kind": "poll", "progress": 0, "control": "ok"}
+  ],
+  "cutover": [
+    {"op": "host", "event": 0},
+    {"op": "host", "event": 1},
+    {"op": "take"},
+    {"op": "host", "event": 2},
+    {"op": "poll", "ticket": 1, "event": 3},
+    {"op": "host", "event": 4},
+    {"op": "poll", "ticket": 2, "event": 5}
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "package": "branching",
+  "machine": "Echo",
+  "host": "Host",
+  "methods": {
+    "recv.bool": "ReceiveBool",
+    "send.bool": "SendBool",
+    "close": "Close",
+    "release.payload": "ReleasePayload"
+  }
+}

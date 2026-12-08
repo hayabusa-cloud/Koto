@@ -1,0 +1,177 @@
+// Copyright 2026 Hayabusa Cloud Co., Ltd.
+// SPDX-License-Identifier: MIT
+
+package main_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"code.hybscloud.com/koto/internal/lang"
+	"code.hybscloud.com/koto/internal/verify"
+)
+
+func TestToolingWithoutToolchains(t *testing.T) {
+	binary := buildCLI(t)
+	// Every following subprocess runs with neither Go nor elan available.
+	t.Setenv("PATH", t.TempDir())
+	run := func(input string, args ...string) (string, string, error) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), binary, args...)
+		cmd.Stdin = strings.NewReader(input)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		return stdout.String(), stderr.String(), err
+	}
+	for _, command := range []string{"fmt", "doctor", "ir", "target", "relocate", "refine", "check", "compile", "verify", "trace"} {
+		for _, args := range [][]string{{"help", command}, {command, "--help"}} {
+			out, diagnostic, err := run("", args...)
+			if err != nil || diagnostic != "" || !strings.Contains(out, "Usage: koto "+command) {
+				t.Fatalf("help %v: %v; %s; %s", args, err, out, diagnostic)
+			}
+		}
+	}
+	source := "// sample\nsession none;return();"
+	want := "// sample\nsession none;\nreturn ();\n"
+	if out, diagnostic, err := run(source, "fmt", "-"); err != nil || out != want || diagnostic != "" {
+		t.Fatalf("stdin formatting: %v; %q; %s", err, out, diagnostic)
+	}
+	path := filepath.Join(t.TempDir(), "source.koto")
+	if err := os.WriteFile(path, []byte(source), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := run("", "fmt", path); err != nil || out != want {
+		t.Fatalf("stdout formatting: %v; %q", err, out)
+	}
+	if out, diagnostic, err := run("", "fmt", "-check", path); err == nil || out != "" || !strings.Contains(diagnostic, "needs formatting") {
+		t.Fatalf("format check: %v; %q; %s", err, out, diagnostic)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil || string(before) != source {
+		t.Fatal("read-only formatting changed input")
+	}
+	if out, diagnostic, err := run("", "fmt", "-w", path); err != nil || out != "" || diagnostic != "" {
+		t.Fatalf("write formatting: %v; %q; %s", err, out, diagnostic)
+	}
+	after, err := os.ReadFile(path)
+	info, statErr := os.Stat(path)
+	if err != nil || statErr != nil || string(after) != want || info.Mode().Perm() != 0640 {
+		t.Fatal("write formatting failed to preserve mode or expected contents")
+	}
+	if out, diagnostic, err := run("", "fmt", "-check", path); err != nil || out != "" || diagnostic != "" {
+		t.Fatalf("canonical check: %v; %q; %s", err, out, diagnostic)
+	}
+	if err := os.WriteFile(path, []byte("session none;"), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := run("", "fmt", "-w", path); err == nil || out != "" {
+		t.Fatal("invalid input formatted")
+	}
+	after, err = os.ReadFile(path)
+	if err != nil || string(after) != "session none;" {
+		t.Fatal("failed formatting rewrote input")
+	}
+	for _, args := range [][]string{
+		{"fmt"}, {"fmt", "-w", "-check", path}, {"fmt", "-w", "-"}, {"fmt", "-unknown"},
+		{"doctor", "extra"}, {"doctor", "-timeout", "0"}, {"doctor", "-unknown"},
+		{"check", "-json", "-timeout", "0", path}, {"compile", "-json"},
+	} {
+		if out, diagnostic, err := run("", args...); err == nil || out != "" || diagnostic == "" {
+			t.Fatalf("invalid arguments %v: %v; %q; %s", args, err, out, diagnostic)
+		}
+	}
+	if err := os.WriteFile(path, []byte(want), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if out, diagnostic, err := run("", "check", "-json", path); err == nil || out != "" || !strings.Contains(diagnostic, "Lean toolchains") {
+		t.Fatalf("unchecked JSON published: %v; %q; %s", err, out, diagnostic)
+	}
+	out, diagnostic, err := run("", "doctor", "-json")
+	var report struct {
+		Format string
+		Ready  bool
+		Checks []struct{ Name, Error string }
+	}
+	if err == nil || !strings.Contains(diagnostic, "prerequisites failed") || json.Unmarshal([]byte(out), &report) != nil || report.Ready || report.Format != "koto/doctor/1" || len(report.Checks) != 2 {
+		t.Fatalf("missing tools: %v; %s; %s", err, out, diagnostic)
+	}
+	for _, check := range report.Checks {
+		if check.Error == "" {
+			t.Fatalf("missing tool %s not reported", check.Name)
+		}
+	}
+	if out, diagnostic, err := run("", "doctor"); err == nil || !strings.HasPrefix(out, "Koto; built with ") || !strings.Contains(diagnostic, "prerequisites failed") {
+		t.Fatalf("text diagnosis: %v; %s; %s", err, out, diagnostic)
+	}
+	if err := os.WriteFile(path, []byte("session none;\nreturn missing;\n"), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if out, diagnostic, err := run("", "check", "-json", path); err == nil || out != "" || !strings.Contains(diagnostic, path+`:2:8: unbound value "missing"`) {
+		t.Fatalf("unlocated return error: %v; %q; %s", err, out, diagnostic)
+	}
+	link := filepath.Join(filepath.Dir(path), "linked.koto")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, diagnostic, err := run("", "fmt", "-w", link); err == nil || !strings.Contains(diagnostic, "regular file") {
+		t.Fatalf("symlink replacement accepted: %v; %s", err, diagnostic)
+	}
+}
+
+func TestCheckedSourceReportAndDoctor(t *testing.T) {
+	binary := cliBinary(t)
+	dir := t.TempDir()
+	source := []byte("resource buffer payload; session !Bool.?Unit.end; send true; return false;")
+	path := filepath.Join(dir, "source.koto")
+	if err := os.WriteFile(path, source, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// An installed binary uses embedded proof inputs outside the source checkout.
+	cmd := proofCommand(t, binary, "check", "-json", path)
+	cmd.Dir = dir
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("check JSON: %v\n%s", err, output)
+	}
+	var record struct {
+		Format               string
+		SourceSHA256         string `json:"source_sha256"`
+		Actions              int
+		Result               lang.Value
+		Required             []string `json:"required_bindings"`
+		Residual             lang.Residual
+		Proof                verify.Evidence
+		Checked, Assumptions []string
+	}
+	if err := json.Unmarshal(output, &record); err != nil {
+		t.Fatal(err)
+	}
+	if record.Format != "koto/check/1" || record.SourceSHA256 != verify.Digest(source) || record.Actions != 1 || record.Result != (lang.Value{Type: lang.Bool}) || len(record.Required) != 1 || record.Required[0] != "send.bool" || len(record.Residual.Resources) != 1 || record.Residual.Resources[0].Name != "payload" || !record.Residual.HasSession || len(record.Residual.Session) != 1 || record.Residual.Session[0] != (lang.SessionAction{Type: lang.Unit}) || record.Proof.CertificateSHA256 == "" || record.Proof.InputsSHA256 == "" || len(record.Checked) == 0 || len(record.Assumptions) == 0 {
+		t.Fatalf("incomplete source report: %s", output)
+	}
+	before := append([]byte(nil), source...)
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("checking rewrote input")
+	}
+	cmd = exec.CommandContext(t.Context(), binary, "doctor", "-json")
+	cmd.Dir = dir
+	output, err = cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("doctor: %v\n%s", err, output)
+	}
+	var report struct {
+		Ready  bool
+		Scope  string
+		Inputs string `json:"proof_inputs_sha256"`
+	}
+	if err := json.Unmarshal(output, &report); err != nil || !report.Ready || report.Inputs != record.Proof.InputsSHA256 || !strings.Contains(report.Scope, "tool availability only") {
+		t.Fatalf("doctor: %v\n%s", err, output)
+	}
+}

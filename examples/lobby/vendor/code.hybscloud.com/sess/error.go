@@ -1,0 +1,184 @@
+// ©Hayabusa Cloud Co., Ltd. 2026. All rights reserved.
+// Use of this source code is governed by a MIT-style
+// license that can be found in the LICENSE file.
+
+package sess
+
+import (
+	"code.hybscloud.com/iox"
+	"code.hybscloud.com/kont"
+)
+
+// sessionErrorHandler handles both session and error effects.
+// Session ops wait on ErrWouldBlock via iox.Backoff. Error ops short-circuit on Throw.
+// Value type: passed to evalFrames on the stack, avoiding heap allocation.
+type sessionErrorHandler[E, A any] struct {
+	ctx    *sessionContext
+	errCtx *kont.ErrorContext[E]
+}
+
+// Dispatch implements kont.Handler for the composed Session+Error handler.
+// Dispatch order: Session → Error.
+func (h sessionErrorHandler[E, A]) Dispatch(op kont.Operation) (kont.Resumed, bool) {
+	if sop, ok := op.(sessionDispatcher); ok {
+		return dispatchWait(h.ctx, sop), true
+	}
+	if eop, ok := op.(interface {
+		DispatchError(ctx *kont.ErrorContext[E]) (kont.Resumed, bool)
+	}); ok {
+		v, _ := eop.DispatchError(h.errCtx)
+		if h.errCtx.HasErr {
+			return nil, false
+		}
+		return v, true
+	}
+	panic("sess: unhandled effect in SessionErrorHandler")
+}
+
+func (h sessionErrorHandler[E, A]) result(value A) kont.Either[E, A] {
+	if h.errCtx.HasErr {
+		return kont.Left[E, A](h.errCtx.Err)
+	}
+	return kont.Right[E](value)
+}
+
+// ExecError runs a Cont-world session protocol with error handling on a pre-created endpoint.
+// Returns Either[E, R] — Right on success, Left on Throw.
+// Blocks on iox.ErrWouldBlock via adaptive backoff (iox.Backoff),
+// without spawning goroutines or creating channels.
+func ExecError[E, R any](ep *Endpoint, protocol kont.Eff[R]) kont.Either[E, R] {
+	var errCtx kont.ErrorContext[E]
+	h := sessionErrorHandler[E, R]{ctx: &ep.ctx, errCtx: &errCtx}
+	return h.result(kont.Handle(protocol, h))
+}
+
+// ExecErrorExpr runs an Expr-world session protocol with error handling on a pre-created endpoint.
+// Returns Either[E, R] — Right on success, Left on Throw.
+// Blocks on iox.ErrWouldBlock via adaptive backoff (iox.Backoff),
+// without spawning goroutines or creating channels.
+func ExecErrorExpr[E, R any](ep *Endpoint, protocol kont.Expr[R]) kont.Either[E, R] {
+	var errCtx kont.ErrorContext[E]
+	h := sessionErrorHandler[E, R]{ctx: &ep.ctx, errCtx: &errCtx}
+	return h.result(kont.HandleExpr(protocol, h))
+}
+
+// RunError creates a session pair, runs both Cont-world protocols with error
+// handling, and returns both local results plus the first uncaught session-wide
+// thrown cause when one occurs.
+//
+// When the returned thrown is non-nil, the paired session terminated by an
+// uncaught Throw. Callers should check thrown before interpreting a peer-side
+// Either result, because the non-throwing side may still be locally unresolved
+// when the session abort becomes global.
+//
+// Interleaves execution of both sides on the calling goroutine using adaptive
+// backoff (iox.Backoff). Does not spawn goroutines or create channels.
+func RunError[E, A, B any](a kont.Eff[A], b kont.Eff[B]) (kont.Either[E, A], kont.Either[E, B], *E) {
+	return RunErrorExpr[E](Reify(a), Reify(b))
+}
+
+// RunErrorExpr runs both protocols on a fresh endpoint pair. The calling
+// goroutine drives both roles, using [iox.Backoff] when neither can progress.
+//
+// If thrown is nil, both local results are final. Otherwise it points to the
+// payload of the first uncaught [kont.Throw]. Check thrown before reading
+// the peer's result, which may still be unresolved.
+func RunErrorExpr[E, A, B any](a kont.Expr[A], b kont.Expr[B]) (kont.Either[E, A], kont.Either[E, B], *E) {
+	epA, epB := New()
+	resultA, suspA := StepError[E, A](a)
+	resultB, suspB := StepError[E, B](b)
+
+	defer func() {
+		if suspA != nil {
+			suspA.Discard()
+		}
+		if suspB != nil {
+			suspB.Discard()
+		}
+	}()
+
+	var bo iox.Backoff
+	for suspA != nil || suspB != nil {
+		progress := false
+		if suspA != nil {
+			var err error
+			resultA, suspA, err = AdvanceError[E](epA, suspA)
+			if err != nil {
+				requireWouldBlock(err)
+			} else {
+				if suspA == nil && resultA.IsLeft() {
+					errVal, _ := resultA.GetLeft()
+					return resultA, resultB, &errVal
+				}
+				progress = true
+			}
+		}
+		if suspB != nil {
+			var err error
+			resultB, suspB, err = AdvanceError[E](epB, suspB)
+			if err != nil {
+				requireWouldBlock(err)
+			} else {
+				if suspB == nil && resultB.IsLeft() {
+					errVal, _ := resultB.GetLeft()
+					return resultA, resultB, &errVal
+				}
+				progress = true
+			}
+		}
+		if !progress {
+			bo.Wait()
+		} else {
+			bo.Reset()
+		}
+	}
+	return resultA, resultB, nil
+}
+
+// StepError runs a protocol to its first return or operation. A return yields
+// Right(result) and a nil suspension. An operation, including Throw, yields a
+// suspension for AdvanceError.
+func StepError[E, R any](protocol kont.Expr[R]) (kont.Either[E, R], *kont.Suspension[kont.Either[E, R]]) {
+	if _, done := protocol.Frame.(kont.ReturnFrame); done {
+		return kont.Right[E](protocol.Value), nil
+	}
+	frame := enterExpr(protocol, rightFrame[E, R]{})
+	return kont.StepExpr(kont.ExprSuspend[kont.Either[E, R]](frame))
+}
+
+type rightFrame[E, R any] struct{ kont.ReturnFrame }
+
+func (rightFrame[E, R]) Unwind(v kont.Erased) (kont.Erased, kont.Frame) {
+	return kont.Right[E](resultOrZero[R](v)), kont.ReturnFrame{}
+}
+
+// AdvanceError dispatches the suspended operation on the endpoint. On
+// iox.ErrWouldBlock it returns the same suspension for retry. A matching Throw
+// discards the suspension and returns Left. As with [Advance], one owner
+// serializes attempts with discard.
+func AdvanceError[E, R any](ep *Endpoint, susp *kont.Suspension[kont.Either[E, R]]) (kont.Either[E, R], *kont.Suspension[kont.Either[E, R]], error) {
+	// Session ops: non-blocking dispatch
+	if sop, ok := susp.Op().(sessionDispatcher); ok {
+		v, err := sop.DispatchSession(&ep.ctx)
+		if err != nil {
+			var zero kont.Either[E, R]
+			return zero, susp, err
+		}
+		result, next := susp.Resume(v)
+		return result, next, nil
+	}
+	// Error ops: eager dispatch
+	if eop, ok := susp.Op().(interface {
+		DispatchError(ctx *kont.ErrorContext[E]) (kont.Resumed, bool)
+	}); ok {
+		var ctx kont.ErrorContext[E]
+		v, _ := eop.DispatchError(&ctx)
+		if ctx.HasErr {
+			susp.Discard()
+			return kont.Left[E, R](ctx.Err), nil, nil
+		}
+		result, next := susp.Resume(v)
+		return result, next, nil
+	}
+	panic("sess: unhandled effect in AdvanceError")
+}

@@ -1,0 +1,14 @@
+resource buffer payload;
+session ?Bool.!Bool.end;
+recv Bool as reply;
+if reply {
+  send reply;
+  close;
+  release payload;
+  return reply;
+} else {
+  send reply;
+  close;
+  release payload;
+  return reply;
+}

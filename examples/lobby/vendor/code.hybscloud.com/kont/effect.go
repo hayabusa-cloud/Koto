@@ -1,0 +1,193 @@
+// ©Hayabusa Cloud Co., Ltd. 2026. All rights reserved.
+// Use of this source code is governed by a MIT-style
+// license that can be found in the LICENSE file.
+
+package kont
+
+import "unsafe"
+
+// unhandledEffect panics with a descriptive message for unmatched operations.
+// Extracted as a noinline function so that Dispatch methods remain inlineable.
+//
+//go:noinline
+func unhandledEffect(handler string) {
+	panic("kont: unhandled effect in " + handler)
+}
+
+// Operation is the interface for effect operations in handler dispatch.
+// All values passed as the op parameter to Handler.Dispatch implement this interface.
+type Operation any
+
+// Resumed is the interface for values flowing through effect suspension and resumption.
+// Effectful computations use Cont[Resumed, A] as their continuation type.
+// Handler resume callbacks accept and return Resumed.
+type Resumed any
+
+// Op is the F-bounded interface for effect operations.
+// Each effect defines concrete types implementing Op with the appropriate
+// result type parameter. The self-referencing constraint gives the compiler
+// knowledge of both the concrete operation type and its result type.
+//
+// Example:
+//
+//	type Ask[E any] struct{ kont.Phantom[E] }
+type Op[O Op[O, A], A any] interface {
+	OpResult() A // phantom type marker for result
+}
+
+// Phantom is an embeddable zero-size type that provides the [Op] result marker.
+// Embed Phantom[A] in an operation struct to satisfy [Op] without writing
+// a manual OpResult method.
+//
+// Example:
+//
+//	type Ask[E any] struct{ kont.Phantom[E] }
+//	// Ask[E] satisfies Op[Ask[E], E] via promoted OpResult() E
+type Phantom[A any] struct{}
+
+// OpResult implements the phantom type marker for [Op].
+func (Phantom[A]) OpResult() A { panic("phantom") }
+
+// Handler is the F-bounded interface for effect handlers.
+// The self-referencing constraint H Handler[H, R] gives the compiler
+// knowledge of the concrete handler type at compile time.
+//
+// The Dispatch method returns (resumeValue, true) to continue the computation,
+// or (finalResult, false) to short-circuit and return immediately.
+type Handler[H Handler[H, R], R any] interface {
+	Dispatch(op Operation) (Resumed, bool)
+}
+
+// handlerFunc wraps a dispatch function as a concrete Handler.
+// Returns (resumeValue, true) to continue, or (finalResult, false) to short-circuit.
+type handlerFunc[R any] struct {
+	f func(op Operation) (Resumed, bool)
+}
+
+func (h *handlerFunc[R]) Dispatch(op Operation) (Resumed, bool) {
+	return h.f(op)
+}
+
+// HandleFunc creates a handler from a dispatch function.
+// The function receives each effect operation and returns (resumeValue, true)
+// to continue the computation, or (finalResult, false) to short-circuit.
+//
+// Example:
+//
+//	HandleFunc[int](func(op Operation) (Resumed, bool) {
+//	    switch e := op.(type) {
+//	    case Ask[int]:
+//	        return 42, true  // resume with value
+//	    case Tell[int]:
+//	        fmt.Println(e.Value)
+//	        return struct{}{}, true
+//	    default:
+//	        panic("kont: unhandled effect")
+//	    }
+//	})
+func HandleFunc[R any](f func(op Operation) (Resumed, bool)) *handlerFunc[R] {
+	return &handlerFunc[R]{f: f}
+}
+
+// effectMarkerResume resumes an effect operation from a genericMarker.
+// Uses a typed continuation to avoid closure allocation in Perform.
+func effectMarkerResume[A any](m *genericMarker, v Resumed) Resumed {
+	k := m.k.(func(A) Resumed)
+	releaseMarker(m)
+	return k(operandValue[A](v))
+}
+
+// Perform triggers an effect operation and suspends the computation.
+// The handler receives the operation via [Handler.Dispatch] and provides
+// a resume value, or short-circuits with a final result.
+func Perform[O Op[O, A], A any](op O) Cont[Resumed, A] {
+	resume := effectMarkerResume[A]
+	return func(k func(A) Resumed) Resumed {
+		m := acquireMarker()
+		m.op = op
+		m.k = k
+		m.resume = resume
+		return m
+	}
+}
+
+func bindMarkerResume[A, B any](m *genericMarker, v Resumed) Resumed {
+	f := m.f.(func(A) Cont[Resumed, B])
+	k := m.k.(func(B) Resumed)
+	releaseMarker(m)
+	return f(operandValue[A](v))(k)
+}
+
+func thenMarkerResume[B any](m *genericMarker, _ Resumed) Resumed {
+	next := m.f.(Cont[Resumed, B])
+	k := m.k.(func(B) Resumed)
+	releaseMarker(m)
+	return next(k)
+}
+
+func mapMarkerResume[A, B any](m *genericMarker, v Resumed) Resumed {
+	f := m.f.(func(A) B)
+	k := m.k.(func(B) Resumed)
+	releaseMarker(m)
+	return k(f(operandValue[A](v)))
+}
+
+// toResumed is the identity continuation for CPS entry points (Handle, Step,
+// Reify).
+func toResumed[A any](a A) Resumed { return a }
+
+// ExprPerform creates a defunctionalized computation that performs an effect operation.
+// This is the Expr counterpart of [Perform] for closure-based [Cont].
+//
+// Its frame stores the operation with an identity continuation. Use [StepExpr]
+// and [Suspension.Op] to inspect it, or [HandleExpr] to handle it.
+// Use [EffectFrame] with an [Erased] operand to supply a custom resumption.
+//
+// Type inference handles calls: ExprPerform(Get[int]{}) infers O=Get[int], A=int.
+func ExprPerform[O Op[O, A], A any](op O) Expr[A] {
+	return ExprSuspend[A](newPerformFrame(op))
+}
+
+// newPerformFrame stores the operand once. A zero-sized operand is fully
+// determined by its type, so its instruction needs no payload.
+func newPerformFrame[O any](op O) Frame {
+	if unsafe.Sizeof(op) == 0 {
+		return zeroSizeOp[O]{}
+	}
+	return storedOp{op: op}
+}
+
+// Handle runs a computation with an F-bounded effect handler.
+// The handler intercepts effect operations and determines how to resume.
+//
+// Example:
+//
+//	result := Handle(computation, HandleFunc[int](func(op Operation) (Resumed, bool) {
+//	    switch op.(type) {
+//	    case Ask[int]:
+//	        return 42, true
+//	    default:
+//	        panic("kont: unhandled effect")
+//	    }
+//	}))
+func Handle[H Handler[H, R], R any](m Cont[Resumed, R], h H) R {
+	result, _ := handleDispatch[H, R](m(toResumed[R]), h)
+	return valueOrZero[R](result)
+}
+
+// handleDispatch returns the final answer and reports whether the computation
+// returned normally. A handler can supply the final answer by short-circuiting.
+func handleDispatch[H Handler[H, R], R any](result Resumed, h H) (Resumed, bool) {
+	for {
+		s, ok := result.(*genericMarker)
+		if !ok {
+			return result, true
+		}
+		v, shouldResume := h.Dispatch(s.op)
+		if !shouldResume {
+			discardMarker(s)
+			return v, false
+		}
+		result = s.Resume(v)
+	}
+}

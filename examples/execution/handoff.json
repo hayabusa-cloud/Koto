@@ -1,0 +1,15 @@
+{
+  "requests": [
+    {"token":7,"generation":1,"loans":["home","away"]},
+    {"token":8,"generation":1,"loans":[]}
+  ],
+  "events": [
+    {"kind":"admit","token":7,"generation":1},
+    {"kind":"admit","token":8,"generation":1},
+    {"kind":"result","token":7,"generation":1},
+    {"kind":"cancel","token":7,"generation":1},
+    {"kind":"cqe","token":8,"generation":1,"more":false},
+    {"kind":"cqe","token":7,"generation":1,"more":true},
+    {"kind":"poll","progress":1,"control":"ok","value":false}
+  ]
+}

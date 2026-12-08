@@ -1,0 +1,14 @@
+resource buffer home;
+resource buffer away;
+session ?Bool.end;
+recv Bool as homeFirst;
+close;
+if homeFirst {
+  release home;
+  release away;
+  return homeFirst;
+} else {
+  release away;
+  release home;
+  return homeFirst;
+}

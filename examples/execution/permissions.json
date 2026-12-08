@@ -1,0 +1,15 @@
+{
+  "requests": [
+    {"token": 7, "generation": 1, "loans": ["payload"], "class": "read"},
+    {"token": 7, "generation": 2, "loans": ["payload"], "class": "read"}
+  ],
+  "permissions": [
+    {"after": 0, "op": "grant", "site": "east", "key": {"token": 7, "generation": 1}},
+    {"after": 0, "op": "seal", "site": "east"},
+    {"after": 0, "op": "report", "site": "east", "keys": [{"token": 7, "generation": 1}]},
+    {"after": 0, "op": "grant", "site": "west", "key": {"token": 7, "generation": 2}},
+    {"after": 0, "op": "seal", "site": "west"},
+    {"after": 0, "op": "report", "site": "west", "keys": [{"token": 7, "generation": 2}]}
+  ],
+  "events": [{"kind": "poll", "progress": 0, "control": "ok"}]
+}

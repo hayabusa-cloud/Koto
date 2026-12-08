@@ -1,0 +1,14 @@
+resource buffer left;
+resource buffer right;
+session ?Bool.!Bool.end;
+recv Bool as vote;
+let (bit: Bool, first: buffer, second: buffer) = if vote {
+  (true, left, right)
+} else {
+  (false, right, left)
+};
+send bit;
+release first;
+release second;
+close;
+return bit;

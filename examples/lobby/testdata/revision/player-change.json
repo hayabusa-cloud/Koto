@@ -1,0 +1,7 @@
+{
+  "format": "koto/role-change/1",
+  "role": "player1",
+  "source": "declined.koto",
+  "cut": "player-cut.json",
+  "reports": {"table3": 1}
+}

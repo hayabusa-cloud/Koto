@@ -1,0 +1,10 @@
+{
+  "requests": [{"token": 7, "generation": 1, "loans": ["held"]}],
+  "events": [
+    {"kind": "admit", "token": 7, "generation": 1},
+    {"kind": "poll", "progress": 0, "control": "ok"},
+    {"kind": "poll", "progress": 1, "control": "wouldBlock"},
+    {"kind": "cqe", "token": 7, "generation": 1, "more": false},
+    {"kind": "poll", "progress": 0, "control": "ok"}
+  ]
+}

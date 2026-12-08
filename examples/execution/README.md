@@ -1,0 +1,163 @@
+# Source Release After Request Completion
+
+In the [copied completion example](copied.json), two reads receive token 7 in succession. The custodian changes workers after admitting the second read. The first completion was already in the polling slab. Delivering it to the new worker leaves the second read's buffer on loan. Its own terminal completion lets the release proceed. Replay the example against [the one-buffer endpoint](release.koto).
+
+```sh
+GOWORK=off go run ./cmd/koto trace -events examples/execution/copied.json examples/execution/release.koto
+```
+
+With Go 1.27+ and the pinned Lean toolchain installed, run from the repository root:
+
+```bash
+GOWORK=off go run ./cmd/koto trace \
+  -events examples/execution/release.json examples/execution/release.koto
+```
+
+The [source](release.koto) releases one buffer and returns Unit. The
+[reported trace](release.json) admits a borrower, delivers its result, requests
+cancellation, and completes a distinct cancellation-control request. A `more`
+completion leaves the borrower live. The source release waits until the
+borrower's terminal event, then commits.
+
+The checked report has `position: 1`, `source_done: true`,
+`requests_drained: true`, no live requests or residual resources/session,
+and `retired_resources: ["payload"]`. Removing the borrower's final CQE makes
+the successful release fail with a live-request diagnostic. Completing the
+control request is insufficient.
+
+The trace also declares `max_noncommitting: 1`. Lean checks `polls: 2`,
+`noncommitting_polls: 1`, and the polling report's `attempt_bound: "2"`,
+`remaining_credit: 1`, and `remaining_attempt_bound: "0"`. Changing the limit
+to zero rejects the waiting poll. Host completions do not replenish credit.
+The [polling contract](../../realization/progress.md) states the conditional
+completion theorem and its limits.
+
+This is supplied model input, not a captured kernel run. See the
+[execution contract](../../realization/execution.md) for the JSON format,
+checked theorems, and required capture assumptions. The
+[standalone acceptance gate](../../validation.md) checks this example freshly.
+
+## Handing off the last retry
+
+A request still borrows `payload` when the first worker polls its release and
+gets `wouldBlock`. That spends its only retry. A new worker takes over, a
+delayed poll arrives with the old ticket, and an attempted release is refused.
+The certificate puts the successor at ticket 2 with zero credit and the
+original borrower still live. [Capture](retry-cut.json) · [Endpoint](release.koto)
+
+```sh
+koto trace -events examples/execution/retry-cut.json \
+  -retry-policy examples/execution/worker-policy.json -proof /tmp/RetryCut.lean \
+  examples/execution/release.koto
+```
+
+The [policy](worker-policy.json) proposes entry 1. Its only move transfers
+control back to itself without spending credit. The report gives
+`{"entry":1,"fits":true,"max_additional_waits":0}`. Change just `entry`
+to check a different worker against the same capture.
+
+| Worker entry | Maximum additional waits | Fits the zero credit at this cut |
+| --- | --- | --- |
+| 0 | 1, then transfer to state 1 | No |
+| 1 | 0, however many transfers occur | Yes |
+| 2 | Unbounded (`null`), by repeatedly waiting | No |
+
+For entry 0, `counterexample.path` is `[[1,1]]`. The worker can spend one
+wait by moving to state 1. For entry 2 the report gives
+`{"prefix":[],"cycle":[[1,2]],"repetitions":"1"}`. One trip around this
+cycle exceeds the credit at this cut. Given more credit, Koto reports how
+many trips would exceed it.
+
+Replay the saved certificate against the original policy from the repository root.
+
+```sh
+lake env lean --run /tmp/RetryCut.lean examples/execution/worker-policy.json
+```
+
+The worker example compares carrying spent credit with giving the peer a fresh
+retry. Either direction of refill by itself permits at most two waits from any
+state. Enable both directions and each round admits two more waits on the same
+pending action and loan ledger. Run `lake env lean examples/execution/retry-policy.lean`
+to replay the proof for any number of rounds. [Two-worker proof](retry-policy.lean) · [Polling contract](../../realization/progress.md#retry-credit-at-a-worker-handoff)
+
+## Moving an owned buffer
+
+The cleanup owns two buffers. `pending` takes ownership of `held`, and `available` takes ownership of `spare`. A release of `available` can commit while the request still borrows `held`. Renaming `pending` to `final` keeps that same borrower attached to the physical buffer. The second release waits for its keyed terminal completion. [Endpoint](owned.koto) · [Host trace](owned.json)
+
+```bash
+koto ir -o /tmp/owned.kir examples/execution/owned.koto
+koto trace -events examples/execution/owned.json /tmp/owned.kir
+lake env lean examples/execution/ownership.lean
+```
+
+The portable graph contains release 1, release 0, and return Unit. Running the same event log with the releases reversed rejects the first successful poll. The [Lean example](ownership.lean) also returns a pair of buffers in reverse order while a descriptor stays in the caller’s residual row. With distinct incoming handles, filtering out the returned buffers reconstructs that row. Returning the pair in the other order changes the caller’s result even when neither program releases a buffer.
+
+The same example runs a host experiment that counts successful polls with one handle held on loan. Holding `held` allows one commit when `spare` goes first, and zero in the reverse order. The [general result](../../Proof/LoanObservation.lean) proves this family of tests distinguishes every unequal pair of well-formed release sequences.
+
+## Pending loans at a handoff
+
+One request borrows both the home and away buffers. A received vote chooses their release order. The [trace](handoff.json) records a result, cancellation, a separate control completion and an intermediate report before the away-first vote commits. [Endpoint](handoff.koto)
+
+```bash
+koto trace -events examples/execution/handoff.json examples/execution/handoff.koto
+```
+
+The report shows one live key, `(7,1)`, with `slots: [1]` in its release table. The successor may close the session. Its release of `away` must wait for the target's own terminal report. Once that arrives, both buffers can be released. Replaying the prefix immediately before the vote yields `[0,1]` because either arm can still run. The physical borrower retains both buffers across the cut. [Execution contract](../../realization/execution.md#release-decisions-after-a-handoff)
+
+In the finite model, a sequential cleanup of `m` distinct buffers gives a single request `m+1` possible outcomes. It can first block at any buffer or allow every release. With `n` known independently completable requests, all `(m+1)^n` combinations are reachable using distinct positive request tokens. Every handoff encoding that preserves future acceptance must distinguish them. Recording one of the `m+1` possibilities per key attains this count. Run `lake env lean examples/execution/handoff.lean` to check reachability and injectivity of any sufficient encoding. [Proof](handoff.lean)
+
+## Changing the referee while a vote is outstanding
+
+After one table votes, the original referee still requires both votes. The revision lets the first table decide. A negative first vote permits the change for every remaining host history, including waits and reports about the borrowed ballot. After a positive first vote, receiving a negative second vote exposes different next sends. The runnable proof checks this boundary and reads the shipped 13-instruction referee image. [Referee proof](referee-cut.lean) · [Multiplayer revision](../lobby/README.md#revise-the-referee-during-a-round)
+
+```sh
+lake env lean examples/execution/referee-cut.lean
+```
+
+## Losing a worker reply
+
+The same endpoint can release both buffers when workers retry. One request borrows both buffers. After its terminal arrives, a fresh request borrows the home buffer before its release. The custodian refuses the release twice, records a waiting poll, later accepts the release, and suppresses its duplicate after a worker change. The nine physical events finish with both buffers retired. The checked schedule contains three grants, four stale proposals and two refusals. [Trace input](cutover.json) · [Worker retry contract](../../realization/execution.md#worker-retries-at-a-surviving-custodian)
+
+```sh
+koto trace -events examples/execution/cutover.json examples/execution/handoff.koto
+```
+
+A capture can end before the requested release ever succeeds. In the short prefix the worker has received the vote and closed the session. Address 2 offers release of the home buffer, but request 7 still borrows it. The final inline proposal records one refusal. The live request and ticket 2 both survive. [Three-event capture](blocked.json)
+
+With `n` independent live requests, `m ≥ 1` distinct buffers and zero through `b` identical observable waiting polls, exactly `(m+1)^n (b+1)` recovery descriptions are needed on the single-loan family above. Every combination reaches the same source and the same ledger. A stored pair of the loan assignment and the wait count attains that size. For two requests, two buffers and at most two waits, that is 27 descriptions. Run `lake env lean examples/execution/handoff.lean` to check joint reachability and the lower bound. [Example proof](handoff.lean) · [General characterization](../../Proof/CutoverEquivalence.lean)
+
+## Outstanding permissions
+
+Run the one-buffer endpoint with a [two-site admission contract](admission.json) and its [grant and seal messages](permissions.json).
+
+```sh
+GOWORK=off go run ./cmd/koto trace -admission examples/execution/admission.json \
+  -events examples/execution/permissions.json examples/execution/release.koto
+```
+
+East and West report different generations of token 7. The release succeeds with both grants outstanding. Changing both West messages to generation 1 makes release fail even with zero admitted requests. The report identifies the request that can still use both permissions. [Semantics and proof](../../realization/admission.md)
+
+## Issued and delivered grants
+
+The archiver writes the payload while East's grant has arrived and West's is still in transit. Both sites have issued the same key. The first release poll waits. The issuer receives East's grant, writes the protected slice and returns its buffer to the caller to retain through completion. After the terminal is reported, the endpoint releases the payload and the marker writes an independent byte. [Go issuer](testdata/issuer.go) · [Physical events](issued.json)
+
+```sh
+GOWORK=off go run ./cmd/koto trace -issuer examples/execution/testdata/issuer.go \
+  -events examples/execution/issued.json -proof /tmp/issuer.lean examples/execution/release.koto
+```
+
+The derived binding contains one borrowing route, `Archive` with `["east"]`. Delivering West to the same key before the recorded admission makes the issuer refuse that call. At the release boundary, the potential write still depends only on the issued East grant. [Source fragment and delivery semantics](../../realization/admission.md#deriving-routes-from-a-go-issuer)
+
+## Choosing exclusions
+
+`Archive` holds ranges 0 and 1. The independent `Mark` holds ranges 0 and 2. Both can use the same destination file. To decide whether a holder could still borrow `payload`, the owner needs just range 1. [Host layout](exclusion.json) · [Issuer bodies](testdata/issuer.go)
+
+```sh
+GOWORK=off go run ./cmd/koto refine -layout examples/execution/exclusion.json \
+  -o /tmp/exclusion.lean issuer examples/execution/testdata/issuer.go
+lake env lean --run /tmp/exclusion.lean /tmp/exclusion.json
+```
+
+Both runs produce a report with `"minimum":[1]` and a composable interface with `"masked":[0,2]` and `"requirements":[[1]]`. Giving `Mark` range 1 as well makes `minimum` and `interface` null and lists `Archive` in `masked_entries`. With zero borrowing entries the minimum is an empty list. Additional Go files after `issuer` account for versions that could still have outstanding holders. The certificate includes the layout and source digests. [Model and host premises](../../realization/admission.md#reuse-after-the-issuer-exits)
+
+When the host acquires ranges one at a time, use `acquisition.minimum` and `acquisition.order`. The input lists `Archive`'s range set as `[1,0]`. The computed order is `[0,1]`. An issuer paused after acquiring 0 can still lose the race to an owner reserving 1. After 1 is acquired, the borrower can proceed and the owner must wait. [Serial acquisition semantics](../../realization/admission.md#taking-one-range-at-a-time)

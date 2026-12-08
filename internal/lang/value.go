@@ -1,0 +1,83 @@
+// Copyright 2026 Hayabusa Cloud Co., Ltd.
+// SPDX-License-Identifier: MIT
+
+package lang
+
+import "fmt"
+
+// ownedType reserves a lexical name whose value can only be moved or released.
+const ownedType Type = "resource"
+
+// All three Boolean operators elaborate to one pure conditional. Only the
+// frontend carries it. The control graph contains closed Unit and Bool values.
+type boolChoice struct{ test, yes, no Value }
+
+func choose(test, yes, no Value) Value {
+	return Value{choice: &boolChoice{test, yes, no}}
+}
+
+func (p *parser) value() Value {
+	v := p.conjunction()
+	for p.text == "||" {
+		p.next()
+		v = choose(v, Value{Type: Bool, Bool: true}, p.conjunction())
+	}
+	return v
+}
+
+func (p *parser) conjunction() Value {
+	v := p.unary()
+	for p.text == "&&" {
+		p.next()
+		v = choose(v, p.unary(), Value{Type: Bool})
+	}
+	return v
+}
+
+func (p *parser) unary() Value {
+	if p.text == "!" {
+		p.next()
+		return choose(p.unary(), Value{Type: Bool}, Value{Type: Bool, Bool: true})
+	}
+	return p.atom()
+}
+
+func (v Value) typeOf(env map[string]Type) (Type, error) {
+	if c := v.choice; c != nil {
+		for _, operand := range [...]Value{c.test, c.yes, c.no} {
+			ty, err := operand.typeOf(env)
+			if err != nil {
+				return "", err
+			}
+			if ty != Bool {
+				return "", fmt.Errorf("Boolean operator requires Bool, found %s", ty)
+			}
+		}
+		return Bool, nil
+	}
+	if v.Name == "" {
+		return v.Type, nil
+	}
+	ty, ok := env[v.Name]
+	if !ok {
+		return "", fmt.Errorf("unbound value %q", v.Name)
+	}
+	if ty == ownedType {
+		return "", fmt.Errorf("owned resource %q requires a move or release", v.Name)
+	}
+	return ty, nil
+}
+
+// eval runs after all-arm admission with an environment of closed values.
+func (v Value) eval(env map[string]Value) Value {
+	if c := v.choice; c != nil {
+		if c.test.eval(env).Bool {
+			return c.yes.eval(env)
+		}
+		return c.no.eval(env)
+	}
+	if v.Name != "" {
+		return env[v.Name]
+	}
+	return v
+}

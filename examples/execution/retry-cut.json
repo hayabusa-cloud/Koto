@@ -1,0 +1,15 @@
+{
+  "max_noncommitting": 1,
+  "requests": [{"token": 7, "generation": 1, "loans": ["payload"]}],
+  "events": [
+    {"kind": "admit", "token": 7, "generation": 1},
+    {"kind": "poll", "control": "wouldBlock", "progress": 0}
+  ],
+  "cutover": [
+    {"op": "host", "event": 0},
+    {"op": "poll", "ticket": 0, "event": 1},
+    {"op": "take"},
+    {"op": "poll", "ticket": 0, "event": 1},
+    {"op": "poll", "ticket": 2, "offer": {"position": 0, "control": "ok", "progress": 0}}
+  ]
+}

@@ -1,0 +1,24 @@
+# Koto Realization
+
+These companions connect the [source calculus](../kernel.md) to explicit execution and target representations. A mapping requires its declared correspondence witnesses; it does not establish implementation correctness or performance by itself.
+
+| File | Scope |
+|------|-------|
+| [Systems interface](contract.md) | Design target for contracts, realizations, composition and live transitions; exact current coverage |
+| [Coeffects](coeffects.md) | Commands, CQE observations, and runner memory |
+| [Runner](runner.md) | Reify/reflect, trampoline, suspension, and realization |
+| [Compilation](compilation.md) | Checked target emission and derivation-indexed session lowering |
+| [Finite compiler](../compiler.md) | Source frontend and direct Go emission for finite sequencing and branching |
+| [Portable endpoint IR](endpoint-ir.md) | Graph exchange, independent Lean replay and direct execution |
+| [Finite branching](branching.md) | Received values, conditional source, graph correspondence and return preservation |
+| [Finite protocol linking](linking.md) | Inferred peer identities, joint execution from local projections and exact wire slots |
+| [Checked specialization](specialization.md) | Named source semantics, per-program specialization checks and finite execution correspondence |
+| [Abstraction](abstraction.md) | Target-to-Koto correspondence and inverse mappings |
+| [Proactor](proactor.md) | Submission disposition and completion-memory abstraction |
+| [Request lifetimes](lifetime.md) | Mechanized admission, cancellation, loan retirement, and source mapping |
+| [Release across lanes](retirement.md) | Exact interleavings, compiled counter checks, optimal read count and outstanding checks at handoff |
+| [Causal release checks](causality.md) | Derive shortest read certificates from enforced prerequisites and check them against the ledger |
+| [Source execution and loans](execution.md) | Coupled source/lifetime preservation and checked finite traces |
+| [Conditional polling bounds](progress.md) | Per-action noncommit budgets, decreasing potential, and checked trace bounds |
+| [Middleware](middleware.md) | Ordered composition and affine shallow-handler correspondence |
+| [Network protocols](network.md) | HTTP/2, WebSocket, and QUIC model admission and host/lifetime obligations |

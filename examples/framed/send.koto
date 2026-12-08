@@ -1,0 +1,6 @@
+resource buffer payload;
+session !Bool.end;
+send true;
+close;
+release payload;
+return true;

@@ -1,0 +1,12 @@
+resource buffer ballot;
+session ?Bool.?Bool.!Bool.?Bool.!Bool.!Bool.end;
+let pending = ballot;
+recv Bool as left;
+recv Bool as right;
+send left && right;
+recv Bool as result;
+send result;
+send result;
+close;
+release pending;
+return result;

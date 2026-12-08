@@ -1,0 +1,266 @@
+// ©Hayabusa Cloud Co., Ltd. 2025. All rights reserved.
+// Use of this source code is governed by a MIT-style
+// license that can be found in the LICENSE file.
+
+package iox
+
+import "io"
+
+// TeeReader returns a [Reader] that mirrors bytes read from r to w. Read
+// returns the count from r, even if w accepts fewer bytes. A side-write
+// error takes precedence over the read error. A short side write with nil
+// error returns [ErrShortWrite].
+func TeeReader(r Reader, w Writer) Reader {
+	return teeReader{r: r, w: w}
+}
+
+// TeeReaderPolicy is [TeeReader] with a policy for exact semantic signals.
+// A nil policy uses TeeReader. On [PolicyRetry], a side write resumes with
+// its unwritten suffix. For a read signal, the helper yields and returns
+// (n, nil) if it has data to deliver, or retries the read if n is zero.
+func TeeReaderPolicy(r Reader, w Writer, policy SemanticPolicy) Reader {
+	if policy == nil {
+		return TeeReader(r, w)
+	}
+	return teeReaderWithPolicy{r: r, w: w, p: policy}
+}
+
+type teeReader struct {
+	r Reader
+	w Writer
+}
+
+func (t teeReader) Read(p []byte) (n int, err error) {
+	n, err = t.r.Read(p)
+	if n > 0 {
+		nw, ew := t.w.Write(p[:n])
+		if ew != nil {
+			return n, ew
+		}
+		if nw != n {
+			return n, io.ErrShortWrite
+		}
+	}
+	// Propagate semantic errors unchanged (including wrapped forms).
+	return n, err
+}
+
+type teeReaderWithPolicy struct {
+	r Reader
+	w Writer
+	p SemanticPolicy
+}
+
+func (t teeReaderWithPolicy) Read(p []byte) (int, error) {
+	for {
+		n, er := t.r.Read(p)
+		if n > 0 {
+			// Write to side, retrying on policy if needed.
+			// Note: returned n must remain the read count to avoid byte loss.
+			off := 0
+			for off < n {
+				nw, ew := t.w.Write(p[off:n])
+				if nw > 0 {
+					off += nw
+				}
+				if ew != nil {
+					if ew == ErrWouldBlock {
+						if t.p.OnWouldBlock(OpTeeReaderSideWrite) == PolicyRetry {
+							t.p.Yield(OpTeeReaderSideWrite)
+							continue
+						}
+						return n, ew
+					}
+					if ew == ErrMore {
+						if t.p.OnMore(OpTeeReaderSideWrite) == PolicyRetry {
+							t.p.Yield(OpTeeReaderSideWrite)
+							continue
+						}
+						return n, ew
+					}
+					return n, ew
+				}
+				if nw == 0 {
+					return n, io.ErrShortWrite
+				}
+			}
+
+			// After side write completes, decide based on read-side semantic.
+			if er == ErrWouldBlock {
+				if t.p.OnWouldBlock(OpTeeReaderRead) == PolicyRetry {
+					t.p.Yield(OpTeeReaderRead)
+					// Treat as successful read for this call.
+					return n, nil
+				}
+				return n, er
+			}
+			if er == ErrMore {
+				if t.p.OnMore(OpTeeReaderRead) == PolicyRetry {
+					t.p.Yield(OpTeeReaderRead)
+					return n, nil
+				}
+				return n, er
+			}
+			return n, er
+		}
+
+		// n == 0 path: we may need to loop on policy retry.
+		if er == ErrWouldBlock {
+			if t.p.OnWouldBlock(OpTeeReaderRead) == PolicyRetry {
+				t.p.Yield(OpTeeReaderRead)
+				continue
+			}
+			return 0, er
+		}
+		if er == ErrMore {
+			if t.p.OnMore(OpTeeReaderRead) == PolicyRetry {
+				t.p.Yield(OpTeeReaderRead)
+				continue
+			}
+			return 0, er
+		}
+		return 0, er
+	}
+}
+
+// TeeWriter returns a [Writer] that writes to primary, then mirrors the
+// accepted prefix to tee. Write returns the primary count even if the mirror
+// fails. A short write with nil error counts as [ErrShortWrite]. A mirror
+// error takes precedence over the primary result.
+//
+// Resume at p[n:] to avoid duplicating primary writes. Any missing bytes
+// from the mirrored prefix need separate recovery.
+func TeeWriter(primary Writer, tee Writer) Writer {
+	return teeWriter{w: primary, tee: tee}
+}
+
+// TeeWriterPolicy is [TeeWriter] with a policy for exact semantic signals.
+// On [PolicyRetry] it yields and resumes the interrupted write with its
+// remaining bytes. An empty write reaches primary and can also be retried.
+// A nil policy uses TeeWriter.
+func TeeWriterPolicy(primary Writer, tee Writer, policy SemanticPolicy) Writer {
+	if policy == nil {
+		return TeeWriter(primary, tee)
+	}
+	return teeWriterWithPolicy{w: primary, tee: tee, p: policy}
+}
+
+type teeWriter struct {
+	w   Writer
+	tee Writer
+}
+
+func (t teeWriter) Write(p []byte) (n int, err error) {
+	n, err = t.w.Write(p)
+	if n > 0 {
+		n2, err2 := t.tee.Write(p[:n])
+		if err2 != nil {
+			return n, err2
+		}
+		if n2 != n {
+			return n, io.ErrShortWrite
+		}
+	}
+	if err != nil {
+		return n, err
+	}
+	if n != len(p) {
+		return n, io.ErrShortWrite
+	}
+	return n, nil
+}
+
+type teeWriterWithPolicy struct {
+	w   Writer
+	tee Writer
+	p   SemanticPolicy
+}
+
+func (t teeWriterWithPolicy) Write(p []byte) (int, error) {
+	// Primary write with retry per policy. As progress is accepted by primary,
+	// mirror the accepted prefix to tee.
+	off := 0
+	for {
+		nw, ew := t.w.Write(p[off:])
+		if nw > 0 {
+			// Mirror the newly accepted bytes to tee.
+			teeOff := 0
+			chunk := p[off : off+nw]
+			for teeOff < len(chunk) {
+				n2, e2 := t.tee.Write(chunk[teeOff:])
+				if n2 > 0 {
+					teeOff += n2
+				}
+				if e2 != nil {
+					if e2 == ErrWouldBlock {
+						if t.p.OnWouldBlock(OpTeeWriterTeeWrite) == PolicyRetry {
+							t.p.Yield(OpTeeWriterTeeWrite)
+							continue
+						}
+						return off + nw, e2
+					}
+					if e2 == ErrMore {
+						if t.p.OnMore(OpTeeWriterTeeWrite) == PolicyRetry {
+							t.p.Yield(OpTeeWriterTeeWrite)
+							continue
+						}
+						return off + nw, e2
+					}
+					return off + nw, e2
+				}
+				if n2 == 0 {
+					return off + nw, io.ErrShortWrite
+				}
+			}
+			off += nw
+		}
+		if ew != nil {
+			switch ew {
+			case ErrWouldBlock:
+				if t.p.OnWouldBlock(OpTeeWriterPrimaryWrite) != PolicyRetry {
+					return off, ew
+				}
+			case ErrMore:
+				if t.p.OnMore(OpTeeWriterPrimaryWrite) != PolicyRetry {
+					return off, ew
+				}
+			default:
+				return off, ew
+			}
+			t.p.Yield(OpTeeWriterPrimaryWrite)
+			if nw == 0 {
+				continue
+			}
+		}
+		if off == len(p) {
+			return off, nil
+		}
+		if nw == 0 {
+			return off, io.ErrShortWrite
+		}
+	}
+}
+
+// WriterToAdapter adapts a Reader to implement WriterTo using iox.Copy.
+type WriterToAdapter struct{ R Reader }
+
+// Read forwards to the underlying Reader to preserve Reader semantics.
+func (a WriterToAdapter) Read(p []byte) (int, error) { return a.R.Read(p) }
+
+// WriteTo delegates to iox.Copy to preserve extended semantics.
+func (a WriterToAdapter) WriteTo(dst Writer) (int64, error) { return Copy(dst, a.R) }
+
+// ReaderFromAdapter adapts a Writer to implement ReaderFrom using iox.Copy.
+type ReaderFromAdapter struct{ W Writer }
+
+// Write forwards to the underlying Writer to preserve Writer semantics.
+func (a ReaderFromAdapter) Write(p []byte) (int, error) { return a.W.Write(p) }
+
+// ReadFrom delegates to iox.Copy to preserve extended semantics.
+func (a ReaderFromAdapter) ReadFrom(src Reader) (int64, error) { return Copy(a.W, src) }
+
+// AsWriterTo wraps r so that it also implements WriterTo via iox semantics.
+func AsWriterTo(r Reader) Reader { return WriterToAdapter{R: r} }
+
+// AsReaderFrom wraps w so that it also implements ReaderFrom via iox semantics.
+func AsReaderFrom(w Writer) Writer { return ReaderFromAdapter{W: w} }

@@ -1,0 +1,10 @@
+{
+  "package": "witness",
+  "machine": "Role",
+  "host": "Host",
+  "methods": {
+    "send.bool": "SendBool",
+    "recv.bool": "ReceiveBool",
+    "close": "Close"
+  }
+}

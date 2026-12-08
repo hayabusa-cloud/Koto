@@ -1,0 +1,6 @@
+{
+  "format": "koto/fifo-cut/1",
+  "default_slots": 5,
+  "monitor": true,
+  "proposed": {"default_slots": 1}
+}

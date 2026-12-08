@@ -1,0 +1,18 @@
+{
+  "max_noncommitting": 1,
+  "requests": [
+    {"token": 7, "generation": 1, "loans": ["payload"]},
+    {"token": 8, "generation": 1, "loans": []}
+  ],
+  "events": [
+    {"kind": "admit", "token": 7, "generation": 1},
+    {"kind": "result", "token": 7, "generation": 1},
+    {"kind": "cancel", "token": 7, "generation": 1},
+    {"kind": "admit", "token": 8, "generation": 1},
+    {"kind": "cqe", "token": 8, "generation": 1, "more": false},
+    {"kind": "cqe", "token": 7, "generation": 1, "more": true},
+    {"kind": "poll", "progress": 0, "control": "wouldBlock"},
+    {"kind": "cqe", "token": 7, "generation": 1, "more": false},
+    {"kind": "poll", "progress": 0, "control": "ok"}
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "package": "exchange",
+  "machine": "Exchange",
+  "host": "Host",
+  "methods": {
+    "send.bool": "SendBool",
+    "recv.unit": "ReceiveUnit",
+    "close": "CloseSession",
+    "release.payload": "ReleasePayload"
+  }
+}

@@ -1,0 +1,62 @@
+# Koto Repository Index
+
+Start with the [compiler guide](compiler.md) to build a finite program, or the
+[overview](KOTO.md) and [kernel](kernel.md) to study the calculus. The
+[correspondence](correspondence.md) identifies which claims are mechanized.
+
+## Specification
+
+| Document | Purpose |
+|----------|---------|
+| [Systems architecture](architecture.md) | Contract, realization and live-transition architecture, layer responsibilities, and development direction |
+| [Realization interface](realization/contract.md) | Proposed composition/evolution interface, preservation obligations and current evidence |
+| [Kernel](kernel.md) | Core judgment, semantic planes, admission requirements, and companion order |
+| [Notation](notation.md) | Symbols, sorts, judgment expansion, and notation constraints |
+| [Syntax](syntax.md) | Values, computations, sessions, operations, and term grammar |
+| [Typing](typing.md) | Value, effect, resource, and session rules |
+| [Reduction](reduction.md) | Source steps, frontiers, and endpoint behavior |
+| [Notation companions](notation/INDEX.md) | Meta-level helpers and target notation |
+| [Effect signatures](syntax/INDEX.md) | Operation signatures and resource flow |
+| [Coeffect typing](typing/INDEX.md) | Contextual observation and runner typing |
+| [Metatheory](metatheory/INDEX.md) | Properties, logical relations, sessions, and proof guardrails |
+| [Realization](realization/INDEX.md) | Staging, runners, compilation, abstraction, and middleware |
+
+## Use and Verification
+
+| Document | Purpose |
+|----------|---------|
+| [Installation](README.md#installation) | Koto tool prerequisites, runtime package catalog, and application dependency setup |
+| [Using Koto](intake.md) | Modeling procedure and target correspondence |
+| [Developer tools](tooling.md) | Build standalone commands, format source, diagnose tools, and consume JSON results |
+| [Compiler](compiler.md) | Source grammar, CLI, concrete Go bindings, certificates, and trust boundary |
+| [Validation](validation.md) | Standalone acceptance, prerequisites, and static checks |
+| [Request lifetimes](realization/lifetime.md) | Checked loan ledger, terminal-event necessity, copied completion batches and urex correspondence |
+| [Release across lanes](realization/retirement.md) | Derive the required progress of each lender, a minimum-read check and its residual after handoff |
+| [Causal receipts](realization/causality.md) | Determine when one lane’s progress certifies another lane’s terminal events |
+| [Source execution and loans](realization/execution.md) | Coupled preservation, finite trace checker, and capture assumptions |
+| [Conditional polling bounds](realization/progress.md) | Retry budgets, prefix composition, completion and charge bounds |
+| [Received-value branching](realization/branching.md) | Source bindings, conditionals, Lean semantics, recovered control graphs and exact returned values |
+| [Typed peer synthesis](correspondence.md#which-conversations-can-a-typed-peer-observe) | Which conversations a finite peer can exercise at a live or closed session exit |
+| [Substitution across a live cut](correspondence.md#when-may-another-component-continue-on-the-session) | One closing continuation characterizes all typed continuation and peer experiments for finite normalized roles |
+| [Checked specialization](realization/specialization.md) | Source bindings and conditions connected to finite graph execution |
+| [Rules](rules/INDEX.md) | Modeling, target, runtime, and workflow constraints |
+| [Workflows](skills/INDEX.md) | Design, analysis, research, review, and verification |
+| [Examples](examples/INDEX.md) | Worked demonstrations |
+| [Checked fragment](correspondence.md) | Exact mechanized scope, source correspondence, theorem map, and limits |
+| [Proof library](Proof.lean) | Core model, [saved-stack composition](Proof/SavedStack.lean), lowering, preservation, and executable cases |
+| [Proof audit](Proof/Audit.lean) | Exhaustive project-theorem and transitive-axiom gate |
+| [Lean proofs](rules/workflow/proofs.md) | Local proof layout, build commands, and acceptance requirements |
+
+The Lean project pins 4.35.0 and uses only its bundled libraries. Claims outside the named fragment remain obligations.
+
+## Project and Rationale
+
+| Document | Purpose |
+|----------|---------|
+| [README](README.md) | Project introduction and status |
+| [Overview](KOTO.md) | Kernel and scope |
+| [Authority](authority.md) | Specification precedence and evidence |
+| [Contributor guide](AGENTS.md) | Editing and validation guidance |
+| [Notes](notes/INDEX.md) | Design rationale |
+| [References](refs/INDEX.md) | Source provenance |
+| [License](LICENSE) | MIT license |

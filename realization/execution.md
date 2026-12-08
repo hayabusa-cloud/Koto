@@ -1,0 +1,226 @@
+# Checked Source Execution and Loans
+
+[Execution.lean](../Proof/Execution.lean) and
+[BranchExecution.lean](../Proof/BranchExecution.lean) couple sequencing and
+branching source machines with the [request-lifetime ledger](lifetime.md). The command
+`koto trace -events trace.json source.koto` checks a reported finite execution
+against both models and submits its exact final state to a fresh Lean build.
+It does not run the host or capture events automatically.
+
+## Coupled Contract
+
+An execution state contains a `Sequence.Config` or `Branch.Config` and a `Lifetime.State`.
+Host events leave the source unchanged. Admission requires every declared loan
+to be backed by current source authority. A successful source action advances
+the source; a successful `release` also retires the resource in the ledger.
+Host events cannot independently release source authority. Noncommitting
+observations retain both states, including when their progress is nonzero.
+Replay starts at source entry with an empty request ledger. Importing a
+mid-execution checkpoint is outside this trace format.
+
+```text
+Owned(L,c) := ∀q∈c.lifetime.live, ∀r∈L(q), r∈c.source.state.owned
+
+check(p,s)=some out ∧ Execution.Run(L,((p,s),empty),events,c)
+  ⇒ c.source.state.WF ∧ Typed(c.source.program,c.source.state,out)
+    ∧ Safe(L,c.lifetime) ∧ WellFormed(c.lifetime) ∧ Owned(L,c)
+```
+
+| `Koto.Execution` declaration | Checked result |
+|------------------------------|----------------|
+| `advance_iff`, `execute_iff` | Executable acceptance exactly matches declarative steps and runs |
+| `Run.source_run`, `Run.lifetime_run` | Erasing the other event class produces valid source and lifetime runs |
+| `checked_execution_preserves` | Source typing, lifetime safety, distinct identities, and authority for live loans survive a run |
+| `Run.lowered` | A corresponding flat machine run has exactly the reported source observations |
+| `source_release_clear`, `release_requires_terminal` | Source release requires no live borrower; each initially live loan needs its own intervening terminal event |
+
+These are finite safety and correspondence results. The optional
+[polling extension](progress.md) adds a conditional attempt bound; it supplies
+no physical execution deadline. Source completion can retain resource
+authority, a session, and live host requests.
+
+`Koto.BranchExecution` supplies the same step/run acceptance, source/lifetime
+projections, joint preservation and terminal-release results for received-value
+decisions. Its source projection retains each receive reply. The separate
+[graph replay](../Proof/BranchMachine.lean) checks exact target positions.
+
+## Trace Input
+
+The input is one JSON object with `requests` and `events` arrays. Empty arrays
+are allowed. Optional `max_noncommitting` declares a per-action polling budget
+under the [progress contract](progress.md#check-a-trace-budget).
+Each request declares an immutable full key and named loans:
+
+```json
+{
+  "requests": [{"token": 7, "generation": 1, "loans": ["payload"]}],
+  "events": [
+    {"kind": "admit", "token": 7, "generation": 1},
+    {"kind": "cqe", "token": 7, "generation": 1, "more": false},
+    {"kind": "poll", "progress": 0, "control": "ok"}
+  ]
+}
+```
+
+Here the source's first action is `release payload`. See the
+[executable example](../examples/execution/README.md) for cancellation and
+nonterminal completions.
+
+Tokens and generations are nonzero unsigned 64-bit integers. Keys cannot be
+declared twice or admitted twice, even after completion. Each loan names an
+initially declared source resource; duplicate or unknown loans are rejected.
+Use `loans: []` for a control request with no tracked resource loans.
+
+| Event kind | Required fields | Meaning |
+|------------|-----------------|---------|
+| `admit` | `token`, `generation` | The host has accepted external work; establish its loans |
+| `result` | `token`, `generation` | Record a result without discharging loans |
+| `cancel` | `token`, `generation` | Request cancellation without discharging the target's loans |
+| `cqe` | `token`, `generation`, `more` | Keep the request live when `more` is true; finish only this full key otherwise |
+| `poll` | `progress`, `control` | Attempt the current source action; advance exactly once on `ok` |
+
+`poll` control is `ok`, `wouldBlock`, `errMore`, or `fail`. `fail` additionally
+requires unsigned 64-bit `error`; other controls forbid it. `progress` is an
+unsigned 64-bit integer independent of control. Request fields are forbidden
+on polls and poll fields on host events. In a fully keyed trace, `more` is mandatory exactly on CQEs.
+Unknown fields, unknown event kinds, and trailing JSON values are rejected.
+In this format an omitted or null optional field is absent.
+
+### Copied completion batches
+
+Use `captures` when the host reports raw tokens from a poll and can deliver the notices later. Each batch has an `after` count of completed entries in `events` and an ordered `notices` array. A notice contains the physical `token` and the operation's `more` bit. A batch at zero precedes the first event. Batches at the same count run in array order. A batch at the final count can leave receipts waiting for the next worker.
+
+Number the notices from zero across all batches. In this format each CQE delivery names one previously fetched notice, for example `{"kind":"cqe","capture":0}`. The checker obtains the owner from the active admission at the time of the fetch. An intermediate completion keeps that binding. Fetching a terminal ends the binding in the capture table. A later admission can establish a new one when the host reuses the token. In `urex` the target storage also waits for its outstanding control references to settle. Delivery consumes the saved receipt and applies its original key to the source loan ledger. A terminal waits for unread intermediate notices of its own request. The report lists each unread receipt in capture order. [urex storage lifetime](../refs/lifetimes.md#when-storage-can-return)
+
+When the next source action releases a resource, `captures.next_release.terminals` answers whether delivering receipts already on hand can enable it. `null` means at least one borrower still needs a future terminal capture. An array lists the terminal indices every borrower needs collectively. An empty array means the loan check is already clear. The answer holds while draining this window with the current loans. Two participants give the same answer for every subset of terminal deliveries exactly when both require a future capture or their sets of required indices agree. [Release theorem](../Proof/CapturedRelease.lean)
+
+A new admission can change that answer before the worker releases its buffer. Suppose the worker already knows which terminals its original borrowers require at the decision. A second participant can report just the additional positions its borrowers require, or that one of them still needs a future capture. Two borrower histories may share a report precisely when both need a future capture or their sets of additional positions agree. If an original borrower already needs a future capture, every delivery in the window leaves the buffer blocked. With `n` independent captured terminals and one possible uncaptured borrower, a release checker can need `2^n + 1` distinguishable reports. The proof reaches every case with the same admissions and physical notices. A distributed host must establish that the report still covers all borrowers when release occurs. [Admission reports and their exact bound](../Proof/CapturedAdmissions.lean)
+
+The Lean certificate compares the reconstructed admissions and deliveries with those in the checked source execution and verifies the pending receipts. The host supplies the actual order, tokens, terminality and loan declarations. [Example with a worker change](../examples/execution/copied.json) · [Capture semantics](../Proof/CompletionCapture.lean)
+
+### Branching Traces
+
+For `recv Bool as name`, a successful poll requires a Boolean `value`:
+
+```json
+{"kind": "poll", "progress": 1, "control": "ok", "value": false}
+```
+
+A noncommitting poll of that action may include a placeholder `value`; it is
+ignored and cannot change the branch or binding. All other actions and host
+events forbid `value`. Unit bindings have no Boolean payload. Discarded Bool
+receives omit it. Later send values and returns follow the checked source and
+received values. See the [branching example](../examples/branching/README.md).
+
+Branching reports use `koto/execution/2` with `fragment: F_branch`. `position`
+is the zero-based graph instruction address, which need not equal the number
+of successful polls. Polling-budget errors use this same address.
+`returned` appears only at source completion and contains its exact
+Unit/Bool value. Lean checks source execution, graph execution, final residuals,
+the loan ledger and these completion flags. The optional polling budget uses
+maximum remaining path length. `F_seq` retains its version 1 format.
+
+Each poll records one source action attempt, with the expected action inferred
+from the checked source and current position. Terminal machine polls, which
+make no host call, are omitted. A poll after the source has returned is rejected;
+host completions may still follow. An unsuccessful release poll does not retire
+the resource. A successful release with a live borrower reports the one-based
+event index and blocking key.
+
+Trace failures identify the input file. A blocked release also names its
+source location and the request's token and generation. For example:
+
+```text
+koto: trace trace.json: event 2 (poll): release "payload" at release.koto:3:1 blocked by live request (token=7, generation=1)
+```
+
+## Acceptance and Output
+
+Go computes the proposed source suffix, exact resource/session residual, and
+ledger lists. Numeric identities and validated constructors encode those inputs
+in Lean; raw input strings never become Lean code. Lean checks the source,
+replays all events to that exact final state, derives combined preservation,
+and constructs the corresponding machine run. The whole imported proof
+library receives the [axiom audit](../rules/workflow/proofs.md).
+
+For `F_seq`, standard output is JSON with format `koto/execution/1`, source and
+trace SHA-256 hashes, pinned proof-input/certificate hashes, and:
+
+- `events`: accepted event count; `position`: committed source action count.
+- `polls` and `noncommitting_polls`: Lean-checked action-attempt counts.
+- `poll_budget`, when requested: checked limit, remaining credit, and exact
+  [attempt bounds](progress.md#check-a-trace-budget).
+- `source_done`: the source has reached its return value.
+- `requests_drained`: no declared, admitted request remains live.
+- `residual`: exact source authority and session state at this prefix.
+- `live_requests` and `retired_resources`: remaining request obligations and
+  recorded retirements, in ledger order.
+
+Every finite prefix is eligible for checking. `source_done` and
+`requests_drained` describe independent obligations:
+
+| `source_done` | `requests_drained` | Meaning at this prefix |
+|---------------|--------------------|------------------------|
+| `false` | `false` | Source actions and live requests remain |
+| `false` | `true` | Source actions remain; no request is currently live |
+| `true` | `false` | The source returned; requests still retain their loans |
+| `true` | `true` | The source returned and all admitted requests finished |
+
+Even when both are true, `residual` may still contain resources or a session.
+Declaration alone does not admit a request. Success accepts this prefix, not
+every possible future execution. The command does not rewrite the source or
+trace. Exhausting proof/time budgets leaves validation unresolved.
+
+## Release decisions after a handoff
+
+`release_frontier` lists the source slots at which each live request can first prevent a successful release. Slot numbers are zero-based in resource declaration order. From the current instruction, follow both arms of each possible Boolean receive. On each path, stop at the first release of a slot that the request borrows. Each key and slot pair occurs once. An empty set needs no row. All outstanding identities still appear in `live_requests`.
+
+The certificate checks the complete table against the exact residual program and ledger reached by replay. For every future event sequence, installing those rows for previously issued keys gives the same acceptance, source state and ledger as the original loan inventory. A fresh admission uses its own host loan declaration. If the source is well typed, the owned resources are unretired and request terminals can arrive independently, every retained slot can be distinguished by a future sequence of reports and polls. A provider that orders its completions more tightly may admit a smaller table. [Proof and its assumptions](../Proof/LoanFrontier.lean) · [Two-buffer example](../examples/execution/README.md#pending-loans-at-a-handoff)
+
+The installation uses the same issued and live identities and the same endpoint state. The old physical owner keeps the original backing for every borrowed resource until the terminal event for that request. Correlating and forwarding a real completion, transferring custody, and agreeing on a cut across hosts remain host obligations.
+
+## Worker retries at a surviving custodian
+
+A custodian retains one endpoint, its physical request registry and the current worker ticket. It orders grants, physical reports and poll effects at this endpoint. A grant snapshots the reached state and spends the old ticket. A current worker can propose one poll. Acceptance spends its ticket even when the poll reports progress and stays at the same instruction. Refusing an inadmissible proposal leaves the ticket available and requires that no host action has run. A delayed proposal with a spent ticket has no effect. Original admissions and completions must pass the physical lifetime checks.
+
+An optional `cutover` array describes delivery order. `{"op":"host","event":i}` delivers an original admission, cancellation, result or completion. `{"op":"poll","ticket":t,"event":i}` proposes the action and reply at zero-based index `i` of `events`. `{"op":"take"}` grants a new ticket. The initial ticket is zero. Every accepted event must occupy its original position. A future ticket or a missing physical event invalidates the schedule. The certificate replays the schedule and checks the final endpoint, ledger, ticket and counts of grants, stale proposals and refusals. [Runnable trace](../examples/execution/cutover.json) · [Proof](../Proof/Cutover.lean)
+
+A poll can also name an offer at an address in the checked endpoint. For example, `{"op":"poll","ticket":2,"offer":{"position":2,"progress":0,"control":"ok"}}` proposes the action at address 2. The reply follows the field rules for that instruction. A refused or stale proposal can end the capture immediately. An accepted proposal must match the next physical event, including its value, progress, control and failure code. Lean obtains the action from the checked layout. For a portable endpoint it independently reads the supplied `.kir` file and compares its source bytes and every instruction with that layout. [Prefix ending at a blocked release](../examples/execution/blocked.json) · [Image reader](../Proof/EndpointImage.lean)
+
+At the packet level, every finite run has a command representation preserving its entire delivery sequence, physical events and final state. Conversely, decoding an accepted schedule yields the packets of a run with precisely those events and final state. The executable format admits offers for instructions present in the supplied endpoint. [Representation and replay](../Proof/Cutover.lean)
+
+When the trace also declares a retry limit, its certificate carries the unused credit to the final ticket. Supply `-retry-policy policy.json` to obtain the successor's greatest additional wait count at that endpoint and ledger. [Policy format and replay](progress.md#retry-credit-at-a-worker-handoff)
+
+Two individually enabled steps can complete in either order with the same state exactly when a fresh request's loans exclude the buffer being released. When they overlap, the first step disables the second. A different kind of information is needed for recovery. A waiting poll can report progress while leaving the endpoint and loan ledger unchanged. If every accepted attempt is observable and arbitrarily old genuine retries can arrive, zero through `n` such polls require at least `n+1` distinguishable recovery states. A monotone ticket distinguishes all these prefixes. [Coordination and recovery theorems](../Proof/Cutover.lean)
+
+At a fixed typed endpoint with at least one enabled waiting poll, the ticket and each live request’s set of first blocked releases together determine exactly what a successor can observe. Two descriptions admit the same packet schedules and visible physical events if and only if both parts agree. The observer sees no internal counters or loan inventories. The distinguishing retry uses a ticket already issued in both histories. This result assumes well-formed ownership, independent terminal delivery, and agreement about new requests. [Observational equivalence](../Proof/CutoverEquivalence.lean)
+
+A spent proposal receives a stale outcome. If a caller is entitled to replay its original payload or progress count, the host must also retain or reconstruct that answer. Two polls with different reported progress can reach the same endpoint, loan ledger and ticket.
+
+The custodian must survive worker loss, correlate physical ingress and record each accepted host effect together with the updated state. The model assumes authentic, unreused tickets. The lobby implements a finite ticket counter and stops issuing tickets at exhaustion. Crash recovery for the custodian itself requires a host-specific atomicity argument. Trace checks run off the endpoint execution path. [Multiplayer recovery](../examples/lobby/README.md)
+
+## Capture and Trust Boundary
+
+A producer must include every relevant host action attempt, accepted request,
+and completion, with an accurate ordering and immutable inventory of every
+external loan, including callback retention. Source polls describe the admitted
+noncommitting host contract. A failed or partially accepted submission cannot
+be omitted unless it establishes that no external activity remains.
+
+Full keys must correspond to physical requests without aliasing or unsafe
+reuse. `more: false` requires operation-specific terminality evidence; a
+transport result or cancellation-control completion cannot supply it for a
+different target. The producer must refine actual operation notifications to
+these events, including any additional retirement obligations.
+
+The source parser, JSON decoding, numeric encoding, and capture correspondence
+remain trusted. Fresh Lean checking validates the encoded trace and rejects a
+false proposed final state; it cannot detect an omitted physical borrower.
+Successful receive values must be the actual host results. A trace can check
+their consequences, but cannot independently establish that capture premise.
+There is no built-in urex capture adapter or host/kernel simulation theorem.
+The [urex mapping](lifetime.md#urex-correspondence) and its physical obligations
+still apply. Trace checking allocates only in development tooling and adds no
+instrumentation to emitted Go.
+
+When a different host may still admit a borrower, supply its [physical admission contract and seal messages](admission.md).
