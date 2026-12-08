@@ -233,10 +233,15 @@ machine, concrete host type, and exactly the methods used by the program:
 | `close` | `() (uint64, error)` |
 | `release.<resource-name>` | `() (uint64, error)` |
 
-Different action contracts require distinct method names. The checker rejects
-wrong signatures, promoted methods, interface hosts, and package declarations
-that shadow the predeclared names used by the generated code. Method bodies
-are Go-type-checked; their behavioral refinement remains an explicit premise.
+Each action contract names a distinct method on the concrete host. If the host
+package defines an unexported method named `close`, the binding `"close": "close"`
+lets the generated machine call it as `host.close()`. Inside that method, Go's
+built-in `close(ch)` still closes a channel. [Go method declarations](https://go.dev/ref/spec#Method_declarations)
+
+The checker rejects wrong signatures, promoted methods, interface hosts, and
+package declarations that shadow the predeclared names used by the generated
+code. Go type-checks each method body. The endpoint proof assumes that each
+method implements the action contract below.
 
 Each method attempts its declared action. A `nil` error witnesses exactly one
 logical commitment. A non-nil error retains that action and its logical

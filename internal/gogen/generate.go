@@ -54,7 +54,7 @@ func ReadBinding(input io.Reader, program lang.Program) (Binding, error) {
 	used := make(map[string]string)
 	for key := range required {
 		method := binding.Methods[key]
-		if !token.IsIdentifier(method) || method == "_" || types.Universe.Lookup(method) != nil {
+		if !token.IsIdentifier(method) || method == "_" {
 			return binding, fmt.Errorf("missing or invalid method for %q", key)
 		}
 		if previous, exists := used[method]; exists {

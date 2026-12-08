@@ -93,10 +93,10 @@ func TestVerifySavedArtifacts(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string][]byte{
 		"go.mod":      []byte("module test.local/verify\ngo 1.26.0\n"),
-		"host.go":     []byte("package host\nimport \"embed\"\n//go:embed *.json\nvar assets embed.FS\ntype Host struct{}\nfunc (*Host) SendBool(bool)(uint64,error){return 0,nil}\nfunc (*Host) Close()(uint64,error){return 0,nil}\n"),
+		"host.go":     []byte("package host\nimport \"embed\"\n//go:embed *.json\nvar assets embed.FS\ntype Host struct{}\nfunc (*Host) SendBool(bool)(uint64,error){return 0,nil}\nfunc (*Host) close()(uint64,error){return 0,nil}\n"),
 		"resume.json": []byte("[null,6]\n"),
 		"source.koto": []byte("session !Bool.end; send true; close; return true;"),
-		"host.json":   []byte(`{"package":"host","machine":"Machine","host":"Host","methods":{"send.bool":"SendBool","close":"Close"}}`),
+		"host.json":   []byte(`{"package":"host","machine":"Machine","host":"Host","methods":{"send.bool":"SendBool","close":"close"}}`),
 	}
 	write := func(name string, data []byte) {
 		t.Helper()
