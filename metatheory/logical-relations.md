@@ -121,6 +121,8 @@ ok ⊔ₒ fail(e) = fail(e)                                 (JOIN-ABSORB)
 (a ⊔ₒ b) ⊔ₒ c = a ⊔ₒ (b ⊔ₒ c)                        (JOIN-ASSOC)
 ```
 
+The fundamental theorem at `T-JOIN` needs the selected payload operations to take related inputs to related results at the current world. It also needs related policy results for the mixed `wouldBlock` and `errMore` case. Every other pair of outcome constructors follows directly from the value relation for `Outcome`. Consider `λx:Unit. ()` and `λx:Unit. x`. Both return Unit in one call on every closed Unit value. A merge that tests whether the two callbacks have identical syntax and otherwise returns a fixed looping callback is associative, commutative and idempotent. Joining the first callback with itself returns a terminating callback. Replacing one operand by the second makes the resulting call diverge. [Exact criterion and source counterexample](../Proof/OutcomeJoin.lean)
+
 ```text
 isNonFailure(o) ↔ ¬∃e. o = fail(e)                        (NF-CHAR)
 isSemantic(o) ↔ isWouldBlock(o) ∨ isMore(o)               (SEM-CHAR)

@@ -359,6 +359,14 @@ private def required : List Name :=
   , ``BehavioralRelocation.common_arrival
   , ``BehavioralRelocation.original_source
   , ``RecursiveSubstitution.general_fix_counterexample
+  , ``OutcomeJoin.join_idem
+  , ``OutcomeJoin.join_comm
+  , ``OutcomeJoin.join_assoc
+  , ``OutcomeJoin.related_join_iff
+  , ``OutcomeJoin.map_batches_iff
+  , ``OutcomeJoin.no_uniform_bool
+  , ``OutcomeJoin.Source.same_calls
+  , ``OutcomeJoin.Source.distinguishes_callbacks
   , ``RecursiveFunctions.Typed.values
   , ``RecursiveFunctions.preservation
   , ``RecursiveFunctions.progress

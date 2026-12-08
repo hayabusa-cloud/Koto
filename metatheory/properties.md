@@ -48,6 +48,8 @@ projection, algorithmic completeness and full abstraction have the finite
 scope stated with each theorem. Each named property below requires proof
 under its own premises. [Mechanized fragments](../correspondence.md)
 
+For the `T-JOIN` case of `P-FUND`, a well-formed source policy supplies the selected payload merge and the [two compatibility obligations](sessions-outcomes.md#viii22--payload-join-and-source-witness). The kernel-checked criterion applies to arbitrary payload relations, including those used at higher-order types. [Join theorem](../Proof/OutcomeJoin.lean)
+
 ## 0  Property Carrier
 
 ```text
@@ -94,6 +96,7 @@ WF_K(J_K) iff
 ```
 
 Each property below requires premises that imply `WF_K(J_K)`.
+For a derivation using `T-JOIN`, `policy(Π)` includes the [source admission of its selected join](sessions-outcomes.md#viii22--payload-join-and-source-witness) at the payload type of that occurrence.
 
 The judgment and its observations use exactly the nine components in
 `Planes_K`. A proof world, a typing derivation, or a bound on recursion

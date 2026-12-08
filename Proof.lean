@@ -72,6 +72,7 @@ import Proof.Wiring
 import Proof.RecursiveSubstitution
 import Proof.RecursiveFunctions
 import Proof.RecursionErasure
+import Proof.OutcomeJoin
 import Proof.PureImage
 import Proof.UtilityTarget
 import Proof.UtilityBytes

@@ -781,10 +781,7 @@ general subtyping relation.
   Γ ⊢ BackoffPolicy_{τ_e}(b,m) : Eff[PolicyFrontier[τ,τ_e]] | Δ∪Δ_b
 ```
 
-The `Π` subscript in `T-JOIN` is the policy fixed by the enclosing full
-judgment. `OutcomeJoinWitness_Π[τ_e]` is the payload-preserving admission
-record from §VIII.2. The `⊔_cf^Π` join on `Ctrl_cf` remains `Meta_K`; it is not a
-source `Outcome[τ_e]` term and cannot discharge `T-JOIN`.
+The enclosing judgment fixes `Π`. At `T-JOIN` its witness identifies the payload operation used by `J-FAIL-MERGE`. A policy admitted for source use must preserve the payload relation at each admitted type instantiation. A judgment at an abstract type must have the corresponding policy evidence. Knowing only that its payload is unrestricted does not supply a merge. The class join on `Ctrl_cf` forgets failure payloads. [Policy admission](metatheory/sessions-outcomes.md#viii22--payload-join-and-source-witness)
 
 The four outcome introductions require `un(τ_e)`, exactly matching
 `form_{Ξ,Γ}(Outcome[τ_e])`. No outcome constructor can therefore derive an
