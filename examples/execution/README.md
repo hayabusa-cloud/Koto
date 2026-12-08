@@ -126,6 +126,10 @@ A capture can end before the requested release ever succeeds. In the short prefi
 
 With `n` independent live requests, `m ≥ 1` distinct buffers and zero through `b` identical observable waiting polls, exactly `(m+1)^n (b+1)` recovery descriptions are needed on the single-loan family above. Every combination reaches the same source and the same ledger. A stored pair of the loan assignment and the wait count attains that size. For two requests, two buffers and at most two waits, that is 27 descriptions. Run `lake env lean examples/execution/handoff.lean` to check joint reachability and the lower bound. [Example proof](handoff.lean) · [General characterization](../../Proof/CutoverEquivalence.lean)
 
+### Saving before a callback
+
+One outstanding request borrows one of eight buffers. The endpoint releases the buffers in order. A callback will name two candidates and guarantees that one of them is the borrowed buffer. If the writer saves before learning the pair and every pair is possible, it needs eight distinguishable messages, or three fixed-width bits. Any two borrowers can be told apart by polling releases through the earlier buffer. If the writer also knows the pair when it saves, one bit identifying the first or second candidate suffices. The comparison excludes the pair supplied by the callback and the physical backing kept by the custodian. [Reachable program and proof for any number of buffers](handoff.lean)
+
 ## Outstanding permissions
 
 Run the one-buffer endpoint with a [two-site admission contract](admission.json) and its [grant and seal messages](permissions.json).

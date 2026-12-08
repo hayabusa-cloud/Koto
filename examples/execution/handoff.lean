@@ -208,3 +208,89 @@ theorem distinguish (code : (Fin n → Option (Fin (m+1))) × Fin (b+1) → α)
 #print axioms reachable
 #print axioms distinguish
 end Koto.CutoverCapacity
+
+/-! A callback identifies two candidate buffers. The old worker may have
+    to save its observation before it hears which pair the callback names. -/
+namespace Koto.CallbackPairExample
+open HandoffCapacityExample
+open BranchExecution (Event)
+
+private def accepts (borrower : Fin n) (es : List Event) : Bool :=
+  (BranchExecution.execute (loans (fun _ : Fin 1 => some borrower)) (cut 1 n) es).isSome
+
+/-- Each borrower is reachable by admission of the single request. Its
+    identity is observable by real polls of the same release program. -/
+theorem identifies (x y : Fin n) : (∀ es, accepts x es = accepts y es) ↔ x = y := by
+  constructor
+  · intro same
+    let observe := fun (f : Fin 1 → Option (Fin n)) es =>
+      (BranchExecution.execute (loans f) (cut 1 n) es).isSome
+    have inj := code_injective observe (fun _ _ h es => congrFun h es)
+    have eq := inj (fun _ => some x) (fun _ => some y) (funext same)
+    exact Option.some.inj (congrFun eq 0)
+  · rintro rfl es
+    rfl
+
+abbrev Pair (n : Nat) := Fin n × Fin n
+
+def Candidate (b : Fin n) (pair : Pair n) := b = pair.1 ∨ b = pair.2
+
+/-- A decoder may compute each answer directly, with no requirement that it
+    first reconstruct the borrower. The host supplies the pair to the reader. -/
+def Sufficient (allowed : Pair n → Prop) (capture : Fin n → α) : Prop :=
+  ∃ answer : α → Pair n → List Event → Bool, ∀ pair, allowed pair →
+    ∀ b, Candidate b pair → ∀ es, answer (capture b) pair es = accepts b es
+
+private def pick [DecidableEq α] (capture : Fin n → α) (saved : α) (pair : Pair n) : Fin n :=
+  if capture pair.1 = saved then pair.1 else pair.2
+
+/-- Exactly the proper colorings of the allowed pairs support capture before
+    the callback. The decoder for any such coloring runs the old release word
+    with the selected borrower and the same event stream. -/
+theorem early_iff [DecidableEq α] (allowed : Pair n → Prop) (capture : Fin n → α) :
+    Sufficient allowed capture ↔
+      ∀ pair, allowed pair → pair.1 ≠ pair.2 → capture pair.1 ≠ capture pair.2 := by
+  constructor
+  · rintro ⟨answer,ok⟩ pair valid different h
+    apply different
+    apply (identifies _ _).mp
+    intro es
+    exact (ok pair valid pair.1 (Or.inl rfl) es).symm.trans
+      (h ▸ ok pair valid pair.2 (Or.inr rfl) es)
+  · intro colors
+    refine ⟨fun saved pair => accepts (pick capture saved pair), ?_⟩
+    rintro pair valid b (rfl | rfl) es
+    · simp [pick]
+    · by_cases eq : pair.1 = pair.2
+      · simp [pick,eq]
+      · simp [pick,colors pair valid eq]
+
+/-- If every pair can occur, an early capture distinguishes all n borrowers. -/
+theorem all_pairs [DecidableEq α] (capture : Fin n → α) :
+    Sufficient (fun _ => True) capture ↔ Function.Injective capture := by
+  rw [early_iff]
+  exact ⟨fun h x y eq => Classical.byContradiction (fun diff => h (x,y) trivial diff eq),
+    fun inj _ _ diff eq => diff (inj eq)⟩
+
+/-- When the writer has also seen the pair, one Boolean recovers the
+    appropriate execution for any number of slots. -/
+theorem late (pair : Pair n) (b : Fin n) (candidate : Candidate b pair) (es : List Event) :
+    accepts (if decide (b = pair.1) then pair.1 else pair.2) es = accepts b es := by
+  rcases candidate with rfl | rfl
+  · simp
+  · by_cases eq : pair.2 = pair.1 <;> simp [eq]
+
+/-- Two possible borrowers of the same pair also give the lower bound for
+    late capture, even when the writer and reader both see that pair. -/
+theorem late_needs_choice (pair : Pair n) (different : pair.1 ≠ pair.2) :
+    ¬ ∃ answer : List Event → Bool, ∀ b, Candidate b pair → ∀ es, answer es = accepts b es := by
+  rintro ⟨answer,ok⟩
+  exact different ((identifies _ _).mp (fun es =>
+    (ok _ (Or.inl rfl) es).symm.trans (ok _ (Or.inr rfl) es)))
+
+#print axioms identifies
+#print axioms early_iff
+#print axioms all_pairs
+#print axioms late
+#print axioms late_needs_choice
+end Koto.CallbackPairExample
