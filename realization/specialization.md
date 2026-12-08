@@ -96,6 +96,23 @@ It checks the suffix once when both edges name the same target address and
 checks both destinations when an existing layout uses separate addresses.
 The compiler performs this work before execution. [Exact specialization, graph matching and coverage](../Proof/SharedReceive.lean)
 
+An unused scalar definition can itself be the only reader of a received bit.
+When erasing such definitions allows more replies to share a continuation,
+the compiler can retry a construction that exceeded its budget. Lean checks
+the original source first. In every environment of the admitted types, the
+erased expression has a value and the continuation is independent of that
+binding. The original and pruned programs therefore specialize to the same
+decision tree, including every send, receive, release and return. [Erasure theorem](../Proof/UnusedDefinitions.lean)
+
+Suppose a receive and everything after it can specialize with an empty scalar
+environment. Extending that environment with earlier replies gives exactly the
+same program. Koto uses this law when different paths reach the same receive.
+It checks the names the remaining source reads and reuses the compiled suffix
+when the paths also agree on the assignment of physical resources. The sends
+on the way to that receive still carry their respective values. In Lean,
+`prepare_eq` proves agreement with `specialize` for every finite source and
+every scalar environment. [Proof](../Proof/ClosedContinuation.lean)
+
 Branching evidence uses `koto/F_branch/3` to certify admission in every arm.
 Recompile artifacts in other branching formats to obtain this check. Sequencing
 uses `koto/F_seq/1`. Both formats identify their proof inputs by digest.

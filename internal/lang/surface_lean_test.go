@@ -28,11 +28,18 @@ func TestSurfaceCertificates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rounds, forwards := forwardingRounds(16)
+	forwarder := "session " + rounds + "end;\n" + forwards + "close; return ();"
 	for i, source := range []string{
 		string(join),
+		forwarder,
 		"resource fd a; session none; let (u: Unit, x: fd) = if true { ((), a) } else { ((), a) }; release x; return u;",
 		unusedReceiveSource(3),
 		unusedReceiveSource(11),
+		previewSource(16, "vote15"),
+		// Eleven live votes require an indexed proof. Two additional votes
+		// used only by previews force the typed erasure pass first.
+		previewSource(13, "vote2 && vote3 && vote4 && vote5 && vote6 && vote7 && vote8 && vote9 && vote10 && vote11 && vote12"),
 		"session ?Unit.!Unit.end; recv Unit as x; send x; close; return x;",
 		"session ?Bool.!Bool.end; recv Bool as x; if x { send x; return x; } else { send x; return false; }",
 		"session ?Bool.?Bool.!Bool.end; recv Bool as first; recv Bool as second; if second { send first; return first; } else { send second; return first; }",
@@ -59,6 +66,21 @@ func TestSurfaceCertificates(t *testing.T) {
 	}
 	if _, err := verify.Check(t.Context(), certificates.String()); err != nil {
 		t.Fatal(err)
+	}
+	// A false vote must still be sent as false before the two paths rejoin.
+	endpoint, err := lang.ReadEndpoint("forward.koto", []byte(forwarder))
+	if err != nil {
+		t.Fatal(err)
+	}
+	forwardTree, forwardResult, err := endpoint.Elaborate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := endpoint.Graph(forwardTree)
+	rows[rows[0].No].Action.Value.Bool = true
+	wrongSend := lang.BranchCertificate(endpoint.Program, forwardTree, forwardResult, rows)
+	if _, err := verify.Check(t.Context(), wrongSend); err == nil || !strings.Contains(err.Error(), "checkAt") {
+		t.Fatalf("expected graph rejection for wrong vote, got %v", err)
 	}
 
 	// A corrupted specializer can still produce a well-typed tree and matching
@@ -88,6 +110,26 @@ func TestSurfaceCertificates(t *testing.T) {
 	certificate = lang.BranchCertificate(p, tree, out, tree.Lower())
 	if _, err := verify.Check(t.Context(), certificate); err == nil || !strings.Contains(err.Error(), "Surface.check source reserved initial") || !strings.Contains(err.Error(), "decide") {
 		t.Fatalf("expected all-arm source rejection, got %v", err)
+	}
+
+	// Only the unused definition is ill typed. Keep the good residual and
+	// its graph to make sure Lean still checks the authored right-hand side.
+	previews := previewSource(16, "()")
+	p, err = lang.Parse("previews.koto", strings.NewReader(previews))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, out, err = lang.Elaborate(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err = lang.Parse("previews.koto", strings.NewReader(strings.Replace(previews, "!x0", "!()", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificate = lang.BranchCertificate(p, tree, out, tree.Lower())
+	if _, err := verify.Check(t.Context(), certificate); err == nil || !strings.Contains(err.Error(), "Surface.check source reserved initial") {
+		t.Fatalf("expected original definition to fail admission, got %v", err)
 	}
 
 	// Alter only the arguments on the untaken edge after the Go checker ran.

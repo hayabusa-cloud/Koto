@@ -106,7 +106,7 @@ theorem fetch_eq (i : Nat) : fetch i = target[i]? := by
 
 const indexedAdmission = `theorem source_accepted : Koto.Surface.check source reserved initial = some expected := by decide +kernel
 theorem specialized : Koto.Surface.specialize source [] = some program :=
-  Koto.GraphAdmission.specialized source_accepted
+  Koto.%s
 theorem accepted : check program initial = some expected :=
   Koto.Surface.checked_specializes source_accepted specialized
 theorem represented : matchCode target 0 program = true := by

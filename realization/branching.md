@@ -188,10 +188,25 @@ Specialization allows up to 4,096 distinct residual nodes, 4,096 relevant
 Boolean forks and 4,096 nodes on one path. The frontend also bounds its
 expansion of unshared lexical branches. When a bound
 Boolean is absent from its continuation, both replies lead to the same node.
-The receive still consumes one committed host action. When the value occurs
-in a condition, send, definition or return, the elaborator specializes both
-replies. Several values kept for later sends can still exhaust the budget.
-The source checker validates both arms before specialization. [Sharing proof](../Proof/SharedReceive.lean)
+The receive still consumes one committed host action. The source checker
+validates both arms and every local definition before specialization.
+[Sharing proof](../Proof/SharedReceive.lean)
+
+If construction reaches the limit, Koto works backward from the operations,
+branch conditions and return value. When a received bit feeds only unused
+scalar definitions, Koto can share the continuation for its two replies.
+For example, a referee that receives 16 practice votes, computes an unused
+preview of each, then closes and returns Unit needs 18 instructions. If it
+returns the last preview, the last vote still selects the result. Several
+votes kept for later sends can still exhaust the budget. [Typed erasure](../Proof/UnusedDefinitions.lean)
+
+A referee can also forward each vote as it arrives. In each round, `recv Bool
+as vote; send vote;` needs one receive and two possible sends. Once the send
+commits, the next round begins at the same address for either vote. Sixteen
+rounds with fresh names, followed by `close; return ();`, fit in 50 instructions.
+If an earlier vote determines a later send or which buffer to release, the
+compiler keeps those possibilities distinct for as long as they matter.
+[Executable examples](../internal/lang/branch_test.go) · [Specialization law](specialization.md#checked-connection)
 
 The generated machine stores one `uint32` program counter. Values that remain
 relevant across polls are represented by the selected control path; host calls

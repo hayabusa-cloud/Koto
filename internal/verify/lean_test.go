@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -204,10 +205,28 @@ func TestRelocationTableAtSharedAddresses(t *testing.T) {
 func TestRelocationAcrossSharedReceiveChain(t *testing.T) {
 	requireLean(t)
 	const count = 40
+	for _, forward := range []bool{false, true} {
+		t.Run(fmt.Sprintf("forward=%t", forward), func(t *testing.T) {
+			checkReceiveLayout(t, count, forward)
+		})
+	}
+}
+
+func checkReceiveLayout(t *testing.T, count int, forward bool) {
+	t.Helper()
 	var source strings.Builder
-	source.WriteString("session " + strings.Repeat("?Bool.", count) + "end;\n")
+	round := "?Bool."
+	wantRows := count + 2
+	if forward {
+		round += "!Bool."
+		wantRows += 2 * count
+	}
+	source.WriteString("session " + strings.Repeat(round, count) + "end;\n")
 	for i := range count {
 		fmt.Fprintf(&source, "recv Bool as x%d;\n", i)
+		if forward {
+			fmt.Fprintf(&source, "send x%d;\n", i)
+		}
 	}
 	source.WriteString("close; return ();")
 	p, err := lang.Parse("votes.koto", strings.NewReader(source.String()))
@@ -219,7 +238,7 @@ func TestRelocationAcrossSharedReceiveChain(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := tree.Compact()
-	if len(code) != count+2 {
+	if len(code) != wantRows {
 		t.Fatalf("got %d rows", len(code))
 	}
 	// Keep entry at zero and reverse every other address.
@@ -234,7 +253,17 @@ func TestRelocationAcrossSharedReceiveChain(t *testing.T) {
 		row.Next, row.No = permute(row.Next), permute(row.No)
 		revised[permute(i)] = row
 	}
-	before, after := lang.EncodeImage(source.String(), code), lang.EncodeImage(source.String(), revised)
+	oldCode := code
+	var common int
+	if forward {
+		// The old layout has separate copies of the second receive. Both
+		// must resume at its single address in the new layout.
+		trueSend := code[0].Next
+		common = code[trueSend].Next
+		oldCode = append(slices.Clone(code), code[common])
+		oldCode[trueSend].Next = len(code)
+	}
+	before, after := lang.EncodeImage(source.String(), oldCode), lang.EncodeImage(source.String(), revised)
 	old, err := lang.ReadEndpoint("old.kir", before)
 	if err != nil {
 		t.Fatal(err)
@@ -252,12 +281,47 @@ func TestRelocationAcrossSharedReceiveChain(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rows []*int
-	if err := json.Unmarshal(raw, &rows); err != nil || len(rows) != len(code) {
+	if err := json.Unmarshal(raw, &rows); err != nil || len(rows) != len(oldCode) {
 		t.Fatalf("unexpected relocation table %s: %v", raw, err)
 	}
 	for pc, dst := range rows {
-		if dst == nil || *dst != permute(pc) {
+		want := pc
+		if pc == len(code) {
+			want = common
+		}
+		if dst == nil || *dst != permute(want) {
 			t.Fatalf("wrong destination for old address %d: %s", pc, raw)
+		}
+	}
+	if forward {
+		reverse, err := next.RelocationTable(old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Both copies have identical futures. The true arm reaches the
+		// appended copy first, even though its address is larger.
+		back, err := verify.RenderRelocationTable(t.Context(), reverse, after, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(back, &rows); err != nil || len(rows) != len(revised) {
+			t.Fatalf("unexpected reverse table %s: %v", back, err)
+		}
+		for i, dst := range rows {
+			want := permute(i)
+			if want == common {
+				want = len(code)
+			}
+			if dst == nil || *dst != want {
+				t.Fatalf("reverse relocation at %d: want %d, got %s", i, want, back)
+			}
+		}
+		wrong := strings.Replace(cert, "def destination (i : Nat) : Nat := ", "def destination (i : Nat) : Nat := if i == 1 then 0 else ", 1)
+		if wrong == cert {
+			t.Fatal("missing checked layout map")
+		}
+		if _, err := verify.RenderRelocationTable(t.Context(), wrong, before, after); err == nil || !strings.Contains(err.Error(), "LayoutMap.checks") {
+			t.Fatalf("expected rejection of the changed destination, got %v", err)
 		}
 	}
 }

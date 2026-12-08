@@ -102,6 +102,12 @@ private def required : List Name :=
   , ``SharedReceive.coverage
   , ``SharedReceive.Discard.specialized
   , ``SharedReceive.render_discard
+  , ``UnusedDefinitions.specialize_eq
+  , ``UnusedDefinitions.source
+  , ``UnusedDefinitions.specialized
+  , ``ClosedContinuation.extend
+  , ``ClosedContinuation.prepare_eq
+  , ``ClosedContinuation.specialized
   , ``JoinArguments.expand_join_iff
   , ``JoinArguments.argument_scope
   , ``JoinSelection.align_iff_moves
@@ -126,6 +132,10 @@ private def required : List Name :=
   , ``JoinArguments.Block.reuse_iff
   , ``BehavioralRelocation.visits_first
   , ``BehavioralRelocation.table_first
+  , ``BehavioralRelocation.normal_iff_children
+  , ``RelocationSearch.table_eq
+  , ``LayoutMap.eligible
+  , ``LayoutMap.table_eq
   , ``UtilityTarget.decode
   , ``UtilityTarget.distinct
   , ``UtilityTarget.word_iff

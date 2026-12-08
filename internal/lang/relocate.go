@@ -161,6 +161,36 @@ func writeReplacementWitnesses(b *strings.Builder, old, next Endpoint) {
 	WriteSourceBytes(b, next.Source)
 }
 
+// Follow both installed graphs from entry. A shared old address must always
+// lead to the same new one. Different old addresses may share a destination.
+func layoutMap(old, next []Instruction) []int {
+	addresses := slices.Repeat([]int{-1}, len(old))
+	work := [][2]int{{0, 0}}
+	for len(work) > 0 {
+		pair := work[len(work)-1]
+		work = work[:len(work)-1]
+		i, j := pair[0], pair[1]
+		if dst := addresses[i]; dst >= 0 {
+			if dst != j {
+				return nil
+			}
+			continue
+		}
+		a, b := old[i], next[j]
+		if operation(a) != operation(b) {
+			return nil
+		}
+		addresses[i] = j
+		if a.Kind != "return" {
+			work = append(work, [2]int{a.Next, b.Next})
+		}
+		if a.Kind == "receive" {
+			work = append(work, [2]int{a.No, b.No})
+		}
+	}
+	return addresses
+}
+
 // RelocationTable certifies the domain and every destination in one image pair.
 // Its main reads both input images and renders the table computed by Lean.
 func (e Endpoint) RelocationTable(next Endpoint) (string, error) {
@@ -171,15 +201,37 @@ func (e Endpoint) RelocationTable(next Endpoint) (string, error) {
 	writeReplacementHeader(&b, e, next)
 	writeInterfaceLaws(&b, e, next)
 	b.WriteString(tableLaws)
+	table := "searchedResume"
+	var addresses []int
+	if e.tree.NeedsIndexedProof() || next.tree.NeedsIndexedProof() {
+		addresses = layoutMap(e.Image, next.Image)
+	}
+	if addresses != nil {
+		b.WriteString("def destination (i : Nat) : Nat := ")
+		writeLookup(&b, 0, len(addresses), func(i int) { fmt.Fprint(&b, addresses[i]) })
+		b.WriteString(`
+def mappedResume := (List.range Old.target.length).map (fun i => some (destination i))
+theorem mapped_exact : mappedResume = resume := LayoutMap.table_eq
+  (matchCode_sound Old.represented) (matchCode_sound New.represented) (by decide +kernel) old_covers
+#koto_audit mapped_exact
+`)
+		table = "mappedResume"
+	} else {
+		b.WriteString(`def searchedResume := RelocationSearch.table
+  (matchCode_sound Old.represented) (matchCode_sound New.represented)
+theorem searched_exact : searchedResume = resume := RelocationSearch.table_eq _ _
+#koto_audit searched_exact
+`)
+	}
 	writeReplacementWitnesses(&b, e, next)
-	b.WriteString(`
+	fmt.Fprintf(&b, `
 def main (args : List String) : IO UInt32 := do
   let [oldFile,newFile,output] := args | throw <| IO.userError "supply old.kir, new.kir and an output table"
   let _ ← EndpointImage.replay oldWitness Old.target [oldFile]
   let _ ← EndpointImage.replay newWitness New.target [newFile]
-  IO.FS.writeFile output ((Lean.toJson resume).compress ++ "\n")
+  IO.FS.writeFile output ((Lean.toJson %s).compress ++ "\n")
   return 0
-`)
+`, table)
 	return b.String(), nil
 }
 

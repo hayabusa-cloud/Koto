@@ -77,6 +77,10 @@ An address is local to its graph. `koto relocate` accepts two independently chec
 
 For a driver that can reach several addresses, derive the whole table offline. If both replies reach the same old and new addresses with the same continuations, the search visits that pair once. The table selects the same first eligible destination as a search that follows every reply in order. [Ordered search theorem](../Proof/BehavioralRelocation.lean)
 
+Suppose two votes lead back to the same receive in the old layout. An update can give each branch its own copy of that receive. If both copies offer the same future, the table picks the copy reached by the true vote, even if its address is larger. If only the false branch offers that future, it picks that copy. The search checks each reachable pair of addresses once and reuses the answer whenever the two paths meet again. Lean proves that every row agrees with an exhaustive search in reply order. [Ordered search proof](../Proof/RelocationSearch.lean)
+
+For a large endpoint, a simpler check suffices when every old instruction has a single corresponding destination. The entry must map to the entry, and the map must preserve each operation, its operands and its ordered successors. Several old addresses may share a destination. Lean proves that this map gives the same resume table. [Layout map theorem](../Proof/LayoutMap.lean)
+
 The following commands also reproduce the file using Lean alone.
 
 ```sh

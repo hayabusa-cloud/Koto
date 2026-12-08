@@ -12,6 +12,8 @@ import (
 // MaxBranchNodes bounds cold elaboration and generated graph size.
 const MaxBranchNodes = 4096
 
+var errBranchBudget = fmt.Errorf("finite branching exceeds the %d-node elaboration budget", MaxBranchNodes)
+
 // Tree is a closed finite program. A successful Boolean receive selects a
 // child. Both edges can point to the same continuation.
 type Tree struct {
@@ -20,6 +22,8 @@ type Tree struct {
 	Value     Value
 	Next, No  *Tree
 	replyUsed bool // the source specialization has two arms even if they coincide
+	pruned    bool // at the root, the certificate erases unused scalar definitions
+	factored  bool // certificates can name continuations shared after distinct sends
 }
 
 func (t *Tree) sharedReply() bool { return t.Next == t.No && !t.replyUsed }
@@ -84,9 +88,24 @@ func (p Program) Direct(tree *Tree) (Program, bool) {
 	return direct, true
 }
 
-// unusedReceives computes lexical support backwards, before branching on values.
-func unusedReceives(p Program) map[*Action]bool {
+type sourcePoint struct {
+	body  *Program
+	index int
+}
+
+type closedContinuation struct {
+	owners []int
+	tree   *Tree
+}
+
+// A present key is a receive whose suffix has no free scalar names.
+type closedCuts map[sourcePoint][]closedContinuation
+
+// unusedBindings computes lexical support backwards. In the pruned source a
+// dead scalar definition makes no demands on earlier bindings.
+func unusedBindings(p *Program, prune bool, cuts closedCuts) (map[*Action]bool, int) {
 	unused := make(map[*Action]bool)
+	receives := 0
 	var readValue func(Value, map[string]bool)
 	readValue = func(v Value, names map[string]bool) {
 		if c := v.choice; c != nil {
@@ -97,20 +116,25 @@ func unusedReceives(p Program) map[*Action]bool {
 			names[v.Name] = true
 		}
 	}
-	var visit func(Program) map[string]bool
-	visit = func(body Program) map[string]bool {
+	var visit func(*Program) map[string]bool
+	visit = func(body *Program) map[string]bool {
 		names := make(map[string]bool)
 		if c := body.Choice; c != nil {
-			names = visit(c.Yes)
-			maps.Copy(names, visit(c.No))
+			names = visit(&c.Yes)
+			maps.Copy(names, visit(&c.No))
 			readValue(c.Condition, names)
 		} else {
 			readValue(body.Result, names)
 		}
 		for i := len(body.Actions) - 1; i >= 0; i-- {
 			a := &body.Actions[i]
+			if prune && a.Kind == "let" && !names[a.Bind] {
+				unused[a] = true
+				continue
+			}
 			if a.Kind == "recv" && a.Bind != "" && a.Payload == Bool && !names[a.Bind] {
 				unused[a] = true
+				receives++
 			}
 			if a.Kind == "recv" || a.Kind == "let" {
 				delete(names, a.Bind)
@@ -121,11 +145,14 @@ func unusedReceives(p Program) map[*Action]bool {
 			if a.renaming != nil {
 				readValue(a.renaming.test, names)
 			}
+			if cuts != nil && a.Kind == "recv" && a.Payload == Bool && a.Bind != "" && len(names) == 0 {
+				cuts[sourcePoint{body, i}] = nil
+			}
 		}
 		return names
 	}
 	visit(p)
-	return unused
+	return unused, receives
 }
 
 // Elaborate checks the surface branches before specializing immutable values.
@@ -135,36 +162,54 @@ func Elaborate(p Program) (*Tree, BranchResult, error) {
 	if err != nil {
 		return nil, BranchResult{}, err
 	}
-	unused := unusedReceives(p)
+	unused, shared := unusedBindings(&p, false, nil)
+	tree, err := specializeBranches(&p, unused, nil)
+	if err == errBranchBudget {
+		// Keep the addresses and proof format of every previously admitted
+		// source. Try the existing erasure proof before factoring closed cuts.
+		cuts := make(closedCuts)
+		pruned, more := unusedBindings(&p, true, cuts)
+		if more > shared {
+			tree, err = specializeBranches(&p, pruned, nil)
+			if err == nil {
+				tree.pruned = true
+			}
+		}
+		if err == errBranchBudget && len(cuts) != 0 {
+			tree, err = specializeBranches(&p, pruned, cuts)
+		}
+	}
+	return tree, out, err
+}
+
+func specializeBranches(p *Program, unused map[*Action]bool, cuts closedCuts) (*Tree, error) {
 	type entry struct {
 		op        Instruction
 		next, no  *Tree
 		replyUsed bool
 	}
 	seen := make(map[entry]*Tree)
-	budget := func() error {
-		return fmt.Errorf("finite branching exceeds the %d-node elaboration budget", MaxBranchNodes)
-	}
 	intern := func(t *Tree) (*Tree, error) {
 		key := entry{t.instruction(), t.Next, t.No, t.replyUsed}
 		if old := seen[key]; old != nil {
 			return old, nil
 		}
 		if len(seen) == MaxBranchNodes {
-			return nil, budget()
+			return nil, errBranchBudget
 		}
+		t.factored = cuts != nil
 		seen[key] = t
 		return t, nil
 	}
 	forks := 0
-	var build func(Program, int, map[string]Value, []int, int) (*Tree, error)
-	build = func(body Program, index int, env map[string]Value, owners []int, depth int) (*Tree, error) {
+	var build func(*Program, int, map[string]Value, []int, int) (*Tree, error)
+	build = func(body *Program, index int, env map[string]Value, owners []int, depth int) (result *Tree, err error) {
 		for index < len(body.Actions) {
 			a := body.Actions[index]
 			if a.Kind != "let" && a.Kind != "move" {
 				break
 			}
-			if a.Kind == "let" {
+			if a.Kind == "let" && !unused[&body.Actions[index]] {
 				env[a.Bind] = a.Value.eval(env)
 			}
 			if a.renaming != nil && !a.renaming.test.eval(env).Bool {
@@ -174,14 +219,14 @@ func Elaborate(p Program) (*Tree, BranchResult, error) {
 		}
 		if index == len(body.Actions) && body.Choice != nil {
 			choice := body.Choice
-			selected := choice.No
+			selected := &choice.No
 			if choice.Condition.eval(env).Bool {
-				selected = choice.Yes
+				selected = &choice.Yes
 			}
 			return build(selected, 0, env, owners, depth)
 		}
 		if depth == MaxBranchNodes {
-			return nil, budget()
+			return nil, errBranchBudget
 		}
 		if index == len(body.Actions) {
 			return intern(&Tree{Kind: "return", Value: body.Result.eval(env)})
@@ -198,6 +243,21 @@ func Elaborate(p Program) (*Tree, BranchResult, error) {
 			node.Action.Bind = ""
 			if a.Payload == Bool {
 				node.Kind = "receive"
+				point := sourcePoint{body, index}
+				if saved, closed := cuts[point]; closed {
+					for _, entry := range saved {
+						if slices.Equal(entry.owners, owners) {
+							return entry.tree, nil
+						}
+					}
+					// Owner permutations produce new slices. A cached tree keeps
+					// the physical release operands for this immutable assignment.
+					defer func() {
+						if err == nil {
+							cuts[point] = append(saved, closedContinuation{owners, result})
+						}
+					}()
+				}
 				if unused[&body.Actions[index]] {
 					tail, err := build(body, index+1, env, owners, depth+1)
 					if err != nil {
@@ -208,7 +268,7 @@ func Elaborate(p Program) (*Tree, BranchResult, error) {
 				}
 				forks++
 				if forks > MaxBranchNodes {
-					return nil, budget()
+					return nil, errBranchBudget
 				}
 				node.replyUsed = true
 				yes := maps.Clone(env)
@@ -239,8 +299,7 @@ func Elaborate(p Program) (*Tree, BranchResult, error) {
 	for i := range owners {
 		owners[i] = i
 	}
-	root, err := build(p, 0, map[string]Value{}, owners, 0)
-	return root, out, err
+	return build(p, 0, map[string]Value{}, owners, 0)
 }
 
 func checkBranches(p Program) (BranchResult, error) {
@@ -333,7 +392,7 @@ func checkBranches(p Program) (BranchResult, error) {
 	return walk(p, nil, map[string]Type{}, names)
 }
 
-type layoutSizes struct{ full, shared int }
+type layoutSizes struct{ full, shared, height int }
 
 // The original layout only shares a lexically unused Boolean reply. Bound
 // both traversals before choosing the representation of addresses or evidence.
@@ -352,18 +411,23 @@ func (t *Tree) layoutSizes() layoutSizes {
 		if p.sharedReply() {
 			no.shared = 0
 		}
-		n := layoutSizes{full, min(MaxBranchNodes+1, 1+yes.shared+no.shared)}
+		n := layoutSizes{full, min(MaxBranchNodes+1, 1+yes.shared+no.shared), 1 + max(yes.height, no.height)}
 		counts[p] = n
 		return n
 	}
 	return size(t)
 }
 
-// NeedsIndexedProof reports whether even sharing unused replies would overflow
-// the bound on the explicitly rendered residual.
-func (t *Tree) NeedsIndexedProof() bool { return t.layoutSizes().shared > MaxBranchNodes }
+// Depth is the maximum number of committed actions before a return.
+func (t *Tree) Depth() int { return t.layoutSizes().height - 1 }
+
+// NeedsIndexedProof reports whether to check the graph by instruction address.
+func (t *Tree) NeedsIndexedProof() bool { return t.factored || t.layoutSizes().shared > MaxBranchNodes }
 
 func (t *Tree) Lower() []Instruction {
+	if t.factored {
+		return t.Compact()
+	}
 	// Existing source traces name preorder addresses. Keep that layout whenever
 	// it fits, including the established layout for unused Boolean receives.
 	n := t.layoutSizes()

@@ -113,7 +113,7 @@ private theorem descends (h : Cursor.advance g c b = some dest) : dest.body.dept
     obtain ⟨⟨_,_⟩,_,rfl⟩ := Option.map_eq_some_iff.mp h
     cases b <;> simp [Branch.Program.depth] <;> omega
 
-private theorem child_smaller (h : child ∈ children old new s) :
+theorem child_smaller (h : child ∈ children old new s) :
     child.old.body.depth < s.old.body.depth := by
   obtain ⟨_,hop⟩ := mem_children.mp h
   exact descends (hop_parts hop).2.1
@@ -201,6 +201,50 @@ theorem Path.cuts (path : Path old new start dest)
     obtain ⟨_,move⟩ := mem_children.mp member
     obtain ⟨_,l,r⟩ := hop_parts move
     exact ih (Cursor.checked oldAt l).1 (Cursor.checked newAt r).1
+
+private theorem advance_offered {c : Cursor} (rep : Represents g c.pc c.body)
+    (offer : frontier c.body = .offered a) (b : Bool) :
+    ∃ i, c.advance g b = some ⟨i,EndpointBehavior.next c.body b⟩ := by
+  rcases c with ⟨i,p⟩
+  cases rep with
+  | pure => cases offer
+  | seq row _ => simp [Cursor.advance, RelocationTable.actionNext, row, EndpointBehavior.next]
+  | receive row _ _ =>
+    cases b <;> simp [Cursor.advance, RelocationTable.arms, row, EndpointBehavior.next]
+
+/-- At a represented pair, future observations agree exactly when the current
+    observations agree and every common successor has the same future. -/
+theorem normal_iff_children {s : Site} (left : Represents old s.old.pc s.old.body)
+    (right : Represents new s.new.pc s.new.body) :
+    normal s.old.body = normal s.new.body ↔ frontier s.old.body = frontier s.new.body ∧
+      ∀ c ∈ children old new s, normal c.old.body = normal c.new.body := by
+  constructor
+  · intro same
+    refine ⟨EndpointBehavior.normal_iff_tests.mp same [], ?_⟩
+    intro c member
+    obtain ⟨b,step⟩ := mem_children.mp member
+    obtain ⟨_,l,r⟩ := hop_parts step
+    rw [(Cursor.checked left l).2.1, (Cursor.checked right r).2.1,
+      ← EndpointBehavior.next_normal, ← EndpointBehavior.next_normal, same]
+  · rintro ⟨head,subs⟩
+    apply EndpointBehavior.normal_iff_tests.mpr
+    intro bits
+    cases bits with
+    | nil => exact head
+    | cons b bs =>
+      cases f : frontier s.old.body with
+      | returned v =>
+        have pure_of {p : Program} (eq : frontier p = .returned v) : p = .pure v := by
+          cases p <;> cases eq; rfl
+        exact congrArg (fun p => EndpointBehavior.observe p (b :: bs))
+          ((pure_of f).trans (pure_of (head.symm.trans f)).symm)
+      | offered a =>
+        obtain ⟨i,l⟩ := advance_offered left f b
+        obtain ⟨j,r⟩ := advance_offered right (head ▸ f) b
+        have step : hop old new s b = some
+            ⟨⟨i,EndpointBehavior.next s.old.body b⟩,⟨j,EndpointBehavior.next s.new.body b⟩⟩ := by
+          simp [hop,head,l,r]
+        exact EndpointBehavior.normal_iff_tests.mp (subs _ (mem_children.mpr ⟨b,step⟩)) bs
 
 theorem Path.arrival (path : Path old new start dest) (oldAt : Represents old start.old.pc start.old.body)
     (newAt : Represents new start.new.pc start.new.body) (typed : Typed start.old.body s out) :

@@ -38,7 +38,58 @@ func (p Program) LeanResidual(tree *Tree) string {
 
 // LeanTree denotes the original closed program, including both receive outcomes.
 func (p Program) LeanTree(tree *Tree) string {
+	if tree.factored && tree.Next != nil {
+		// Compact numbers every child after its parents. Name each suffix
+		// once so a trace cut or relocation witness can retain a large tail.
+		code := tree.Compact()
+		var b strings.Builder
+		b.WriteByte('(')
+		for i := len(code) - 1; i >= 0; i-- {
+			row := code[i]
+			fmt.Fprintf(&b, "let p%d : Koto.Branch.Program := ", i)
+			switch row.Kind {
+			case "return":
+				fmt.Fprintf(&b, ".pure %s", LeanValue(row.Value))
+			case "receive":
+				fmt.Fprintf(&b, ".receive p%d p%d", row.Next, row.No)
+			default:
+				fmt.Fprintf(&b, ".seq %s p%d", p.LeanAction(row.Action), row.Next)
+			}
+			b.WriteString("; ")
+		}
+		b.WriteString("p0)")
+		return b.String()
+	}
 	return "(Koto.SharedReceive.expand " + p.LeanResidual(tree) + ")"
+}
+
+// LeanClosed selects the closed program checked by an indexed certificate.
+func (t *Tree) LeanClosed(source string) string {
+	if t.factored {
+		return "ClosedContinuation.closed " + source
+	}
+	if t.pruned {
+		return "UnusedDefinitions.closed " + source
+	}
+	return "GraphAdmission.closed " + source
+}
+
+// LeanSpecialization relates the chosen residual to the original typed source.
+// Its surrounding certificate supplies the Koto namespace.
+func (t *Tree) LeanSpecialization(indexed bool, source, residual, admitted string) string {
+	if indexed {
+		if t.factored {
+			return "ClosedContinuation.specialized " + admitted
+		}
+		if t.pruned {
+			return "UnusedDefinitions.specialized " + admitted
+		}
+		return "GraphAdmission.specialized " + admitted
+	}
+	if t.pruned {
+		return fmt.Sprintf("UnusedDefinitions.source (p := %s) (r := %s) %s (by decide)", source, residual, admitted)
+	}
+	return fmt.Sprintf("SharedReceive.source (p := %s) (r := %s) (by decide)", source, residual)
 }
 
 func BranchCertificate(p Program, tree *Tree, out BranchResult, code []Instruction) string {
@@ -57,7 +108,7 @@ func writeBranchCertificate(b *strings.Builder, namespace string, p Program, tre
 	if indexed {
 		b.WriteString("set_option Elab.async false\n")
 		p.WriteAdmittedSource(b)
-		b.WriteString("def program : Program := Koto.GraphAdmission.closed source\n")
+		fmt.Fprintf(b, "def program : Program := Koto.%s\n", tree.LeanClosed("source"))
 	} else {
 		fmt.Fprintf(b, "def source : Koto.Surface.Program := %s\n", p.LeanSurface())
 		fmt.Fprintf(b, "def residual : Koto.SharedReceive.Residual := %s\n", p.LeanResidual(tree))
@@ -78,11 +129,11 @@ func writeBranchCertificate(b *strings.Builder, namespace string, p Program, tre
 		b.WriteString(LeanName(resource.Name))
 	}
 	b.WriteString("]\n")
+	admission := branchAdmission
 	if indexed {
-		b.WriteString(indexedAdmission)
-	} else {
-		b.WriteString(branchAdmission)
+		admission = indexedAdmission
 	}
+	fmt.Fprintf(b, admission, tree.LeanSpecialization(indexed, "source", "residual", "source_accepted"))
 	b.WriteString(laws)
 	fmt.Fprintf(b, "end %s\n", namespace)
 }
@@ -113,7 +164,7 @@ func (p Program) writeLeanInstruction(b *strings.Builder, i Instruction) {
 
 const branchAdmission = `theorem source_accepted : Koto.Surface.check source reserved initial = some expected := by decide
 theorem specialized : Koto.Surface.specialize source [] = some program :=
-  Koto.SharedReceive.source (p := source) (r := residual) (by decide)
+  Koto.%s
 theorem accepted : check program initial = some expected :=
   Koto.Surface.checked_specializes source_accepted specialized
 theorem represented : matchCode target 0 program = true :=

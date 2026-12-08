@@ -188,6 +188,157 @@ func unusedReceiveSource(n int) string {
 	return src.String()
 }
 
+func forwardingRounds(n int) (session, actions string) {
+	var body strings.Builder
+	for i := range n {
+		fmt.Fprintf(&body, "recv Bool as vote%[1]d; send vote%[1]d;\n", i)
+	}
+	return strings.Repeat("?Bool.!Bool.", n), body.String()
+}
+
+func TestForwardingRounds(t *testing.T) {
+	for _, rounds := range []int{16, 40} {
+		session, actions := forwardingRounds(rounds)
+		source := "session " + session + "end;\n" + actions + "close; return ();"
+		ep, err := lang.ReadEndpoint("referee.koto", []byte(source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree, _, err := ep.Elaborate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		code := ep.Graph(tree)
+		if len(code) != 3*rounds+2 || tree.Depth() != 2*rounds+1 {
+			t.Fatalf("%d rounds: %d instructions, depth %d", rounds, len(code), tree.Depth())
+		}
+		pc := 0
+		for i := range rounds {
+			recv := code[pc]
+			yes, no := code[recv.Next], code[recv.No]
+			if recv.Kind != "receive" || yes.Action.Kind != "send" || no.Action.Kind != "send" ||
+				yes.Action.Value != (lang.Value{Type: lang.Bool, Bool: true}) || no.Action.Value != (lang.Value{Type: lang.Bool}) || yes.Next != no.Next {
+				t.Fatalf("round %d: receive %+v, true %+v, false %+v", i, recv, yes, no)
+			}
+			pc = yes.Next
+		}
+		if end := code[code[pc].Next]; code[pc].Action.Kind != "close" || end.Kind != "return" || end.Value != (lang.Value{Type: lang.Unit}) {
+			t.Fatal("missing close or Unit return")
+		}
+	}
+}
+
+func TestForwardingKeepsEarlierVotesAndPhysicalOwners(t *testing.T) {
+	const rounds = 16
+	session, actions := forwardingRounds(rounds)
+	source := "resource buffer a; resource buffer b; session ?Bool.?Bool.!Bool.!Bool." + session + `end;
+recv Bool as first;
+let (left: buffer, right: buffer) = if first { (a, b) } else { (b, a) };
+recv Bool as second; send second; send first;` + actions + "close; release left; release right; return ();"
+	ep, err := lang.ReadEndpoint("handoff.koto", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, _, err := ep.Elaborate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for bits := range 4 {
+		p := tree
+		first, second := bits&2 != 0, bits&1 != 0
+		receive := func(value bool) {
+			t.Helper()
+			if p.Kind != "receive" {
+				t.Fatalf("votes %02b: expected receive, got %s", bits, p.Kind)
+			}
+			if value {
+				p = p.Next
+			} else {
+				p = p.No
+			}
+		}
+		send := func(value bool) {
+			t.Helper()
+			if p.Action.Kind != "send" || p.Action.Value != (lang.Value{Type: lang.Bool, Bool: value}) {
+				t.Fatalf("votes %02b: expected send %t, got %+v", bits, value, p.Action)
+			}
+			p = p.Next
+		}
+		receive(first)
+		receive(second)
+		send(second)
+		send(first)
+		for i := range rounds {
+			bit := i%2 == 0
+			receive(bit)
+			send(bit)
+		}
+		left := 1
+		if first {
+			left = 0
+		}
+		if p.Action.Kind != "close" || p.Next.Action.Kind != "release" || p.Next.Action.Resource != left ||
+			p.Next.Next.Action.Kind != "release" || p.Next.Next.Action.Resource != 1-left || p.Next.Next.Next.Kind != "return" {
+			t.Fatalf("votes %02b: wrong close, release order or return", bits)
+		}
+	}
+}
+
+func previewSource(n int, result string) string {
+	var src strings.Builder
+	src.WriteString("session " + strings.Repeat("?Bool.", n) + "end;\n")
+	for i := range n {
+		fmt.Fprintf(&src, "recv Bool as x%[1]d; let preview%[1]d = !x%[1]d; let vote%[1]d = preview%[1]d;\n", i)
+	}
+	fmt.Fprintf(&src, "close; return %s;", result)
+	return src.String()
+}
+
+func TestUnusedDefinitionsAtForkLimit(t *testing.T) {
+	const inputs = 16
+	for _, result := range []string{"()", "vote15"} {
+		ep, err := lang.ReadEndpoint("votes.koto", []byte(previewSource(inputs, result)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree, _, err := ep.Elaborate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		graph := tree.Compact()
+		for _, lastBit := range []bool{false, true} {
+			pc := 0
+			for i := range inputs {
+				row := graph[pc]
+				live := result == "vote15" && i == inputs-1
+				if row.Kind != "receive" || (row.Next != row.No) != live {
+					t.Fatalf("return %s, receive %d: %+v", result, i, row)
+				}
+				pc = row.Next
+				if !lastBit {
+					pc = row.No
+				}
+			}
+			close := graph[pc]
+			want := lang.Value{Type: lang.Unit}
+			if result == "vote15" {
+				want = lang.Value{Type: lang.Bool, Bool: !lastBit}
+			}
+			if close.Action.Kind != "close" || graph[close.Next].Kind != "return" || graph[close.Next].Value != want {
+				t.Fatalf("return %s, last bit %t: wrong close or result", result, lastBit)
+			}
+		}
+	}
+	source := strings.Replace(previewSource(inputs, "()"), "!x0", "!()", 1)
+	p, err := lang.Parse("bad.koto", strings.NewReader(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lang.Check(p); err == nil || !strings.Contains(err.Error(), "requires Bool") {
+		t.Fatalf("ill-typed unused preview: %v", err)
+	}
+}
+
 func TestUnusedReceiveContinuations(t *testing.T) {
 	for _, n := range []int{3, 11, 40} {
 		source := unusedReceiveSource(n)

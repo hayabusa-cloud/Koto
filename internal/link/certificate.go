@@ -83,12 +83,13 @@ func writeRole(b *strings.Builder, i int, r endpoint, result *lang.Value) {
 	}
 	state := lang.LeanState(r.Program.Resources, r.Program.Session, r.Program.HasSession)
 	indexed := r.tree.NeedsIndexedProof()
+	src := fmt.Sprintf("src%d", i)
 	if indexed {
 		b.WriteString("set_option Elab.async false\n")
 		fmt.Fprintf(b, "namespace Role%d\n", i)
 		r.Program.WriteAdmittedSource(b)
 		fmt.Fprintf(b, "end Role%d\ndef src%d := Role%d.source\n", i, i, i)
-		fmt.Fprintf(b, "def start%d : Endpoint := ⟨GraphAdmission.closed src%d, %s, [%s]⟩\n", i, i, state, strings.Join(peers, ", "))
+		fmt.Fprintf(b, "def start%d : Endpoint := ⟨%s, %s, [%s]⟩\n", i, r.tree.LeanClosed(src), state, strings.Join(peers, ", "))
 	} else {
 		fmt.Fprintf(b, "def src%d : Surface.Program := %s\n", i, r.Program.LeanSurface())
 		fmt.Fprintf(b, "def residual%d : SharedReceive.Residual := %s\n", i, r.Program.LeanResidual(r.tree))
@@ -102,11 +103,8 @@ func writeRole(b *strings.Builder, i int, r endpoint, result *lang.Value) {
 		method = "by decide +kernel"
 	}
 	fmt.Fprintf(b, "theorem admitted%d : Surface.check src%d [%s] start%d.state = some ⟨.%s, ⟨[], none⟩⟩ := %s\n", i, i, strings.Join(names, ", "), i, strings.ToLower(string(r.resultType)), method)
-	if indexed {
-		fmt.Fprintf(b, "theorem specialized%d : Surface.specialize src%d [] = some start%d.program := GraphAdmission.specialized admitted%d\n", i, i, i, i)
-		return
-	}
-	fmt.Fprintf(b, "theorem specialized%d : Surface.specialize src%d [] = some start%d.program := SharedReceive.source (p := src%d) (r := residual%d) (by decide)\n", i, i, i, i, i)
+	proof := r.tree.LeanSpecialization(indexed, src, fmt.Sprintf("residual%d", i), fmt.Sprintf("admitted%d", i))
+	fmt.Fprintf(b, "theorem specialized%d : Surface.specialize %s [] = some start%d.program := %s\n", i, src, i, proof)
 }
 
 // PrepareCalls binds the reader of a native history to the source network

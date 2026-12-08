@@ -86,11 +86,15 @@ import Proof.ProtocolOperations
 import Proof.WebSocketReceiver
 import Proof.EndpointRender
 import Proof.SharedReceive
+import Proof.UnusedDefinitions
+import Proof.ClosedContinuation
 import Proof.EndpointReplacement
 import Proof.RelocationTable
 import Proof.EndpointBehavior
 import Proof.HandoffObservation
 import Proof.ObservationDepth
 import Proof.BehavioralRelocation
+import Proof.RelocationSearch
+import Proof.LayoutMap
 import Proof.Checkpoint
 import Proof.Retry

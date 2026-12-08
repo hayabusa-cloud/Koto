@@ -66,14 +66,14 @@ func (c *sourceCursor) commit(value bool) {
 
 func (c *sourceCursor) depth() int {
 	if c.tree != nil {
-		return treeDepth(c.tree)
+		return c.tree.Depth()
 	}
 	return len(c.program.Actions)
 }
 
 func (c *sourceCursor) remaining() int {
 	if c.current != nil {
-		return treeDepth(c.current)
+		return c.current.Depth()
 	}
 	return len(c.program.Actions) - c.position
 }
@@ -121,14 +121,4 @@ func (c *sourceCursor) firstReleases(held []lang.Resource) []int {
 	}
 	visit(c.position)
 	return slots
-}
-
-func treeDepth(node *lang.Tree) int {
-	if node.Kind == "return" {
-		return 0
-	}
-	if node.Kind == "receive" && node.Next != node.No {
-		return 1 + max(treeDepth(node.Next), treeDepth(node.No))
-	}
-	return 1 + treeDepth(node.Next)
 }
