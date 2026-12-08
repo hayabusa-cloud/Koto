@@ -13,6 +13,24 @@ import (
 	"code.hybscloud.com/koto/internal/verify"
 )
 
+func BenchmarkNestedBooleanWitness(b *testing.B) {
+	for _, comparisons := range []int{32, 128, 256} {
+		b.Run(fmt.Sprint(comparisons), func(b *testing.B) {
+			expr := strings.Repeat("ready != (", comparisons) + "false" + strings.Repeat(")", comparisons)
+			source := "session ?Bool.end; recv Bool as ready; close; return " + expr + ";"
+			p, err := lang.Parse("policy.koto", strings.NewReader(source))
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.SetBytes(int64(len(p.LeanSurface())))
+			b.ReportAllocs()
+			for b.Loop() {
+				p.LeanSurface()
+			}
+		})
+	}
+}
+
 func TestSurfaceCertificates(t *testing.T) {
 	if _, err := verify.InspectToolchain(t.Context()); err != nil {
 		if os.Getenv("KOTO_REQUIRE_LEAN") == "1" {
@@ -28,10 +46,15 @@ func TestSurfaceCertificates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	referee, err := os.ReadFile("../../examples/penalty-kick/referee.koto")
+	if err != nil {
+		t.Fatal(err)
+	}
 	rounds, forwards := forwardingRounds(16)
 	forwarder := "session " + rounds + "end;\n" + forwards + "close; return ();"
 	for i, source := range []string{
 		string(join),
+		string(referee),
 		forwarder,
 		"resource fd a; session none; let (u: Unit, x: fd) = if true { ((), a) } else { ((), a) }; release x; return u;",
 		unusedReceiveSource(3),

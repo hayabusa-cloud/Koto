@@ -25,6 +25,7 @@ func TestFormat(t *testing.T) {
 		{"session none; close; return();", "session none;\nclose;\nreturn ();\n"},
 		{"session ?Bool.end;recv Bool as reply;if reply{return reply;}else{return false;}", "session ?Bool.end;\nrecv Bool as reply;\nif reply {\n  return reply;\n} else {\n  return false;\n}\n"},
 		{"session none;let a=!(false||true)&&/* vote */true;return !a;", "session none;\nlet a = !(false || true) && /* vote */ true;\nreturn !a;\n"},
+		{"session !Bool.end;send !true!=/* dive */!false;close;return();", "session !Bool.end;\nsend !true != /* dive */ !false;\nclose;\nreturn ();\n"},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			got, err := lang.Format("test.koto", []byte(tc.source))

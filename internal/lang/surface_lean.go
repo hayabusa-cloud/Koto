@@ -13,25 +13,40 @@ import (
 // constructors. A fresh export checker can reduce comparisons on these names.
 func LeanName(name string) string {
 	var b strings.Builder
+	writeLeanName(&b, name)
+	return b.String()
+}
+
+func writeLeanName(b *strings.Builder, name string) {
 	b.WriteString("(String.ofList [")
+	var quoted [16]byte
 	for i, c := range name {
 		if i != 0 {
 			b.WriteByte(',')
 		}
-		b.WriteString(strconv.QuoteRune(c))
+		b.Write(strconv.AppendQuoteRune(quoted[:0], c))
 	}
 	b.WriteString("])")
-	return b.String()
 }
 
-func leanExpr(value Value) string {
-	if c := value.choice; c != nil {
-		return fmt.Sprintf("(.choose %s %s %s)", leanExpr(c.test), leanExpr(c.yes), leanExpr(c.no))
+func writeLeanExpr(b *strings.Builder, value Value) {
+	switch {
+	case value.choice != nil:
+		c := value.choice
+		b.WriteString("(.choose ")
+		writeLeanExpr(b, c.test)
+		b.WriteByte(' ')
+		writeLeanExpr(b, c.yes)
+		b.WriteByte(' ')
+		writeLeanExpr(b, c.no)
+	case value.Name != "":
+		b.WriteString("(.var ")
+		writeLeanName(b, value.Name)
+	default:
+		b.WriteString("(.literal ")
+		b.WriteString(LeanValue(value))
 	}
-	if value.Name != "" {
-		return fmt.Sprintf("(.var %s)", LeanName(value.Name))
-	}
-	return "(.literal " + LeanValue(value) + ")"
+	b.WriteByte(')')
 }
 
 // LeanSurface encodes parsed syntax without consulting the specialized tree.
@@ -48,9 +63,13 @@ func (p Program) LeanSurface() string {
 		for _, action := range source.Actions {
 			switch {
 			case action.Kind == "let":
-				fmt.Fprintf(&b, "(.define %s %s ", LeanName(action.Bind), leanExpr(action.Value))
+				fmt.Fprintf(&b, "(.define %s ", LeanName(action.Bind))
+				writeLeanExpr(&b, action.Value)
+				b.WriteByte(' ')
 			case action.Kind == "send":
-				fmt.Fprintf(&b, "(.send %s ", leanExpr(action.Value))
+				b.WriteString("(.send ")
+				writeLeanExpr(&b, action.Value)
+				b.WriteByte(' ')
 			case action.Kind == "recv" && action.Bind != "":
 				fmt.Fprintf(&b, "(.receive .%s %s ", strings.ToLower(string(action.Payload)), LeanName(action.Bind))
 			default:
@@ -58,13 +77,17 @@ func (p Program) LeanSurface() string {
 			}
 		}
 		if choice := source.Choice; choice != nil {
-			fmt.Fprintf(&b, "(.branch %s ", leanExpr(choice.Condition))
+			b.WriteString("(.branch ")
+			writeLeanExpr(&b, choice.Condition)
+			b.WriteByte(' ')
 			body(choice.Yes)
 			b.WriteByte(' ')
 			body(choice.No)
 			b.WriteByte(')')
 		} else {
-			fmt.Fprintf(&b, "(.pure %s)", leanExpr(source.Result))
+			b.WriteString("(.pure ")
+			writeLeanExpr(&b, source.Result)
+			b.WriteByte(')')
 		}
 		for range source.Actions {
 			b.WriteByte(')')
@@ -118,9 +141,13 @@ func (p Program) leanLexicalTerm() string {
 			case "release":
 				fmt.Fprintf(&b, "(.release %s)", LeanName(p.resourceName(a)))
 			case "send":
-				fmt.Fprintf(&b, "(.send %s)", leanExpr(a.Value))
+				b.WriteString("(.send ")
+				writeLeanExpr(&b, a.Value)
+				b.WriteByte(')')
 			case "let":
-				fmt.Fprintf(&b, "(.define %s %s)", LeanName(a.Bind), leanExpr(a.Value))
+				fmt.Fprintf(&b, "(.define %s ", LeanName(a.Bind))
+				writeLeanExpr(&b, a.Value)
+				b.WriteByte(')')
 			case "recv":
 				binder := "none"
 				if a.Bind != "" {
@@ -133,7 +160,9 @@ func (p Program) leanLexicalTerm() string {
 			b.WriteByte(' ')
 		}
 		if j := source.join; j != nil {
-			fmt.Fprintf(&b, "(.join %s [", leanExpr(j.condition))
+			b.WriteString("(.join ")
+			writeLeanExpr(&b, j.condition)
+			b.WriteString(" [")
 			for i, f := range j.params {
 				if i != 0 {
 					b.WriteString(", ")
@@ -151,7 +180,7 @@ func (p Program) leanLexicalTerm() string {
 					if i != 0 {
 						b.WriteString(", ")
 					}
-					b.WriteString(leanExpr(v))
+					writeLeanExpr(&b, v)
 				}
 				b.WriteByte(']')
 			}
@@ -159,13 +188,17 @@ func (p Program) leanLexicalTerm() string {
 			body(j.body)
 			b.WriteByte(')')
 		} else if choice := source.Choice; choice != nil {
-			fmt.Fprintf(&b, "(.branch %s ", leanExpr(choice.Condition))
+			b.WriteString("(.branch ")
+			writeLeanExpr(&b, choice.Condition)
+			b.WriteByte(' ')
 			body(choice.Yes)
 			b.WriteByte(' ')
 			body(choice.No)
 			b.WriteByte(')')
 		} else {
-			fmt.Fprintf(&b, "(.ret %s)", leanExpr(source.Result))
+			b.WriteString("(.ret ")
+			writeLeanExpr(&b, source.Result)
+			b.WriteByte(')')
 		}
 		b.WriteString(strings.Repeat(")", len(source.Actions)))
 	}

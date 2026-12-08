@@ -8,12 +8,26 @@ import "fmt"
 // ownedType reserves a lexical name whose value can only be moved or released.
 const ownedType Type = "resource"
 
-// All three Boolean operators elaborate to one pure conditional. Only the
+// Boolean operators elaborate to one pure conditional. Only the
 // frontend carries it. The control graph contains closed Unit and Bool values.
-type boolChoice struct{ test, yes, no Value }
+type boolChoice struct {
+	test, yes, no Value
+	size          int // nodes in the expanded surface expression
+}
+
+func (v Value) exprSize() int {
+	if v.choice == nil {
+		return 1
+	}
+	return v.choice.size
+}
 
 func choose(test, yes, no Value) Value {
-	return Value{choice: &boolChoice{test, yes, no}}
+	return Value{choice: &boolChoice{test, yes, no, 1 + test.exprSize() + yes.exprSize() + no.exprSize()}}
+}
+
+func negate(v Value) Value {
+	return choose(v, Value{Type: Bool}, Value{Type: Bool, Bool: true})
 }
 
 func (p *parser) value() Value {
@@ -26,10 +40,25 @@ func (p *parser) value() Value {
 }
 
 func (p *parser) conjunction() Value {
-	v := p.unary()
+	v := p.comparison()
 	for p.text == "&&" {
 		p.next()
-		v = choose(v, p.unary(), Value{Type: Bool})
+		v = choose(v, p.comparison(), Value{Type: Bool})
+	}
+	return v
+}
+
+func (p *parser) comparison() Value {
+	v := p.unary()
+	for p.text == "!=" {
+		p.next()
+		w := p.unary()
+		// Inequality is symmetric on pure Booleans. Put the larger operand
+		// in the condition, which occurs only once in the certificate.
+		if v.exprSize() < w.exprSize() {
+			v, w = w, v
+		}
+		v = choose(v, negate(w), w)
 	}
 	return v
 }
@@ -37,7 +66,7 @@ func (p *parser) conjunction() Value {
 func (p *parser) unary() Value {
 	if p.text == "!" {
 		p.next()
-		return choose(p.unary(), Value{Type: Bool}, Value{Type: Bool, Bool: true})
+		return negate(p.unary())
 	}
 	return p.atom()
 }

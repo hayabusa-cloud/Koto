@@ -5,10 +5,36 @@ package main_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestPenaltyKickCLI(t *testing.T) {
+	binary := cliBinary(t)
+	example := filepath.Join("..", "..", "examples", "penalty-kick")
+	dir := t.TempDir()
+	image := filepath.Join(dir, "referee.kir")
+	target := filepath.Join(dir, "referee.go")
+	for _, args := range [][]string{
+		{"link", filepath.Join(example, "round.json")},
+		{"ir", "-o", image, filepath.Join(example, "referee.koto")},
+		{"target", "-o", target, image},
+	} {
+		if out, err := proofCommand(t, binary, args...).CombinedOutput(); err != nil {
+			t.Fatalf("koto %v: %v\n%s", args, err, out)
+		}
+	}
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join(example, "testdata"))); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "referee.go", "referee_test.go")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("generated referee: %v\n%s", err, out)
+	}
+}
 
 func TestCheckSavedEndpointIR(t *testing.T) {
 	binary := cliBinary(t)

@@ -1,63 +1,58 @@
 # Koto
 
 [![CI](https://github.com/hayabusa-cloud/Koto/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hayabusa-cloud/Koto/actions/workflows/ci.yml)
+[![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8.svg)](go.mod)
+[![Lean 4.35.0](https://img.shields.io/badge/Lean-4.35.0-5B5B8A.svg)](lean-toolchain)
+[![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Koto is a standalone systems language and verification toolset above `urex`, targeting direct Go execution on [code.hybscloud.com](https://code.hybscloud.com/). It provides mathematical specifications, Lean proofs for named fragments, and tools for checking and realizing systems contracts.
+**English** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [日本語](README.ja.md) | [Français](README.fr.md)
 
-The [architecture](architecture.md) relates component contracts, concrete realizations, and live transitions between realizations. The goal is to preserve behavior, resource obligations, conditional timing and execution cost as systems compose and change.
+Koto is a systems language for coding agents building multiplayer games and shared worlds. An agent can write and check one participant using the messages it exchanges and the resources it owns. Koto can then link the participants and compile each endpoint to Go for a host built on the `code.hybscloud.com` I/O stack.
 
-The compiler checks finite sequencing (`F_seq`) and [received-value branching](realization/branching.md) (`F_branch`), then emits direct Go state machines. Lean certificates check source typing, specialization, execution correspondence and returned values. Trace checking accounts for pending requests, resource loans and optional polling budgets. The [linker](realization/linking.md) infers peer identities forced by local sessions and checks their shared delivery history in Lean. The [multiplayer lobby](examples/lobby/README.md) runs those endpoints with direct Go calls and live worker handoff. General concurrent composition, host refinement and live-transition checking remain [design targets](realization/contract.md#current-coverage).
+## A two-player penalty kick
 
-An endpoint can travel as a self-contained `.kir` graph. Koto compiles, links and traces the supplied layout. Lean can verify the source witness and graph independently using the saved companion. [Portable IR and replay](realization/endpoint-ir.md)
+The striker chooses where to shoot. The keeper chooses where to dive. The [referee](examples/penalty-kick/referee.koto) receives both choices and awards a goal when they differ.
 
-An active endpoint can resume in a revised program after a receive has ruled out the branch that changed. Koto derives a new address and proves that every remaining operation, return and resource obligation agrees. The host keeps its pending I/O. [Live endpoint replacement](realization/endpoint-ir.md#resume-in-another-layout)
+```text
+session ?Bool.?Bool.!Bool.!Bool.end;
+recv Bool as shotLeft;
+recv Bool as diveLeft;
+let goal = shotLeft != diveLeft;
+send goal;
+send goal;
+close;
+return goal;
+```
 
-For fixed request traces, Koto derives which other lanes must make progress before a shared buffer can be released. An enforced receipt can certify several lanes with one read. If the receipt’s prerequisites change, Koto characterizes when the old checker remains exact and identifies the earliest false authorization in the causal order. [Release order and handoff](realization/retirement.md) · [Causal checks and reuse](realization/causality.md)
+In the session declaration, `?Bool` means receive a Boolean and `!Bool` means send one. In this [round](examples/penalty-kick/round.json), the striker shoots left (`true`) and the keeper dives right (`false`). The referee sends `true` to both players.
 
-The [tooling guide](tooling.md) covers standalone binaries, source formatting, toolchain diagnosis, and JSON results for automation.
+```sh
+koto link examples/penalty-kick/round.json
+```
 
-Use `koto target` to project a checked image into Go, C++17, C#, TypeScript or WebAssembly for a host-owned event loop. The pinned Lean companion can reproduce any of the five artifacts. [Target interface](realization/endpoint-ir.md#project-to-a-host-driven-target)
-
-The same command compiles a terminating polymorphic utility to calls
-on its input. The host supplies one callback for each distinct role
-the source actually calls. [Native utility example](examples/pure.md#native-calls)
-
-`koto link -fifo` derives the smallest uniform queue size that lets a finite
-room finish. `koto link -placements` derives every minimal allocation when
-the queues can have different sizes. The eight-desk ballot room needs twelve
-slots to start and can shrink to eight while the deciding votes are still
-in flight. [Buffered delivery](realization/linking.md#buffered-delivery)
-· [Ballot ring](examples/lobby/README.md#moving-a-queue-slot)
+After installation, try the [same round with a different dive](examples/penalty-kick/README.md) to see a save.
 
 ## Installation
 
-Use Go 1.27+ to [build Koto's tools](tooling.md#build) from this checkout. Checking, compilation, verification, and trace checking also require `elan` and the installed Lean version in [lean-toolchain](lean-toolchain). Koto's Go tools use only the standard library and bundled proof sources.
+Install Go 1.27 or newer and [elan](https://lean-lang.org/install/). From the repository root, install the Lean version in [lean-toolchain](lean-toolchain) and build both commands. For `koto doctor` to be on `PATH`, include the directory where Go installs binaries (`GOBIN`, or `$(go env GOPATH)/bin` by default).
 
-Set `version` to a published release tag to install both commands.
+```sh
+elan toolchain install "$(cat lean-toolchain)"
+GOWORK=off go install ./cmd/koto ./cmd/koto-validate
+koto doctor
+```
+
+To install a published version, set `version` to its tag. Use the full source archive for that tag to run the validator and multiplayer examples.
 
 ```sh
 go install "code.hybscloud.com/koto/cmd/koto@$version" "code.hybscloud.com/koto/cmd/koto-validate@$version"
-koto doctor -json
 ```
 
-Get the full source archive for the same tag to run `koto-validate -root /path/to/Koto` or the multiplayer demo. Go distributes the compiler module separately from the nested example modules. [Run the lobby](examples/lobby/README.md#run) · [Test a framed send on urex](examples/framed/README.md)
+The host in the compilation example runs in memory and uses the Go standard library. For network I/O, add the packages your host uses to its Go module, for example `go get code.hybscloud.com/iox` for nonblocking outcomes. Generated Go needs only the dependencies of the chosen host. [Runtime package catalog](https://code.hybscloud.com/) · [Tooling guide](tooling.md)
 
-For application I/O, choose runtime packages from the [code.hybscloud.com catalog](https://code.hybscloud.com/). Install them in your application's Go module. For example, from a new application directory, add the [iox nonblocking I/O primitives](https://github.com/hayabusa-cloud/iox):
+## Check a program
 
-```bash
-go mod init example.com/world
-go get code.hybscloud.com/iox
-```
-
-Existing modules need only the `go get` command. Add the other packages required by your selected host, following each package's README for platform and compiler prerequisites.
-
-The multiplayer lobby binds compiled roles to bounded `sess` queues. Its host uses `kont` and `takt` to suspend typed operations and `cove` and `tempo` to admit them against the current session and ballot ownership. [Run the session transport](examples/lobby/README.md#bounded-session-transport)
-
-Install host dependencies before [compiling for that host](compiler.md#concrete-host-contract); Koto does not download them. The included compiler example uses an in-memory host and needs no runtime packages. Generated programs call their host directly and have no Koto runtime dependency.
-
-## Check a Program
-
-The included [source example](examples/compiler/exchange.koto) starts with one buffer authority, sends a Boolean, receives Unit, closes the session, and releases that authority:
+Suppose a worker sends `true`, waits for an acknowledgment, then releases a buffer. Here is the complete [exchange program](examples/compiler/exchange.koto).
 
 ```text
 resource buffer payload;
@@ -69,88 +64,75 @@ release payload;
 return true;
 ```
 
-From the repository root, with Go 1.27+ and the pinned Lean 4.35.0 installed:
+Read `!Bool.?Unit.end` from left to right. `!Bool` means send a Boolean, `?Unit` means receive an acknowledgment with no payload, and `end` allows the session to close. The worker still owns `payload` after `close`, so it releases the buffer before returning.
 
-```bash
-GOWORK=off go run ./cmd/koto check examples/compiler/exchange.koto
+Check the exchange before choosing a host. Koto reports how many actions it checked and what the endpoint still owns on return.
+
+```sh
+koto check examples/compiler/exchange.koto
 ```
-
-Expected summary:
 
 ```text
 checked examples/compiler/exchange.koto: 4 actions; 0 residual resources; session present: false
 ```
 
-This describes the program's specified final state. The check validates source typing and residual obligations with Lean. To execute the program, bind it to a Go host.
+To see what the session declaration checks, copy the file and change `send true;` to `send ();`. Run `koto check` on the copy. It points to the changed line and reports `expected send Bool`. Here `()` is a value of type `Unit`.
 
-## Compile a Program
+## Compile a program
 
-The [compiler example](examples/compiler/README.md) supplies a concrete host and its binding. Compile and run it from the repository root:
+To run the checked program, give each operation a Go implementation. The example’s [binding](examples/compiler/host.json) maps the four actions to methods on its [in-memory host](examples/compiler/exchange/host.go). Compile the exchange, verify the saved Go file against that source and host, then run the example.
 
-```bash
-GOWORK=off go run ./cmd/koto compile \
-  -binding examples/compiler/host.json -host examples/compiler/exchange \
+```sh
+koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
   -o examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
-GOWORK=off go test -race -run '^ExampleExchange$' -v -timeout 120s ./examples/compiler/exchange
-```
-
-Compilation writes Go, a Lean certificate, and an evidence record. The example returns `true` after the host records `[1 2 3 4]`; its host models the actions in memory. Generated programs have no Koto runtime dependency.
-
-Recheck saved artifacts against the current source and host without rewriting them:
-
-```bash
-GOWORK=off go run ./cmd/koto verify \
-  -binding examples/compiler/host.json -host examples/compiler/exchange \
+koto verify -binding examples/compiler/host.json -host examples/compiler/exchange \
   -target examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
+GOWORK=off go test -count=1 -run '^ExampleExchange$' -v ./examples/compiler/exchange
 ```
 
-Run `GOWORK=off go run ./cmd/koto --help` for commands. The [compiler guide](compiler.md) covers syntax, command outputs, host bindings, [error recovery](compiler.md#diagnostics), and certificate assumptions. Compilation checks the actual host package and a fresh Lean project before writing output; it never installs toolchains or downloads host dependencies.
+The Go example checks `true [1 2 3 4]`. `true` is the returned value. The four numbers record send, receive, close, and release in that order. `compile` also writes a Lean certificate and a JSON record of its inputs. [Runnable Go example](examples/compiler/exchange/exchange_test.go) · [Compiler and host contract](compiler.md)
 
-## Check an Execution Trace
+## Check an execution trace
 
-The [branching example](examples/branching/README.md) shows how to bind a
-received value. The [multiplayer referee](examples/lobby/referee/role.koto)
-uses `let ready = left && right;` to send and return the same decision.
-Both fragments support execution-trace checking.
+The in-memory exchange completes each action immediately. The [echo endpoint](examples/branching/echo.koto) shows what happens when a receive has to wait. Its `.koto` file is the source. Its [`.kir` file](examples/branching/echo.kir) is a portable graph that Koto can check independently. Replay the [recorded host events](examples/branching/trace.json) against the graph.
 
-Check reported host events and source action attempts against the source and its resource loans:
-
-```bash
-GOWORK=off go run ./cmd/koto trace \
-  -events examples/execution/release.json examples/execution/release.koto
+```sh
+koto check examples/branching/echo.kir
+koto trace -events examples/branching/trace.json examples/branching/echo.kir
 ```
 
-The [example](examples/execution/README.md) checks cancellation, nonterminal completion, safe buffer release, and a [polling budget](realization/progress.md). The JSON report distinguishes source completion from outstanding requests. See the [trace guide](realization/execution.md) for the input format, diagnostics, and required capture assumptions.
+The first receive reports `wouldBlock` with a placeholder value of `true`. The next receive succeeds with `false`, so the endpoint echoes and returns `false`. Its buffer stays on loan until the matching request’s terminal completion. In the JSON report, `source_done` tells you whether the endpoint returned and `requests_drained` whether all outstanding I/O requests have finished.
 
-## Read the Specification
+Try changing the last completion’s `"more": false` to `"more": true` in a copy of the trace. Koto now rejects `release payload` because the request still holds the buffer. The same distinction matters on a real `urex` socket. The peer can receive the last byte while the sender still has to keep its buffer. [Trace format and loan checks](realization/execution.md) · [Framed TCP sender](examples/framed/README.md)
 
-- [Overview](KOTO.md): the kernel judgment and semantic planes.
-- [Architecture](architecture.md): systems contracts, realizations, live transitions, and product responsibilities.
-- [Realization interface](realization/contract.md): composition and evolution obligations, evidence, and current coverage.
-- [Kernel](kernel.md): calculus contract and companion rules.
-- [Notation](notation.md): symbols, sorts, and judgment forms.
-- [Formal properties](metatheory/properties.md): theorem statements, assumptions, and proof obligations.
-- [Using Koto](intake.md): modeling and correspondence.
-- [Repository index](INDEX.md): complete navigation.
+## Link a multiplayer lobby
 
-## Status
+Eight players vote on whether to start. Six tables combine the votes in pairs, and the [referee](examples/lobby/referee/role.koto) sends the final decision back down the tree. `koto link` infers the peers left unspecified in the [room description](examples/lobby/inferred.json). Run one room and compare its messages and return values with that prediction.
 
-The compiler implements `F_seq` and `F_branch`. The [proof library](Proof.lean) covers source admission, finite received-value decisions, composition, framing, residual preservation, source/target correspondence, coupled loans and conditional polling bounds. [Correspondence](correspondence.md) gives the exact theorem and assumption boundaries.
-
-The request ledger checks admission, cancellation and terminal completion. Its coupling to endpoint execution requires every borrower's terminal event before a source release. For one correlated urex request, Koto also checks when its completed context can return to the backend pool or reserved slot. The host supplies the physical identity and complete record of borrowers. [Request lifetime](realization/lifetime.md) · [Coupled execution](realization/execution.md) · [Control references](refs/lifetimes.md#when-storage-can-return)
-
-[Conditional progress proofs](realization/progress.md) bound a run of maximum path length `n` by `n × (b + 1)` polls when each action allows at most `b` noncommitting attempts. The trace checker verifies optional budgets and exact remaining bounds with Lean. Generated Go contains no budget bookkeeping.
-
-Run standalone acceptance from a clean temporary copy:
-
-```bash
-GOWORK=off go run ./cmd/koto-validate
+```sh
+report=$(mktemp)
+koto link examples/lobby/inferred.json > "$report"
+GOWORK=off go -C examples/lobby run -mod=vendor . -network inferred.json -expect "$report" -rooms 1
 ```
 
-This checks formatting, documentation links, vet, race tests, fresh Lean builds and axiom audits, saved example artifacts, and execution traces. It requires the installed pinned Lean toolchain and never downloads dependencies. See [validation](validation.md), [proof acceptance](rules/workflow/proofs.md), and the [checked example](examples/checked-sequence.md).
+```text
+rooms=1 participants=15 messages=28 handoffs=6 all_ready=false
+```
 
-The unrestricted polymorphic recursive core has checked progress, preservation and exact logical call costs under type erasure. The protocol library covers selected arithmetic, byte and classification operations. Whole-calculus soundness, complete host and protocol refinement, physical timing and general physical cost bounds remain open. [Proof correspondence](correspondence.md) · [Reproduce the Go cost checks](examples/compiler/README.md#reproduce-cost-checks)
+One player voted `false`, so every participant returns `false`. Each of the six tables hands its running endpoint to another Go worker. The same room can run over bounded `sess` queues, with `kont` and `takt` handling suspended work and `cove` and `tempo` checking session and ballot state. [Transports and worker handoff](examples/lobby/README.md)
+
+For bounded queues, `koto link -fifo` finds the smallest common capacity that lets a finite room finish. Use `-placements` to find minimal allocations when the queues can have different capacities. [Queue placement](realization/linking.md#buffered-delivery)
+
+## Read the specification
+
+The compiler checks finite sequences and branches on received values. Lean checks that the encoded source and the lowered machine agree on the actions and returned values for the same replies. The host supplies the actual I/O events and identifies the resources on loan. [Language overview](KOTO.md) · [Kernel](kernel.md) · [Notation](notation.md) · [Proofs and assumptions](correspondence.md)
+
+`koto target` projects a checked image to Go, C++17, C#, TypeScript, or WebAssembly for a host-owned event loop. It can also compile a terminating utility to direct calls to host callbacks. [Portable targets](realization/endpoint-ir.md) · [Utility example](examples/pure.md#native-calls)
+
+At a checked position, an endpoint can resume in a revised program that preserves its remaining actions, return value, and resource obligations. The host keeps any I/O already in flight. Given a fixed sequence of events on each execution lane, Koto can also derive how far each lane must advance before a shared buffer may be released. [Live replacement](realization/endpoint-ir.md#resume-in-another-layout) · [Release order](realization/retirement.md) · [Receipt checks](realization/causality.md)
+
+The [architecture](architecture.md) describes the wider systems contracts and their [proof obligations](metatheory/properties.md). Polling bounds depend on the host’s retry budget. Physical deadlines and cost require separate evidence. Run `koto-validate` from the source tree to replay standalone acceptance. [Polling bounds](realization/progress.md) · [Direct Go cost comparison](examples/compiler/README.md#reproduce-cost-checks) · [Validation](validation.md) · [Repository index](INDEX.md)
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). © 2026 Robin He at [Hayabusa Cloud Co., Ltd.](https://code.hybscloud.com/).

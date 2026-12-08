@@ -12,7 +12,10 @@ func LeanValue(v Value) string {
 	if v.Type == Unit {
 		return ".unit"
 	}
-	return fmt.Sprintf("(.bool %t)", v.Bool)
+	if v.Bool {
+		return "(.bool true)"
+	}
+	return "(.bool false)"
 }
 
 // LeanResource encodes a parsed resource using its numeric identity.

@@ -13,6 +13,7 @@ the [kernel judgment](../kernel.md).
 | [Checked sequencing](checked-sequence.md) | Executable finite session, resource release, rejection cases, and exact proof scope. |
 | [Compiler example](compiler/README.md) | Textual source, concrete Go host, certificates, runnable tests, and direct baseline. |
 | [One native framed send](framed/README.md) | Follow a sealed record from admission to release in Lean, then run the generated and handwritten senders through handoff and late settlement. |
+| [One penalty kick](penalty-kick/README.md) | Two players choose a side. A referee decides the outcome and reports it to both. |
 | [Multiplayer ready check](lobby/README.md) | Fifteen wired endpoints, two outcomes, typed streams and live table handoff. |
 | [Repeated ballot rounds](lobby/rounds.lean) | Two legal cuts in one conversation and a closing continuation that characterizes substitution at the recurrent ballot state. |
 | [Handling each ballot](lobby/README.md#handling-each-ballot) | Compile a local voting policy into the referee's portable endpoint and distinguish two policies with the same session type. |

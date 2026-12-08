@@ -74,6 +74,11 @@ func TestBranchRejections(t *testing.T) {
 		{"resource buffer x; session ?Bool.end; recv Bool as x; return x;", "shadows a resource"},
 		{"session none; let unused = true || missing; return ();", "unbound value"},
 		{"session none; let unused = false && (); return ();", "requires Bool"},
+		{"session none; return () != false;", "requires Bool"},
+		{"session none; return true != ();", "requires Bool"},
+		{"resource fd f; session none; let held = f; let b = false != held; release held; return b;", "requires a move or release"},
+		{"session none; return false && (true != missing);", "unbound value"},
+		{"session none; return true ! = false;", "expected"},
 		{"session none; let x = x; return x;", "unbound value"},
 		{"session none; let x = true; let x = false; return x;", "already bound"},
 		{"session ?Unit.end; let x = (); recv Unit as x; return x;", "already bound"},
@@ -124,6 +129,40 @@ send ready; return (!a || b) && c;`
 		if tail := node.Next; tail.Kind != "return" || tail.Value != (lang.Value{Type: lang.Bool, Bool: (!a || b) && c}) {
 			t.Fatalf("inputs %03b: wrong return %+v", bits, tail)
 		}
+	}
+}
+
+func TestBooleanInequality(t *testing.T) {
+	for _, tc := range []struct {
+		expr string
+		want bool
+	}{
+		{"false && false != true", false},
+		{"true || true != true", true},
+		{"(false && false) != true", true},
+		{"!false != true", false},
+		{"true != false != true", false},
+	} {
+		p, err := lang.Parse("policy.koto", strings.NewReader("session none; return "+tc.expr+";"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree, _, err := lang.Elaborate(p)
+		if err != nil || tree.Value != (lang.Value{Type: lang.Bool, Bool: tc.want}) {
+			t.Fatalf("%s: got %+v, %v", tc.expr, tree, err)
+		}
+	}
+
+	// With the larger operand as the condition each inequality adds two
+	// choices, even when the source nests the comparisons on the right.
+	const depth = 10
+	expr := strings.Repeat("true != (", depth) + "false" + strings.Repeat(")", depth)
+	p, err := lang.Parse("nested.koto", strings.NewReader("session none; return "+expr+";"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(p.LeanSurface(), "(.choose "); n != 2*depth {
+		t.Fatalf("encoded %d choices for %d nested inequalities", n, depth)
 	}
 }
 

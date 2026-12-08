@@ -1,0 +1,8 @@
+session ?Bool.?Bool.!Bool.!Bool.end;
+recv Bool as shotLeft;
+recv Bool as diveLeft;
+let goal = shotLeft != diveLeft;
+send goal;
+send goal;
+close;
+return goal;

@@ -59,7 +59,8 @@ jobs:
         run: |
           lean --version
           lake build Proof.Audit
-          for example in examples/{suspension,environment,indices}.lean examples/execution/{retry-policy,handoff}.lean; do
+          for example in examples/{suspension,environment,indices}.lean \
+            examples/execution/{retry-policy,handoff}.lean examples/penalty-kick/inequality.lean; do
             lake env lean -DwarningAsError=true "$example"
           done
       - name: Vet and race-test the compiler

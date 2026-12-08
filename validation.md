@@ -18,9 +18,13 @@ For one framed sender, Lean checks which submitted record the compiled release c
 
 On pushes and pull requests to `main`, GitHub Actions vets and race-tests the
 compiler and multiplayer host on the latest Go 1.27 patch and the current
-stable release. Both use the pinned Lean toolchain to check the proofs and
-replay compiler output. The Go 1.27 job runs 32 lobby rooms over pipes. The
-stable job runs the same rooms over loopback TCP and exercises all five target
+stable release. Both check the proofs with the pinned Lean toolchain and
+replay compiler output. They check the penalty kick's Boolean scoring rule in
+Lean and run all four shot and dive combinations through the generated Go
+referee. [Penalty kick](examples/penalty-kick/README.md)
+
+The Go 1.27 job runs 32 lobby rooms over pipes. The stable job runs the
+same rooms over loopback TCP and exercises all five target
 backends. Each job checks the recorded calls against the inferred protocol
 after a lost acknowledgment and a worker handoff. A separate job checks that
 the proof audit accepts the original library and rejects unapproved axioms and

@@ -1,0 +1,5 @@
+session !Bool.?Bool.end;
+send true;
+recv Bool as goal;
+close;
+return goal;

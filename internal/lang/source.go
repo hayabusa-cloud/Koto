@@ -236,11 +236,10 @@ func (p *parser) body(inherited map[string]int) Program {
 func scanToken(s *scanner.Scanner) (rune, string) {
 	tok := s.Scan()
 	text := s.TokenText()
-	if (tok == '&' || tok == '|') && s.Peek() == tok {
+	if (tok == '&' || tok == '|') && s.Peek() == tok || tok == '!' && s.Peek() == '=' {
 		pos := s.Position
-		s.Next()
+		text += string(s.Next())
 		s.Position = pos
-		text += text
 	}
 	return tok, text
 }

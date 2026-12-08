@@ -23,7 +23,8 @@ action   ::= "send" value ";" | "recv" type ("as" identifier)? ";"
            | "let" identifier "=" value ";" | "close" ";" | "release" identifier ";"
 type     ::= "Unit" | "Bool"
 value    ::= conjunction ("||" conjunction)*
-conjunction ::= unary ("&&" unary)*
+conjunction ::= comparison ("&&" comparison)*
+comparison  ::= unary ("!=" unary)*
 unary    ::= "!" unary | "()" | "true" | "false" | identifier | "(" value ")"
 ```
 
@@ -56,11 +57,18 @@ resource and session obligation. A returned value is not resource-retirement
 evidence. The evidence record reports the exact residual state.
 
 Use `let` to name a pure Unit or Bool value in the current scope. Boolean
-operators take Bool operands. Negation binds first, then conjunction, then
-disjunction. Parentheses override precedence. Admission checks both operands
-even when short-circuit evaluation skips the right one. The compiler resolves
-these expressions during specialization. The [lobby referee](examples/lobby/referee/role.koto)
-uses one local decision for its two sends and its return.
+operators take Bool operands. From tightest to loosest, they are `!`, `!=`,
+`&&` and `||`. Parentheses override precedence. The checker types both operands,
+including a branch that short-circuits. For Booleans, `a != b` has the value
+of `if a then !b else b`. The compiler resolves these expressions during
+specialization. The [penalty referee](examples/penalty-kick/referee.koto)
+uses one local decision for both replies and its return.
+
+When expanding `a != b`, either Boolean can serve as the condition. The
+frontend puts the larger expression there so it appears only once. The
+[Lean model](examples/penalty-kick/inequality.lean) checks this rule against
+the surface type checker and evaluator. For a Boolean expression with `n`
+syntax nodes, the expanded expression has at most `3n² − 2` nodes.
 
 The frontend rejects duplicate names, missing authority, double release,
 session direction/type mismatches, premature close, and use after close with

@@ -31,7 +31,7 @@ func Format(name string, source []byte) ([]byte, error) {
 		}
 	}
 	var previous rune
-	infix := func(tok rune) bool { return tok == '=' || tok == '&' || tok == '|' }
+	var previousInfix bool
 	endLine := 0
 	statementEnd := false
 	indent := 0
@@ -41,6 +41,7 @@ func Format(name string, source []byte) ([]byte, error) {
 		}
 	}
 	for tok, text := scanToken(&s); tok != scanner.EOF; tok, text = scanToken(&s) {
+		infix := text == "=" || text == "!=" || text == "&&" || text == "||"
 		if tok == scanner.Comment {
 			if s.Line > endLine {
 				newline()
@@ -63,7 +64,7 @@ func Format(name string, source []byte) ([]byte, error) {
 				space()
 			case statementEnd || previous == scanner.Comment && s.Line > endLine:
 				newline()
-			case infix(tok) || infix(previous) || previous == ',' || previous == ':':
+			case infix || previousInfix || previous == ',' || previous == ':':
 				space()
 			case previous == scanner.Comment || previous == scanner.Ident && (tok == scanner.Ident || tok == '!' || tok == '?' || tok == '('):
 				space()
@@ -76,6 +77,7 @@ func Format(name string, source []byte) ([]byte, error) {
 			}
 		}
 		previous = tok
+		previousInfix = infix
 		endLine = s.Line + strings.Count(text, "\n")
 	}
 	newline()
