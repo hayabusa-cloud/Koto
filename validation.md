@@ -16,7 +16,18 @@ For one framed sender, Lean checks which submitted record the compiled release c
 
 ## Running acceptance
 
-The optional native target probes execute every address in a Boolean branching
+On pushes and pull requests to `main`, GitHub Actions vets and race-tests the
+compiler and multiplayer host on the latest Go 1.27 patch and the current
+stable release. Both use the pinned Lean toolchain to check the proofs and
+replay compiler output. The Go 1.27 job runs 32 lobby rooms over pipes. The
+stable job runs the same rooms over loopback TCP and exercises all five target
+backends. Each job checks the recorded calls against the inferred protocol
+after a lost acknowledgment and a worker handoff. A separate job checks that
+the proof audit accepts the original library and rejects unapproved axioms and
+missing theorems. See the
+[CI workflow](.github/workflows/ci.yml).
+
+The native target probes execute every address in a Boolean branching
 endpoint and a Unit endpoint, including pending replies, both received bits,
 terminal values, resource indices and invalid addresses. Select installed
 toolchains by extension. Go, C++17, a .NET SDK and Node with TypeScript

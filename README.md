@@ -1,5 +1,7 @@
 # Koto
 
+[![CI](https://github.com/hayabusa-cloud/Koto/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hayabusa-cloud/Koto/actions/workflows/ci.yml)
+
 Koto is a standalone systems language and verification toolset above `urex`, targeting direct Go execution on [code.hybscloud.com](https://code.hybscloud.com/). It provides mathematical specifications, Lean proofs for named fragments, and tools for checking and realizing systems contracts.
 
 The [architecture](architecture.md) relates component contracts, concrete realizations, and live transitions between realizations. The goal is to preserve behavior, resource obligations, conditional timing and execution cost as systems compose and change.

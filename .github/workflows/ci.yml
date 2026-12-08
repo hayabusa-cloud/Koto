@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOWORK: 'off'
+  GOTOOLCHAIN: local
+  GOPROXY: 'off'
+  GOFLAGS: -buildvcs=false
+  KOTO_REQUIRE_LEAN: '1'
+  LAKE_ARTIFACT_CACHE: 'true'
+  LAKE_RESTORE_ARTIFACTS: 'true'
+
+jobs:
+  go:
+    name: Compiler and lobby (Go ${{ matrix.go-version }}, ${{ matrix.transport }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        go-version: ['1.27.x', 'stable']
+        include:
+          - go-version: '1.27.x'
+            transport: pipe
+          - go-version: 'stable'
+            transport: tcp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go-version }}
+          check-latest: true
+          cache: false
+      - name: Check formatting and documentation
+        run: |
+          go version
+          go run ./cmd/koto-validate -static
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          auto-config: 'false'
+          use-github-cache: 'false'
+          use-mathlib-cache: 'false'
+      - name: Build the proof library and check its examples
+        run: |
+          lean --version
+          lake build Proof.Audit
+          for example in examples/{suspension,environment,indices}.lean examples/execution/{retry-policy,handoff}.lean; do
+            lake env lean -DwarningAsError=true "$example"
+          done
+      - name: Vet and race-test the compiler
+        run: |
+          go vet ./...
+          # The proof-audit job runs this test with its own fresh proof build.
+          go test -race -count=1 -skip '^TestWholeLibraryAudit$' ./...
+      - name: Vet and race-test the multiplayer host
+        working-directory: examples/lobby
+        run: |
+          go vet -mod=vendor ./...
+          go test -mod=vendor -race -count=1 ./...
+      - name: Execute the C++, C#, TypeScript, and WebAssembly targets
+        if: matrix.go-version == 'stable'
+        env:
+          KOTO_NATIVE_TARGETS: hpp,cs,ts,wasm
+        run: |
+          c++ --version
+          dotnet --version
+          node --version
+          go test -count=1 ./examples/targets
+      - name: Replay a multiplayer run against the inferred protocol
+        env:
+          LOBBY_TRANSPORT: ${{ matrix.transport }}
+        run: |
+          prediction="$RUNNER_TEMP/prediction.json"
+          calls="$RUNNER_TEMP/calls.json"
+          go run ./cmd/koto link examples/lobby/inferred.json > "$prediction"
+          go -C examples/lobby run -mod=vendor . -network inferred.json -expect "$prediction" \
+            -transport "$LOBBY_TRANSPORT" -rooms 32 -handoff=true -lose-reply -record-calls "$calls"
+          go run ./cmd/koto link -calls "$calls" examples/lobby/inferred.json > /dev/null
+
+  proof-audit:
+    name: Proof audit controls
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          auto-config: 'false'
+          use-github-cache: 'false'
+          use-mathlib-cache: 'false'
+      - name: Check accepted proofs and audit failures
+        run: |
+          go version
+          lean --version
+          go test -race -count=1 -run '^TestWholeLibraryAudit$' ./internal/verify
