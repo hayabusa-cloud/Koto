@@ -9,7 +9,7 @@ a host must observe. [Ledger model](../realization/lifetime.md)
 - [Zero-copy send](https://man7.org/linux/man-pages/man3/io_uring_prep_send_zc.3.html): a result CQE with `MORE` promises a later notification that permits reuse of send memory.
 
 The host mapping uses `stream_backend.go` and `runtime.go` from
-`urex v0.0.0-beta1`, the release pinned by the framed example. Each
+`urex v0.1.0`, the release pinned by the framed example. Each
 implementation must satisfy the mapped operations' contracts. The ledger
 proofs depend only on Koto's Lean definitions. [Host mapping](../realization/lifetime.md#urex-correspondence) · [Example dependencies](../examples/framed/go.mod)
 
@@ -17,7 +17,7 @@ proofs depend only on Koto's Lean definitions. [Host mapping](../realization/lif
 
 `koto refine` reads four Go files selected by the Linux build. It checks the wrapper on the copied extended CQE, extracts the flag predicate and constant, and translates the publication, route deletion and retirement calls in both stream-backend branches. Lean checks the predicate for every 32-bit flag word against bit 1 in the Linux UAPI. The source extractor and its interpretation of the selected Go syntax remain trusted. [Linux 6.18 UAPI](https://github.com/torvalds/linux/blob/v6.18/include/uapi/linux/io_uring.h) · [liburing multishot manual](https://github.com/axboe/liburing/blob/master/man/io_uring_multishot.7)
 
-The input digests below identify `urex v0.0.0-beta1` and `uring v0.1.1`.
+The input digests below identify `urex v0.1.0` and `uring v0.1.1`.
 
 | Input in command order | Source SHA-256 |
 |---|---|
@@ -49,4 +49,4 @@ The host supplies a serialized history for the same physical token through hand-
 
 The target and its cancellation have separate CQEs and may complete in either order. Multishot requests can publish several intermediate results before a terminal. These contracts determine what the capture producer must record. [liburing cancellation overview](https://man7.org/linux/man-pages/man7/io_uring_cancelation.7.html) · [liburing multishot overview](https://man7.org/linux/man-pages/man7/io_uring_multishot.7.html)
 
-In `urex v0.0.0-beta1`, `Backend.completionFromCQE` copies the token before calling `retirePolledContext`. The returned one-shot completion carries that token by value. In `takt v0.3.0`, `Loop.step` matches pending requests across the batch before resuming callbacks (`loop.go` SHA-256 `3d6119e67a9eeed37acd7e0056c9e2700adda14d9d79323b6d9926e7d2a99b0d`). The batch theorem formalizes the consequences of this ordering for request identity. Its assumptions include faithful physical capture and serialized admissions. [Batch theorem](../Proof/CompletionBatch.lean) · [Input and certificate](../realization/execution.md#copied-completion-batches)
+In `urex v0.1.0`, `Backend.completionFromCQE` copies the token before calling `retirePolledContext`. The returned one-shot completion carries that token by value. In `takt v0.3.0`, `Loop.step` matches pending requests across the batch before resuming callbacks (`loop.go` SHA-256 `3d6119e67a9eeed37acd7e0056c9e2700adda14d9d79323b6d9926e7d2a99b0d`). The batch theorem formalizes the consequences of this ordering for request identity. Its assumptions include faithful physical capture and serialized admissions. [Batch theorem](../Proof/CompletionBatch.lean) · [Input and certificate](../realization/execution.md#copied-completion-batches)

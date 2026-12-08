@@ -71,7 +71,7 @@ interleaving, parallel composition, or online migration theorem is claimed.
 
 ## urex Correspondence
 
-The following operations in `urex v0.0.0-beta1` supply the host events for the model.
+The following operations in `urex v0.1.0` supply the host events for the model.
 
 | Source operation | Model obligation |
 |------------------|------------------|

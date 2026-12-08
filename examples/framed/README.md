@@ -6,7 +6,9 @@ On loopback TCP the peer can already have read the last byte while the owner has
 
 ## Run
 
-Use Linux 6.18+ with usable io_uring, loopback TCP, the Go 1.27+ Atomix toolchain required by urex, and the Lean version selected by Koto. Run the following in this directory with `koto` on your path. The example pins the public [urex beta](https://github.com/hayabusa-cloud/urex/releases/tag/v0.0.0-beta1).
+This example uses urex v0.1.0 on Linux 6.18+ with io_uring and loopback TCP. Use the Go 1.27+ Atomix toolchain and Koto's pinned Lean version. [urex release](https://github.com/hayabusa-cloud/urex/releases/tag/v0.1.0)
+
+Run these commands from this directory with `koto` on your path.
 
 ```sh
 export GOWORK=off
@@ -20,13 +22,13 @@ Both plans attempt the same operations against real receipts. The checks count G
 
 ## Check the receipt proof
 
-Supply the complete source archive or checkout for the pinned urex tag. The script runs `koto verify` and reads the host and provider files selected by the Go build, including any editor overlay. It works offline with a populated module cache or a vendored checkout. The tagged archive supplies the verifier and the two Lean files identified by their [pinned checksums](testdata/urex-proofs.sha256).
+Pass the path to an extracted urex v0.1.0 source archive or a checkout of that tag. The script runs `koto verify` and reads the host and provider files selected by the Go build, including any editor overlay. It works offline with a populated module cache or a vendored checkout. The tagged source supplies the verifier and the two Lean files identified by their [pinned checksums](testdata/urex-proofs.sha256).
 
 ```sh
 sh proof.sh /path/to/urex
 ```
 
-If the send is refused, the sender stays at the send instruction and keeps its previous receipt. On acceptance, the host stores the receipt for the sealed record it submitted. Lean follows that identity through close to the generated release instruction. A successful lookup at admission establishes the slot bounds for later polls. If the slot now holds a different generation, the poll returns closed and leaves the release instruction in place. If the matching record is done and its storage is released, returning its receipt consumes the source buffer claim. For a live reservation, the seven charged amounts are debited exactly once. [Sender proof](receipt.lean) · [urex receipt model](https://github.com/hayabusa-cloud/urex/blob/v0.0.0-beta1/proofs/Urex/Receipt.lean)
+If the send is refused, the sender stays at the send instruction and keeps its previous receipt. On acceptance, the host stores the receipt for the sealed record it submitted. Lean follows that identity through close to the generated release instruction. A successful lookup at admission establishes the slot bounds for later polls. If the slot now holds a different generation, the poll returns closed and leaves the release instruction in place. If the matching record is done and its storage is released, returning its receipt consumes the source buffer claim. For a live reservation, the seven charged amounts are debited exactly once. [Sender proof](receipt.lean) · [urex receipt model](https://github.com/hayabusa-cloud/urex/blob/v0.1.0/proofs/Urex/Receipt.lean)
 
 The proof trusts the Go source recognizers. It assumes a physical heap with the same provisioned layout at both observations and one serialized owner of the machine and host across handoff. The TCP test observes the peer and the receipt under that ownership discipline. The script prints the path to `Receipt.export`. On a system supporting Lake's sandbox, run this from the Koto root to replay it with independent kernels.
 

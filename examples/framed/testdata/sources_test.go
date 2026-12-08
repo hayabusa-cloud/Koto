@@ -19,8 +19,8 @@ func TestVendoredReceiptSources(t *testing.T) {
 	const edit = "// Editor copy.\n"
 	const pkg = "vendor/code.hybscloud.com/urex/"
 	for name, data := range map[string]string{
-		"go.mod":             "module example.org/framed\ngo 1.27\nrequire code.hybscloud.com/urex v0.0.0-beta1\n",
-		"vendor/modules.txt": "# code.hybscloud.com/urex v0.0.0-beta1\n## explicit; go 1.27\ncode.hybscloud.com/urex\n",
+		"go.mod":             "module example.org/framed\ngo 1.27\nrequire code.hybscloud.com/urex v0.1.0\n",
+		"vendor/modules.txt": "# code.hybscloud.com/urex v0.1.0\n## explicit; go 1.27\ncode.hybscloud.com/urex\n",
 		"host.go":            host,
 		pkg + "native.go":    provider,
 		pkg + "unused.go":    "//go:build ignore\n\n" + provider,

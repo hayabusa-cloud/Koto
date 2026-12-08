@@ -4,7 +4,7 @@
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 koto=$(CDPATH= cd -- "$here/../.." && pwd)
-urex=$(CDPATH= cd -- "${1:?supply the urex v0.0.0-beta1 source checkout}" && pwd)
+urex=$(CDPATH= cd -- "${1:?supply the urex source tree pinned in examples/framed/go.mod}" && pwd)
 work=$(mktemp -d)
 printf 'Receipt proof workspace: %s\n' "$work"
 export GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off
