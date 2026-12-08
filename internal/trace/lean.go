@@ -26,8 +26,10 @@ func writeFrontier(b *strings.Builder, p lang.Program, rows []ReleaseRow, branch
 		return fmt.Sprintf("(%s, %s)", leanKey(row.Key), slots)
 	})
 	state, machine, theorem := "(BranchExecution.embedState finalState)", "Execution", "sequence_execution"
+	derive, accepted := "after_sequence", "Certificate.accepted"
 	if branching {
 		state, machine, theorem = "finalState", "BranchExecution", "snapshot_execution"
+		derive, accepted = "after_run", "BranchCertificate.accepted"
 	}
 	fmt.Fprintf(b, "def releaseTable : List (Lifetime.Key × List Sequence.Resource) := %s\n", table)
 	fmt.Fprintf(b, "theorem checked_table : LoanFrontier.snapshot loans %s = releaseTable := by decide\n", state)
@@ -36,6 +38,12 @@ func writeFrontier(b *strings.Builder, p lang.Program, rows []ReleaseRow, branch
 	fmt.Fprintf(b, "    %s.execute loans finalState future := by\n", machine)
 	fmt.Fprintf(b, "  rw [← checked_table]; exact LoanFrontier.%s loans finalState future\n", theorem)
 	b.WriteString("#print axioms checked_table\n#print axioms resumed\n")
+	b.WriteString("theorem replacement_exact (other : Lifetime.Loans) (body : Branch.Program)\n")
+	b.WriteString("    (fresh : ∀ k, k ∉ finalState.lifetime.issued → loans k = other k) :\n")
+	fmt.Fprintf(b, "    HandoffObservation.check loans other finalState.lifetime %s.source.program body = true ↔\n", state)
+	fmt.Fprintf(b, "      HandoffObservation.Equivalent loans other finalState.source.state finalState.lifetime %s.source.program body :=\n", state)
+	fmt.Fprintf(b, "  HandoffObservation.%s (entry := ⟨_,_⟩) %s (%s.execute_iff.mp replay) body fresh\n", derive, accepted, machine)
+	b.WriteString("#print axioms replacement_exact\n")
 }
 
 func certificate(p lang.Program, out lang.Residual, requests []request, loans map[Key][]lang.Resource, events []string, state ledger, result Result) string {

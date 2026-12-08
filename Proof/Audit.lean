@@ -330,6 +330,11 @@ private def required : List Name :=
   , ``EndpointBehavior.returns_iff
   , ``EndpointBehavior.original_source
   , ``EndpointBehavior.custody
+  , ``HandoffObservation.exact
+  , ``HandoffObservation.check_iff
+  , ``HandoffObservation.after_run
+  , ``HandoffObservation.after_sequence
+  , ``HandoffObservation.installed
   , ``ObservationDepth.rounds_iff
   , ``ObservationDepth.finite_adequacy
   , ``ObservationDepth.host_iff

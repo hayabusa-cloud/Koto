@@ -221,20 +221,21 @@ private theorem test_physical (bits : List Bool) (typed : Typed p s out) (wf : s
 
 /-- A legal test can deliver the outstanding terminals before choosing the
     distinguishing input. Each report uses a key that is physically live. -/
-private theorem drain_keys (keys : List Lifetime.Key) (life : Lifetime.State) (loans : Lifetime.Loans)
-    (s : State) :
-    ∃ es ledger, ledger.retired = life.retired ∧ (∀ q, q ∈ ledger.live ↔ q ∈ life.live ∧ q ∉ keys) ∧
-      ∀ p, BranchExecution.Run loans ⟨⟨p,s⟩,life⟩ es ⟨⟨p,s⟩,ledger⟩ := by
+theorem drain_keys (keys : List Lifetime.Key) (life : Lifetime.State) (s : State) :
+    ∃ es ledger, ledger.retired = life.retired ∧ ledger.issued = life.issued ∧
+      (∀ q, q ∈ ledger.live ↔ q ∈ life.live ∧ q ∉ keys) ∧
+      ∀ loans p, BranchExecution.Run loans ⟨⟨p,s⟩,life⟩ es ⟨⟨p,s⟩,ledger⟩ := by
   induction keys generalizing life with
-  | nil => exact ⟨[],life,rfl,by simp,fun _ => .nil⟩
+  | nil => exact ⟨[],life,rfl,rfl,by simp,fun _ _ => .nil⟩
   | cons k keys ih =>
     by_cases pending : k ∈ life.live
-    · obtain ⟨es,ledger,retired,live,run⟩ := ih (life.complete k false)
-      refine ⟨.host (.cqe k false)::es,ledger,retired,?_,fun p => .cons (.host trivial (.cqe pending)) (run p)⟩
+    · obtain ⟨es,ledger,retired,issued,live,run⟩ := ih (life.complete k false)
+      refine ⟨.host (.cqe k false)::es,ledger,retired,issued,?_,
+        fun loans p => .cons (.host trivial (.cqe pending)) (run loans p)⟩
       intro q
       simp [live, Lifetime.State.complete, and_assoc]
-    · obtain ⟨es,ledger,retired,live,run⟩ := ih life
-      refine ⟨es,ledger,retired,?_,run⟩
+    · obtain ⟨es,ledger,retired,issued,live,run⟩ := ih life
+      refine ⟨es,ledger,retired,issued,?_,run⟩
       intro q
       by_cases same : q = k <;> simp_all
 
@@ -244,10 +245,10 @@ private theorem drain_keys (keys : List Lifetime.Key) (life : Lifetime.State) (l
 theorem physical_iff (typed : Typed p s out) (wf : s.WF) (fresh : Fresh s life) :
     HandlerCut.Equivalent loans s life p q ↔ normal p = normal q := by
   refine ⟨fun eq => normal_iff_tests.mpr ?_,physical_equivalent⟩
-  obtain ⟨_,clean,retired,live,run⟩ := drain_keys life.live life loans s
+  obtain ⟨_,clean,retired,_,live,run⟩ := drain_keys life.live life s
   have empty : clean.live = [] := List.eq_nil_iff_forall_not_mem.mpr (by simp [live])
   have fresh' : Fresh s clean := fun r h => retired ▸ fresh r h
-  exact fun bs => test_physical bs typed wf empty fresh' (under_runs eq (run p) (run q))
+  exact fun bs => test_physical bs typed wf empty fresh' (under_runs eq (run loans p) (run loans q))
 
 private theorem commit_source (h : frontier p = .offered a) (valid : a.Valid s after) :
     Branch.Step ⟨p,s⟩ ⟨⟨progress,.ok⟩,b⟩ ⟨next p b,after⟩ := by

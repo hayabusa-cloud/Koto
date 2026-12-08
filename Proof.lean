@@ -89,6 +89,7 @@ import Proof.SharedReceive
 import Proof.EndpointReplacement
 import Proof.RelocationTable
 import Proof.EndpointBehavior
+import Proof.HandoffObservation
 import Proof.ObservationDepth
 import Proof.BehavioralRelocation
 import Proof.Checkpoint
