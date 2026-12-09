@@ -24,6 +24,7 @@ The finite sequencing and branching fragments have executable checkers, composit
 | `Proof/SymbolicReduction.lean`, `Proof/ParametricIdentity.lean` | Bidirectional evaluation on opaque inputs, ownership of the returned input and exact call cost |
 | `Proof/SymbolicEvaluator.lean`, `Proof/PureCode.lean`, `Proof/PureImage.lean`, `Proof/UsageExamples.lean` | Executable finite certificates, recovery of every fixed elaboration, checked direct expression and recursion and alias witnesses |
 | `Proof/HostObservation.lean`, `Proof/ProtocolOperations.lean` | iox classification and progress, HTTP/2 credit, WebSocket masking, QUIC integer width selection, decoding and borrowed byte fields |
+| `Proof/QUICPrefix.lean` | Substitution tests for a buffered QUIC integer, unread-suffix observations, and optimal checkpoints for unrestricted and application-specific inputs |
 | `Proof/WebSocketText.lean`, `Proof/WebSocketResidual.lean`, `Proof/WebSocketReceiver.lean` | RFC text grammar, scan cost, fixed-width frame admission and exact recovery for completion or payload publication |
 | `Proof/StreamRetirement.lean` | Linux CQE flags, completion operands, callback order and refinement into the loan ledger |
 | `Proof/LexicalOwnership.lean` | Residual inference and realization for nested bindings, token conservation and exact erasure of lexical exit checks |

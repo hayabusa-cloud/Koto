@@ -469,6 +469,22 @@ private def required : List Name :=
   , ``Protocol.QUIC.borrowBytes_int_bounds
   , ``Protocol.QUIC.borrowBytes_partition
   , ``Protocol.QUIC.borrowBytes_consecutive
+  , ``Protocol.QUIC.complete_field_injective
+  , ``Protocol.QUIC.consume_finished
+  , ``Protocol.QUIC.pending_prefix_injective
+  , ``Protocol.QUIC.prefix_equivalence
+  , ``Protocol.QUIC.equivalentPrefixes_exact
+  , ``Protocol.QUIC.shorter_suffix_insufficient
+  , ``Protocol.QUIC.one_observation_insufficient
+  , ``Protocol.QUIC.readWithRemainder_injective
+  , ``Protocol.QUIC.remainder_probe_exact
+  , ``Protocol.QUIC.prefixCode_fits
+  , ``Protocol.QUIC.prefixCode_injective
+  , ``Protocol.QUIC.restorePrefix_exact
+  , ``Protocol.QUIC.pending_message_bound
+  , ``Protocol.QUIC.pending_fixed_bits
+  , ``Protocol.QUIC.prefix_index_restores
+  , ``Protocol.QUIC.pending_vocabulary_messages
   , ``EndpointTarget.step_position
   , ``EndpointReplacement.unique_residual
   , ``EndpointReplacement.same_offer

@@ -8,6 +8,7 @@ the [kernel judgment](../kernel.md).
 | File | Summary |
 |------|---------|
 | [Go protocol operations](../refs/protocols.md#supported-go-operations) | Check an HTTP/2 flow window, a WebSocket mask, and a text receiver against their Lean contracts. |
+| [Reading a ballot with one byte of credit](../refs/protocols.md#reading-the-ballot-with-one-byte-of-credit) | Advance a borrowed stream across a worker change and leave the following field for its reader. |
 | [Native target probes](targets/target_test.go) | Offer, commit, pending and return behavior across five target runtimes. [Run the probes](../validation.md) |
 | [Inspect a WebAssembly utility](targets/wasm.lean) | Read its callback count and call order, or [bind a new source to the existing module](pure.md#binding-an-existing-module). |
 | [Checked sequencing](checked-sequence.md) | Executable finite session, resource release, rejection cases, and exact proof scope. |

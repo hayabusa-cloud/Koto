@@ -336,6 +336,25 @@ import QUICDecode
 import QUICField
 open Koto.Protocol.QUIC
 example : extracted 1 = 1 ∧ ConsumeVarint.extracted [0x40, 0x01, 0xff] = (1, 2) := by decide
+example (p q : List UInt8) : equivalentPrefixes ConsumeVarint.extracted p q = true ↔
+    ∀ s, ConsumeVarint.extracted (p ++ s) = ConsumeVarint.extracted (q ++ s) :=
+  equivalentPrefixes_exact ConsumeVarint.source_refines p q
+example (p : List UInt8) (pending : (ConsumeVarint.extracted p).2 = 0) :
+    ∃ word : Fin (2 ^ 55), restorePrefix word = some p := by
+  rw [ConsumeVarint.source_refines] at pending
+  exact ⟨⟨prefixCode p, prefixCode_fits pending⟩, (restorePrefix_exact _ _).2 ⟨pending, rfl⟩⟩
+example : restorePrefix ⟨0, by decide⟩ = some [0xc0, 0, 0, 0, 0, 0, 0] ∧
+    restorePrefix ⟨2 ^ 54, by decide⟩ = some [] ∧
+    restorePrefix ⟨2 ^ 54 + 1, by decide⟩ = none := by decide
+example : equivalentPrefixes ConsumeVarint.extracted [0x40, 1, 1] [0x40, 1, 2] = true ∧
+    readWithRemainder [0x40, 1, 1] ≠ readWithRemainder [0x40, 1, 2] := by decide
+example (ps : List (List UInt8)) (unique : ps.Nodup)
+    (pending : ∀ p ∈ ps, (ConsumeVarint.extracted p).2 = 0) (n : Nat) :
+    (∃ send : {p // p ∈ ps} → Fin n, ∀ p q, send p = send q →
+      ∀ s, ConsumeVarint.extracted (p.val ++ s) = ConsumeVarint.extracted (q.val ++ s)) ↔
+      ps.length ≤ n := by
+  simp only [ConsumeVarint.source_refines] at pending ⊢
+  exact pending_vocabulary_messages ps unique pending n
 example (head : UInt8) (payload suffix : List UInt8) (next : List UInt8 → α)
     (span : (head :: payload).length = wireBytes head) :
     next (((head :: payload) ++ suffix).drop (ConsumeVarint.extracted ((head :: payload) ++ suffix)).2) =

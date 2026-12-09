@@ -84,6 +84,7 @@ import Proof.HostObservation
 import Proof.StreamRetirement
 import Proof.ControlCustody
 import Proof.ProtocolOperations
+import Proof.QUICPrefix
 import Proof.WebSocketReceiver
 import Proof.EndpointRender
 import Proof.SharedReceive

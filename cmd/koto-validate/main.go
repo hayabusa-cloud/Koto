@@ -254,7 +254,7 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 	if err := runCommand(ctx, root, env, os.Stdout, "lake", "build", "Proof.Audit"); err != nil {
 		return err
 	}
-	for _, example := range []string{"suspension", "environment", "indices", "execution/retry-policy", "penalty-kick/inequality"} {
+	for _, example := range []string{"suspension", "environment", "indices", "execution/retry-policy", "penalty-kick/inequality", "protocol/vote"} {
 		if err := runCommand(ctx, root, env, os.Stdout, "lake", "env", "lean", "-DwarningAsError=true", "examples/"+example+".lean"); err != nil {
 			return err
 		}
