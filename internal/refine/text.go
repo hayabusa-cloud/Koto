@@ -57,7 +57,7 @@ func goTokens(source string) *scanner.Scanner {
 
 // Compare normalized Go token streams. A changed decision boundary is
 // translated and checked by Lean. Unknown control flow has no translation.
-func textConstants(pattern, actual *ast.BlockStmt) (*strings.Replacer, error) {
+func byteLiteralPattern(subject string, pattern, actual *ast.BlockStmt) (*strings.Replacer, error) {
 	want, got := goTokens(syntax(pattern)), goTokens(syntax(actual))
 	var pairs []string
 	for {
@@ -72,7 +72,7 @@ func textConstants(pattern, actual *ast.BlockStmt) (*strings.Replacer, error) {
 			continue
 		}
 		if tokenWant != tokenGot || expected != value {
-			return nil, fmt.Errorf("unsupported utf8State.feed token near %s %s", tokenGot, value)
+			return nil, fmt.Errorf("unsupported %s token near %s %s", subject, tokenGot, value)
 		}
 		if tokenGot == token.EOF {
 			return strings.NewReplacer(pairs...), nil
@@ -107,7 +107,7 @@ func websocketText(fset *token.FileSet, files []*ast.File, constants *goConstant
 	if err != nil {
 		return "", err
 	}
-	values, err := textConstants(pattern.Decls[1].(*ast.FuncDecl).Body, &ast.BlockStmt{List: body})
+	values, err := byteLiteralPattern("utf8State.feed", pattern.Decls[1].(*ast.FuncDecl).Body, &ast.BlockStmt{List: body})
 	if err != nil {
 		return "", err
 	}

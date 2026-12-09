@@ -264,6 +264,116 @@ private def required : List Name :=
   , ``SavedStack.run_plug
   , ``SavedStack.erase_plug
   , ``SavedStack.extract_iff
+  , ``OpenHandler.Discard.test_handle
+  , ``OpenHandler.Discard.discard_plug
+  , ``OpenHandler.Discard.probe_exact
+  , ``OpenHandler.Discard.probe_execution
+  , ``OpenHandler.Discard.pull_probeReplies
+  , ``OpenHandler.Discard.probeReplies_execution
+  , ``OpenHandler.Scheduled.probeSlot_decision
+  , ``OpenHandler.Scheduled.encode_exact
+  , ``OpenHandler.Scheduled.realize_follows
+  , ``OpenHandler.Scheduled.encode_realize
+  , ``OpenHandler.Scheduled.branch_code
+  , ``OpenHandler.Scheduled.allowsSlot_exact
+  , ``OpenHandler.Scheduled.minimum_messages
+  , ``OpenHandler.Scheduled.follows_seq
+  , ``OpenHandler.Scheduled.appendBit_exact
+  , ``OpenHandler.Scheduled.sequence_code
+  , ``OpenHandler.MixedSchedule.shared_prefix
+  , ``OpenHandler.MixedSchedule.testThrough_word
+  , ``OpenHandler.MixedSchedule.testPrefix_word
+  , ``OpenHandler.MixedSchedule.clients_covered_iff
+  , ``OpenHandler.MixedSchedule.cover_inclusion
+  , ``OpenHandler.MixedSchedule.exact
+  , ``OpenHandler.MixedSchedule.compareRoutes_correct
+  , ``OpenHandler.MixedSchedule.branch_reports
+  , ``OpenHandler.MixedSchedule.sequence_horizon
+  , ``OpenHandler.MixedSchedule.sequence_stops
+  , ``OpenHandler.Discard.PathTest.realizes
+  , ``OpenHandler.Discard.PathTest.realizesAt
+  , ``OpenHandler.Discard.PathTest.detects_pending
+  , ``OpenHandler.Discard.PathTest.shallow
+  , ``OpenHandler.Discard.Recursive.Search.reachable_eq_table
+  , ``OpenHandler.Discard.Recursive.ShallowCuts.exact
+  , ``OpenHandler.Discard.Recursive.ShallowGraph.difference_some
+  , ``OpenHandler.Discard.Recursive.ShallowGraph.difference_none
+  , ``OpenHandler.Discard.Recursive.ReviewDepth.stack_exact
+  , ``OpenHandler.Discard.Recursive.ReviewDepth.finding_some
+  , ``OpenHandler.Discard.Recursive.ReviewDepth.finding_none
+  , ``OpenHandler.Discard.Recursive.ReviewDepth.stabilizes
+  , ``OpenHandler.Discard.Recursive.ReviewDepth.finite_bound
+  , ``OpenHandler.Discard.Recursive.ReviewDepth.capacity_exact
+  , ``OpenHandler.Discard.Recursive.ReviewDepth.covers
+  , ``OpenHandler.Discard.Recursive.ReviewDepth.difference_some
+  , ``OpenHandler.Discard.Recursive.ReviewDepth.difference_none
+  , ``OpenHandler.Discard.filter_after
+  , ``OpenHandler.MixedReplies.detects_own
+  , ``OpenHandler.MixedReplies.covered
+  , ``OpenHandler.MixedReplies.separates
+  , ``OpenHandler.MixedReplies.exact
+  , ``OpenHandler.MixedReplies.compare_none
+  , ``OpenHandler.MixedReplies.compare_some
+  , ``OpenHandler.MixedReplies.add_path_iff
+  , ``OpenHandler.MixedReplies.choice_congr
+  , ``OpenHandler.MixedReplies.sequence_congr
+  , ``OpenHandler.MixedReplies.requirements_length
+  , ``OpenHandler.MixedReplies.small_certificate
+  , ``OpenHandler.MixedReplies.word_iff
+  , ``OpenHandler.MixedReplies.singleton_certificate
+  , ``OpenHandler.MixedReplies.Publication.all_offered
+  , ``OpenHandler.MixedReplies.Publication.independent_minimum
+  , ``OpenHandler.MixedReplies.SetCover.membership
+  , ``OpenHandler.MixedReplies.SetCover.budget
+  , ``OpenHandler.MixedReplies.SetCover.edit
+  , ``OpenHandler.Discard.Recursive.install_return
+  , ``OpenHandler.Discard.Recursive.install_closed
+  , ``OpenHandler.Discard.Recursive.Tree.check_plug
+  , ``OpenHandler.Discard.Recursive.Tree.finite_compatibility
+  , ``OpenHandler.Discard.Recursive.watch_exact
+  , ``OpenHandler.Discard.Recursive.returns_exact
+  , ``OpenHandler.Discard.Recursive.clients_iff
+  , ``OpenHandler.Discard.Recursive.returns_suffice_iff
+  , ``OpenHandler.Discard.Recursive.compile_correct
+  , ``OpenHandler.Discard.Recursive.Search.table_covers
+  , ``OpenHandler.Discard.Recursive.Search.table_paths
+  , ``OpenHandler.Discard.Recursive.Graph.test_compiled
+  , ``OpenHandler.Discard.Recursive.Graph.compare_clients
+  , ``OpenHandler.Discard.Recursive.Graph.witness_separates
+  , ``OpenHandler.Discard.Recursive.observeCut_available
+  , ``OpenHandler.Discard.Recursive.observeCut_spec
+  , ``OpenHandler.Discard.Recursive.coversPending_iff
+  , ``OpenHandler.Discard.Recursive.allows_of_covered
+  , ``OpenHandler.Discard.Recursive.Graph.inclusionGap_none
+  , ``OpenHandler.Discard.Recursive.Graph.pendingGap_none
+  , ``OpenHandler.Discard.Recursive.Graph.pendingGap_some
+  , ``OpenHandler.Discard.Recursive.Graph.literalDifference_none
+  , ``OpenHandler.Discard.Recursive.Graph.literalDifference_some
+  , ``OpenHandler.Discard.Recursive.Graph.literalDifference_witness
+  , ``OpenHandler.Discard.Recursive.Graph.literalDifference_complete
+  , ``OpenHandler.Discard.Recursive.ResumedClose.phase_eq_iff
+  , ``OpenHandler.Discard.Recursive.ResumedClose.phases_reachable
+  , ``OpenHandler.Discard.Recursive.ResumedClose.stack_exact
+  , ``OpenHandler.Discard.Recursive.ResumedClose.finding_some
+  , ``OpenHandler.Discard.Recursive.ResumedClose.finding_none
+  , ``OpenHandler.Discard.Recursive.ResumedClose.difference_some
+  , ``OpenHandler.Discard.Recursive.ResumedClose.difference_none
+  , ``OpenHandler.Discard.Recursive.Graph.all_unfoldings
+  , ``OpenHandler.Discard.clients_iff
+  , ``OpenHandler.Discard.stack_first
+  , ``OpenHandler.Discard.stack_normal
+  , ``OpenHandler.Discard.mix_paths
+  , ``OpenHandler.Discard.stopped_branch
+  , ``OpenHandler.Discard.Query.realizes
+  , ``OpenHandler.Discard.distinguish_spec
+  , ``OpenHandler.Discard.normalized_sufficient
+  , ``OpenHandler.Discard.clients_path_iff
+  , ``OpenHandler.Discard.paths_iff
+  , ``OpenHandler.Pending.by_discard
+  , ``OpenHandler.Pending.stopped_branch
+  , ``OpenHandler.Discard.empty_repeat
+  , ``OpenHandler.Pending.stop_admitted
+  , ``OpenHandler.Pending.clients_iff
   , ``HandlerProtocol.pass_exact
   , ``HandlerProtocol.pass_append
   , ``HandlerProtocol.fits_step
@@ -394,6 +504,16 @@ private def required : List Name :=
   , ``RecursiveFunctions.Usage.Identity.certificate_exact
   , ``RecursiveFunctions.Usage.Code.elaborate_quote
   , ``RecursiveFunctions.Usage.Identity.specialization_sound
+  , ``RecursiveFunctions.Relation.fundamental
+  , ``RecursiveFunctions.Usage.Identity.clients_iff_probe
+  , ``RecursiveFunctions.Usage.Identity.target_clients_iff_probe
+  , ``RecursiveFunctions.Usage.Identity.Factory.improvement
+  , ``RecursiveFunctions.Usage.Identity.Factory.exact_cost
+  , ``RecursiveFunctions.Usage.Identity.Factory.one_extra
+  , ``RecursiveFunctions.Usage.Identity.initialized
+  , ``RecursiveFunctions.Usage.Identity.checked_profile
+  , ``RecursiveFunctions.Usage.Identity.profile_improvement
+  , ``RecursiveFunctions.Usage.Identity.profile_exact
   , ``RecursiveFunctions.Usage.Identity.discovery
   , ``RecursiveFunctions.Usage.Roles.resume
   , ``RecursiveFunctions.Usage.Roles.Path.replay
@@ -469,6 +589,17 @@ private def required : List Name :=
   , ``Protocol.QUIC.borrowBytes_int_bounds
   , ``Protocol.QUIC.borrowBytes_partition
   , ``Protocol.QUIC.borrowBytes_consecutive
+  , ``CursorReceipt.distance_exact
+  , ``CursorReceipt.messages
+  , ``CursorReceipt.periodic
+  , ``CursorReceipt.canonical
+  , ``CursorReceipt.cursor_needed
+  , ``CursorReceipt.optimal_view
+  , ``CursorReceipt.Ring.slots_needed
+  , ``CursorReceipt.Ring.code_exact
+  , ``CursorReceipt.Ring.messages
+  , ``CursorReceipt.Ring.optimal_slots
+  , ``CursorReceipt.Ring.auxiliary_messages
   , ``Protocol.QUIC.complete_field_injective
   , ``Protocol.QUIC.consume_finished
   , ``Protocol.QUIC.pending_prefix_injective
@@ -485,6 +616,14 @@ private def required : List Name :=
   , ``Protocol.QUIC.pending_fixed_bits
   , ``Protocol.QUIC.prefix_index_restores
   , ``Protocol.QUIC.pending_vocabulary_messages
+  , ``Protocol.QUIC.Vote.inspection_exact
+  , ``Protocol.QUIC.Vote.inspect_known
+  , ``Protocol.QUIC.Vote.inspect_head
+  , ``Protocol.QUIC.Vote.next_byte
+  , ``Protocol.QUIC.Vote.readChunks_exact
+  , ``Protocol.QUIC.Vote.readChunks_resume
+  , ``Protocol.QUIC.Vote.two_probes
+  , ``Protocol.QUIC.Vote.retry_budget
   , ``EndpointTarget.step_position
   , ``EndpointReplacement.unique_residual
   , ``EndpointReplacement.same_offer

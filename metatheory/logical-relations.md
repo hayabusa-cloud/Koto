@@ -17,6 +17,14 @@ results. Equations involving continuations require their named admissibility
 premises. In particular, an observation of `wouldBlock` or `errMore` must
 remain distinguishable from `ok` and from the other outcome.
 
+For the unrestricted recursive System F judgment, the fundamental theorem
+relates every typed term under two related value substitutions. Closed
+Unit clients give an independently defined finite-return observation in
+both the source and the erased evaluator. The proof counts ordinary and
+recursive calls. Effects, sessions, owned state and endpoint observations
+still require the corresponding worlds and adequacy arguments below.
+[Pure relation](../Proof/PureRelation.lean) · [Pure client observations](../Proof/CallbackClients.lean)
+
 ## IX  KEY IDENTITIES
 
 ```
@@ -669,6 +677,30 @@ no terminal disposition, that suspension can remain pending. Replacing
 the saved close with an empty tail permits ordinary discard. The two
 tails have the same behavior on every possible answer to the exception.
 The open frames determine which disposal is legal.
+
+In the finite open-frame fragment, a caller can install a new stack before
+spending its one use. Ordinary discard then depends on the operation paths
+in the saved source, including both arms of a branch. When every operation
+has an answer, a typed stack can test membership of any one word using a
+fresh end marker. A single path with mixed answer types retains all
+answerable requests and the first occurrence of each unanswerable one.
+For two branching callbacks the same discard decision can cover different
+sets of those words. With one unanswerable label and a shared sequence of
+answerable requests, the possible positions of the first withdrawal or a
+normal return characterize ordinary discard, with a separate compulsory disposition.
+For one withdrawal reason on different finite sequences, retain the prefixes at which a
+first withdrawal can occur and the furthest first withdrawal on each complete
+route. Normal return passes every withdrawal on its route. These observations
+characterize exactly what the same typed stacks can see by ordinary discard.
+With several withdrawal reasons, each path supplies one test per distinct reason
+and one for its end. For two discardable callbacks to agree, each test of each
+path in either callback must match a path in the other. Different old paths
+can witness different tests of one proposed path. A failed comparison produces
+a typed stack that distinguishes the callbacks. [Finite characterization](../Proof/MixedWithdrawal.lean)
+
+The separate resume observation compares the actual
+interaction tree for each answer. Named terminal permissions are explicit
+inputs to this finite model. [Stack observations](../correspondence.md#discard-after-installing-another-handler)
 [Checked example](../examples/suspension.lean)
 
 **Indexed suspensions (`LR-ISVIEW`).** At the same object index `j`,

@@ -176,7 +176,7 @@ func (pipes roomStreams) route(ctx context.Context, r role, transport string, re
 	return peers, nil
 }
 
-func room(ctx context.Context, n network, transport string, transfer, loseReply bool, predicted map[string]expected, calls []roleCalls) (stats, error) {
+func room(ctx context.Context, n network, transport string, transfer, loseReply bool, predicted map[string]expected, calls []roleCalls, install func(string) (program, error)) (stats, error) {
 	var stats stats
 	if n.Format != "koto/link/1" || len(n.Roles) == 0 {
 		return stats, fmt.Errorf("invalid network")
@@ -198,7 +198,7 @@ func room(ctx context.Context, n network, transport string, transfer, loseReply 
 			return stats, fmt.Errorf("missing or duplicate role %q", r.Name)
 		}
 		names[r.Name] = i
-		m, err := machine(r.Source)
+		m, err := install(r.Source)
 		if err != nil {
 			return stats, err
 		}
@@ -295,7 +295,7 @@ func run(ctx context.Context, n network, rooms int, transport string, move, lose
 			if history != nil {
 				calls = history.Rooms[i]
 			}
-			s, err := room(ctx, n, transport, move, loseReply, expected, calls)
+			s, err := room(ctx, n, transport, move, loseReply, expected, calls, machine)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil && first == nil {

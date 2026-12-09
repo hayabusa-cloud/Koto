@@ -102,6 +102,25 @@ func validateLinks(ctx context.Context, root string, env []string, transport str
 				return err
 			}
 		}
+		if transport == "sess" && name == "inferred" {
+			calls := filepath.Join(root, "pending-ballot-calls.json")
+			withdrawal := filepath.Join(root, "withdrawal")
+			menus := filepath.Join(root, "scheduled-ballot-calls.json")
+			routes := filepath.Join(root, "route-ballot-calls.json")
+			mixed := filepath.Join(root, "mixed-ballot-calls.json")
+			cyclic := filepath.Join(root, "cyclic-ballot-calls.json")
+			evidence := filepath.Join(root, "cyclic-observations.txt")
+			if err := runNative("test", "-race", "-count=1", "-run", "^Test(Pending|Withdrawn|Scheduled|Route|Mixed|Cyclic)BallotHandoff$", ".",
+				"-args", "-review-calls", calls, "-withdrawal-calls", withdrawal, "-menu-calls", menus, "-route-calls", routes, "-mixed-calls", mixed,
+				"-cycle-calls", cyclic, "-cycle-evidence", evidence); err != nil {
+				return err
+			}
+			for _, history := range []string{calls, withdrawal + "-original.json", withdrawal + "-revised.json", menus, routes, mixed, cyclic} {
+				if err := call(root, os.Stdout, "run", "./cmd/koto", "link", "-calls", history, path); err != nil {
+					return err
+				}
+			}
+		}
 		if transport == "tcp" && name != "split" {
 			calls := filepath.Join(root, name+"-receipt-calls.json")
 			if err := call(demo, os.Stdout, "run", "-mod=vendor", ".", "-transport", "receipt-cuts",

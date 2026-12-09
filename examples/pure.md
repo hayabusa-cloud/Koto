@@ -29,6 +29,33 @@ The document is `["koto/pure/1", term]`. Term and type variables have separate z
 
 The command accepts a closed utility of type `∀α. α → α` when its fixed elaboration passes the ownership check and its symbolic application returns within the supplied allowance. For example, `["tabs",["lam",0,0]]` returns in one call. The well-typed recursive utility `["tabs",["rec",0,0,["app",1,0]]]` repeats the same call forever. [Derivations and rejection witnesses](../Proof/UsageExamples.lean) · [Formal scope](../correspondence.md#owned-arguments-and-pure-utility-specialization)
 
+## Reusing a callback
+
+Suppose a lobby obtains a callback when a room opens and reuses it for
+each player. Both examples below take two calls to obtain the callback
+and apply it once. The difference shows up when the room has zero players
+or admits a second player.
+
+```sh
+koto specialize -profile -fuel 3 -o per-use.json examples/identity.kir
+koto specialize -profile -fuel 3 -o at-setup.json examples/identity-setup.kir
+koto specialize -check -profile -fuel 3 -o at-setup.json examples/identity-setup.kir
+```
+
+| Utility | Setup | Per call | No players | One player | Two players |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `identity.kir` | 0 | 2 | 0 | 2 | 4 |
+| `identity-setup.kir` | 1 | 1 | 1 | 2 | 3 |
+
+The JSON fields `setup` and `per_call` count ordinary and recursive
+function calls in the utility. Client code contributes its own calls.
+If a replacement is to cost at most as much in **every** typed pure
+client of the provider, both numbers must stay the same or decrease.
+This applies even when the client passes the provider to another function
+or caches several callbacks. The two profiles above favor different rooms.
+The companion's `costs` theorem binds the profile to the supplied IR.
+[Worked programs and proof](utility-costs.lean) · [Replacement criterion](../Proof/UtilityProfile.lean)
+
 ## Callable roles
 
 A role body uses the same term grammar in `["koto/roles/1", names, body]`. Its innermost free variable, index 0, holds the owned input of opaque type `α`. Index `i+1` refers to the role at position `i` in `names`, with type `α → α`. Local binders shift these indices normally. Multiple positions may name the same role. The result must have type `α`.

@@ -374,6 +374,91 @@ once requires that notice from every receiver. The race run checks both
 cases and delivers duplicate and older symbols after the fourth read.
 [Lane decisions](testdata/ballots/reports/Lanes.lean) · [Whole layouts](testdata/ballots/reports/Layouts.lean)
 
+## Reviewing a pending ballot
+
+A table can receive the same vote under eight review policies. When a worker moves, its successor chooses which review to install. The outgoing worker transfers a pending ballot question and one byte of review settings. A set bit means that the successor must resume the callback for that review. In ordinary play it gets the original vote. In the matching review mode it also closes a separate review session.
+
+Lean derives the eight decisions from open callback code. It also proves that any report supporting all configurations of `n` independent reviews must distinguish all `2^n` configurations. The bound counts review information. The ballot, its one-shot continuation and the worker's gate ticket are separate inputs. [Checked example](referee/pending.lean) · [Recorded decisions](testdata/ballot-review.json)
+
+From the Koto root, the following commands check the example, run the 32-room handoff with the session transport and replay its actual role calls. The session transport uses the stack's Go toolchain.
+
+```sh
+lake build Proof.Audit
+lake env lean examples/lobby/referee/pending.lean
+go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestPendingBallotHandoff$' . -args -review-calls /tmp/ballot-review-calls.json
+go run ./cmd/koto link -calls /tmp/ballot-review-calls.json examples/lobby/inferred.json
+```
+
+### Withdrawing a ballot
+
+A ballot can withdraw or ask for a review. One version of the callback also saves a review behind the withdrawal. The successor can use the same stopping policy for both versions. Lean checks this for every typed replacement stack. The native test runs both callbacks through the same driver. It discards the pending `kont.Throw` on withdrawal and supplies a Boolean reply to a review. Go exposes a raw resumption for a throw, so the native guarantee depends on that driver consuming the withdrawal. [Source comparison](referee/withdrawal.lean) · [Session test](withdrawal_test.go)
+
+For a single scheduled path of seven reviews, a successor needs nine possible receipts. Zero means no withdrawal. Slots one through eight locate the first withdrawal before, between or after the reviews. With the review count on each side of a handoff known, the workers can combine their receipts in order. A pure `tempo` residual checks the calculation at every cut of 256 schedules. [Receipt and lower bound](referee/withdrawal.lean) · [Temporal residual](withdrawal_receipt_test.go)
+
+```sh
+lake env lean examples/lobby/referee/withdrawal.lean
+go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestWithdrawnBallotHandoff$' .
+```
+
+### Editing an unplayed ballot branch
+
+Suppose a room offers seven reviews. Both ballot branches used to finish normally. The editor changes the second branch so a player can withdraw after the last review. A player who took the first branch saw exactly the same requests. A new worker that wants to close a review session at that last gap must still learn about the edit.
+
+Each possible first withdrawal gets one bit. The low bit records a path that finishes without withdrawing. A source that requires a close on any branch sends zero. The edit changes the receipt from `0x001` to `0x101`. With seven reviews the 512 possible reports fit in two bytes. Every report has a source, and merging any two would change the answer for some legal installation. This bound concerns ordinary discard. The live suspension and gate ticket have their own roles. [Typed observers and minimum](../../Proof/ScheduledHandlers.lean) · [Ballot source](referee/withdrawal.lean)
+
+The old worker computes the receipt from its two local rules and sends it over a session. After taking the gate, the successor chooses a slot. It can discard the callback when the receipt is nonzero and the slot's bit is clear. Otherwise it resumes the vote. The test compares all nine choices for eight ballot menus with Lean's installed handlers. [Native handoff](menu_test.go) · [Checked menus](testdata/review-menus.json)
+
+```sh
+go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestScheduledBallotHandoff$' . -args -menu-calls /tmp/koto-menus.json
+go run ./cmd/koto link -calls /tmp/koto-menus.json examples/lobby/inferred.json
+```
+
+### Movement and score reviews
+
+Six questions are common to every ballot. The last question asks for a movement ruling or a score ruling. In one edition the movement branch can withdraw immediately and the score branch can withdraw after the first question. A second edition swaps those permissions. Both offer the same routes and both allow withdrawals at the same two places. A worker that needs the first question answered on the movement route can tell the editions apart. Adding an immediate withdrawal to that movement branch in the second edition preserves every ordinary-discard decision. [Ballot and typed tests](referee/routes.lean)
+
+The issuer records which prefixes can withdraw and how far each route can get. For this schema, 262,144 choices of source alternatives produce 5,632 distinct reports. Every pair of reports differs on a legal discard test. Thirteen bits suffice, so the issuer sends two bytes before it knows which test its successor will install. A separate one-use suspension carries the vote. The example exercises both final reply types and checks each decision against Lean. [Receipt encoding](route_receipt_test.go) · [Session handoff](routes_test.go)
+
+```sh
+lake env lean examples/lobby/referee/routes.lean
+go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestRoute(ReceiptAlphabet|BallotHandoff)$' . -args -route-calls /tmp/koto-routes.json
+go run ./cmd/koto link -calls /tmp/koto-routes.json examples/lobby/inferred.json
+```
+
+### Leaving or timing out during review
+
+Suppose a player can leave, time out, or answer a review. Two ballot descriptions agree whenever the log keeps only two of these three event kinds. A handler that answers the review and then checks whether the player leaves distinguishes them. Koto returns this handler when it compares the two descriptions. [Checked example](referee/mixed.lean)
+
+Two authors can also contribute separate alternatives. The replacement wants to include the path `leave, timeout, review` in its description of when the saved vote may be discarded. Each author reports which of the three singleton paths it offers. Taking the bitwise union and checking for all three bits answers the edit question exactly. In the session example the worker tests the proposed description, uses the permitted discard decision, and resumes the original vote whenever that decision requires continuation. The two reports travel on separate bounded sessions. [Live handoff](mixed_test.go) · [Recorded cases](testdata/mixed-ballots.json)
+
+```sh
+lake env lean -DwarningAsError=true examples/lobby/referee/mixed.lean
+go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestMixedBallotHandoff$' . -args -mixed-calls /tmp/koto-mixed-calls.json
+go run ./cmd/koto link -calls /tmp/koto-mixed-calls.json examples/lobby/inferred.json
+```
+
+## Recurring reviews
+
+A disputed score starts a repeating review schedule. For example, one referee asks for camera, camera, score. A proposed replacement asks for camera three times. Neither schedule returns. A handler can still tell them apart by answering the first two camera requests and stopping on a score request. Only the first schedule reaches that handler's session close. [Review model](referee/cycle.lean)
+
+A referee that only checks the first camera request makes the same decision for both schedules. A check through the third request can distinguish them. For a known positive period of `n` binary requests starting at its first slot, a check of the first `k` requests reads only the first `min(k, n)` bits. Supporting every later check requires all `n` bits.
+
+A vote takes a reply. A withdrawal has an empty reply type. A handler can answer a vote and stop at the next withdrawal. The graph checker constructs that handler and reports the request where the two ballots differ.
+
+A deep handler can also inspect saved work during discard. Suppose the old ballot saves “withdraw, vote, wait.” The new ballot saves “withdraw, vote, withdraw, wait.” The handler answers the vote and promises to close after resumption. The final withdrawal brings the close due on the new ballot. The old ballot still waits. Lean replays both cuts with the same installed handler. [Saved ballot examples](referee/cycle.lean)
+
+Consider a different edit that asks for a second vote and then waits. A shallow referee can forward withdrawals, answer the first vote, and stop when the second vote arrives. The old ballot can be discarded after the first vote. On the edited ballot the referee still owes its close. The graph comparison returns this receiver, and the example runs it on both saved ballots. [Repeated-vote example](referee/cycle.lean)
+
+Now let the old ballot withdraw after one vote or wait after two. An edit permits withdrawal after the second vote as well. The checker answers the first vote quietly, then installs a deep referee that owes a close when the second vote's resumption exits. It replays both old branches and the new withdrawal. The two graphs themselves determine which vote to test. [Branched ballot and receiver](referee/cycle.lean)
+
+The example sends the three slots in one byte over a bounded session. The successor tests the pending ballot, either discards it or resumes it once, and records each request it actually sees. Lean replays the observations from the installed handlers. [Session example](cycle_test.go)
+
+```sh
+lake build Proof.Audit
+go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestCyclicBallotHandoff$' . -args -cycle-evidence /tmp/review-observations.txt
+lake env lean --run examples/lobby/referee/cycle.lean /tmp/review-observations.txt
+```
+
 ## Reproduce acceptance
 
 ```bash

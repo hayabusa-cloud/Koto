@@ -88,11 +88,17 @@ func SpecializationCertificate(input []byte, fuel uint64, prefixOnly bool) (stri
 	return utilityCertificate(input, fuel, mode, nil)
 }
 
+// ProfileCertificate measures obtaining a pure callback and invoking it once.
+func ProfileCertificate(input []byte, fuel uint64) (string, error) {
+	return utilityCertificate(input, fuel, profileOutput, nil)
+}
+
 type utilityOutput uint8
 
 const (
 	expressionOutput utilityOutput = iota
 	prefixOutput
+	profileOutput
 	nativeOutput
 	bindingOutput
 )
@@ -136,6 +142,9 @@ func utilityCertificate(input []byte, fuel uint64, mode utilityOutput, wasm []by
 		return "", fmt.Errorf("expected exactly one pure IR document")
 	}
 	if len(row) == 3 && row[0] == "koto/roles/1" {
+		if mode == profileOutput {
+			return "", fmt.Errorf("-profile requires a koto/pure/1 utility")
+		}
 		return roleCertificate(input, row[1], row[2], fuel, mode, wasm)
 	}
 	if len(row) != 2 || row[0] != "koto/pure/1" {
@@ -146,7 +155,9 @@ func utilityCertificate(input []byte, fuel uint64, mode utilityOutput, wasm []by
 	}
 	var b strings.Builder
 	module, renderer := "Proof.PureImage", "render"
-	if mode == nativeOutput {
+	if mode == profileOutput {
+		renderer = "renderProfile"
+	} else if mode == nativeOutput {
 		module, renderer = "Proof.UtilityBytes", "Koto.UtilityTarget.replayIdentity"
 	} else if mode == bindingOutput {
 		module = "Proof.UtilityBinding"
@@ -159,6 +170,9 @@ func utilityCertificate(input []byte, fuel uint64, mode utilityOutput, wasm []by
 	fmt.Fprintf(&b, "\ndef fuel : Nat := %d\n", fuel)
 	b.WriteString("theorem admitted : (specialization program fuel).isSome = true := by decide +kernel\n")
 	b.WriteString("theorem meaning : Specialized program ((specialization program fuel).get admitted) := checked_result program fuel admitted\n#print axioms meaning\n")
+	if mode == profileOutput {
+		b.WriteString("theorem costs : Charges program.raw (callProfile program fuel admitted) := checked_profile program fuel admitted\n#print axioms costs\n")
+	}
 	if mode == nativeOutput || mode == bindingOutput {
 		b.WriteString("def calls : List String := []\n")
 		if mode == bindingOutput {

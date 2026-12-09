@@ -1,0 +1,210 @@
+namespace Koto.Protocol.QUIC.VoteCursor
+
+open Vote (Read)
+
+private def bit (mask : Nat) (b : UInt8) : Nat :=
+  if b.toNat &&& mask = 0 then 0 else 1
+
+/-- A negative Go subscript and a subscript past the end both fail. -/
+private def indexed (bytes : List UInt8) (n back : Nat) : Option UInt8 :=
+  if back ≤ n then bytes[n-back]? else none
+
+private abbrev intLimit : Nat := 2 ^ (INT_BITS - 1 : Nat)
+
+private def field (need : Nat) (first second : List UInt8) : Option (Nat × Read) :=
+  if need ≤ first.length then
+    (indexed first need @argFirstBack@).map fun v => (1, .done need (bit @argFirstMask@ v))
+  else
+    let j := need - first.length
+    if j ≤ second.length then
+      (indexed second j @argSecondBack@).map fun v => (1, .done need (bit @argSecondMask@ v))
+    else
+      let left := j - second.length
+      let used := first.length + second.length
+      if left < 256 ∧ used < intLimit then some (0, .wait used (left % 256)) else none
+
+private def worker (state : Nat) (first second : List UInt8) : Option (Nat × Read) :=
+  if first.isEmpty then some (0, .wait 0 state)
+  else if state = 0 then do
+    let h ← first[@argHeadIndex@]?
+    let w := 1 <<< (h.toNat >>> @argWidthShift@)
+    if w ≥ intLimit then none
+    else if w = 1 then some (1, .done 1 (bit @argHeadMask@ h))
+    else (field w first second).map fun r => (r.1+1, r.2)
+  else field state first second
+
+/-- A successful result records the number of evaluated payload indices and
+    all fields of the returned step. A failed bounds or integer check is none. -/
+def extracted (state : Nat) (first second : List UInt8) : Option (Nat × Read) :=
+  if first.isEmpty then worker state second [] else worker state first second
+
+private theorem bit_one (b : UInt8) : bit 1 b = b.toNat % 2 := by
+  unfold bit
+  rw [show 1 = 2^1-1 by decide, Nat.and_two_pow_sub_one_eq_mod]
+  split <;> omega
+
+private theorem field_exact (k : Nat) (fits : k+1 < 256) (a b : List UInt8) :
+    field (k+1) a b = some (Vote.inspect (k+1) (a++b)) := by
+  rw [Vote.inspect_known]
+  by_cases first : k < a.length
+  · simp [field, indexed, Nat.succ_le_of_lt first, List.getElem?_append_left first,
+      first, bit_one]
+  · have past : a.length ≤ k := Nat.le_of_not_gt first
+    rw [List.getElem?_append_right past]
+    have diff : k+1-a.length = (k-a.length)+1 := by omega
+    by_cases second : k-a.length < b.length
+    · simp [field, indexed, first, diff, Nat.succ_le_of_lt second, second, bit_one] <;> omega
+    · have small : a.length+b.length < intLimit := by unfold intLimit; omega
+      have counts : k+1-(a.length+b.length) = k+1-a.length-b.length := by omega
+      have byte : k-a.length+1-b.length < 256 := by omega
+      simp [field, indexed, first, diff, second, small, counts, byte, Nat.mod_eq_of_lt byte] <;> omega
+
+private theorem nonempty (state : Nat) (fits : state < 256) (h : UInt8) (t b : List UInt8) :
+    worker state (h::t) b = some (Vote.inspect state ((h::t)++b)) := by
+  cases state with
+  | zero =>
+    have widths := wireBytes_cases h
+    have small : wireBytes h < intLimit := by unfold intLimit; omega
+    have pos : 0 < wireBytes h := Nat.two_pow_pos _
+    simp only [List.cons_append, Vote.inspect_head, worker, List.isEmpty_cons, Bool.false_eq_true,
+      ite_false, ite_true, List.getElem?_cons_zero, bind, Option.bind_some, wireBytes_shift,
+      Nat.not_le_of_gt small, bit_one]
+    split
+    · rfl
+    · obtain ⟨k, eq⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt pos)
+      change wireBytes h = k+1 at eq
+      have result := field_exact k (by omega) (h::t) b
+      rw [← eq] at result
+      simp only [result, Option.map_some, List.cons_append]
+  | succ k =>
+    simpa only [worker, List.isEmpty_cons, Bool.false_eq_true, ite_false, Nat.succ_ne_zero] using
+      field_exact k fits (h::t) b
+
+/-- The Go result and byte-load count agree with the single-stream observer
+    for every pair of spans. Only a reached addition has to fit a Go int. -/
+theorem source_inspect (state : Nat) (fits : state < 256) (a b : List UInt8) :
+    extracted state a b = some (Vote.inspect state (a++b)) := by
+  cases a with
+  | nil =>
+    cases b with
+    | nil =>
+      cases state with
+      | zero => rfl
+      | succ k => simp [extracted, worker, Vote.inspect_known]
+    | cons h t => simpa [extracted] using nonempty state fits h t []
+  | cons h t => simpa [extracted] using nonempty state fits h t b
+
+/-- Run the accepted Go steps until the first ballot finishes. Keep the
+    borrowed remainder and every later grant for the following parser. -/
+def grants (state : Nat) : List (List UInt8 × List UInt8) →
+    Option (Nat × Option (Nat × List UInt8))
+  | [] => some (0, none)
+  | (a,b) :: rest => do
+    let (cost, read) ← extracted state a b
+    match read with
+    | .done used vote => return (cost, some (vote, (a++b).drop used ++ (rest.map (fun p => p.1++p.2)).flatten))
+    | .wait _ next =>
+      let later ← grants next rest
+      return (cost + later.1, later.2)
+
+theorem grants_exact (state : Nat) (fits : state < 256) (xs : List (List UInt8 × List UInt8)) :
+    grants state xs = some (Vote.readChunks state (xs.map (fun p => p.1++p.2))) := by
+  induction xs generalizing state with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨a,b⟩ := pair
+    simp only [grants, source_inspect state fits, List.map_cons, Vote.readChunks]
+    cases run : Vote.inspect state (a++b) with
+    | mk cost read =>
+      cases read with
+      | done used vote => rfl
+      | wait used next => simp [ih next (Vote.next_byte fits _ run)]
+
+private def counts : Read → Nat × Nat
+  | .wait used next => (used, next)
+  | .done used _ => (used, 0)
+
+def receipt (start : Nat) (a b : List UInt8) : Option Nat :=
+  (extracted 0 a b).bind fun r =>
+    let pair := counts r.2
+    VoteEnd.endAt (start%9) pair.1 pair.2
+
+/-- The receipt's input counts come from the source step on its first
+    nonempty grant. The same receipt works at every cut up to the field end. -/
+theorem source_end (start cut : Nat) (a b : List UInt8) (h : UInt8) (t : List UInt8)
+    (first : a++b = h::t) (within : cut ≤ wireBytes h) :
+    (receipt start a b).map (VoteEnd.cursor ((start+cut)%9)) =
+      some (wireBytes h-cut, decide (wireBytes h-cut ≠ 0)) := by
+  rw [receipt, source_inspect _ (by decide), first]
+  simp only [Option.bind_some, Vote.inspection_exact]
+  have width := Vote.step_width h t
+  have pos := Vote.positive_credit 0 (h::t) (by simp)
+  cases run : Vote.step 0 (h::t) with
+  | wait used next =>
+    rw [run] at width pos
+    change used + next = wireBytes h at width
+    have bounds := wireBytes_cases h
+    simpa only [counts, width] using VoteEnd.phase_refines start used next cut pos (by omega) (by omega)
+  | done used vote =>
+    rw [run] at width pos
+    change used = wireBytes h at width
+    have bounds := wireBytes_cases h
+    simpa only [counts, Nat.add_zero, width] using VoteEnd.phase_refines start used 0 cut pos (by omega) (by omega)
+
+/-- A normal sequence credits each grant once. Its cost counts every payload
+    index evaluated by Step, including the header. -/
+theorem source_work (xs : List (List UInt8 × List UInt8)) :
+    ∃ cost ≤ 2, grants 0 xs = some (cost, Vote.observe ((xs.map (fun p => p.1++p.2)).flatten)) := by
+  let chunks := xs.map (fun p => p.1++p.2)
+  exact ⟨_, Vote.two_probes chunks, by
+    rw [grants_exact _ (by decide)]
+    change some (Vote.readChunks 0 chunks) = some ((Vote.readChunks 0 chunks).1, Vote.resume 0 chunks.flatten)
+    rw [← Vote.readChunks_resume 0 chunks]⟩
+
+def retry (start cut : Nat) (a b : List UInt8) (xs : List (List UInt8 × List UInt8)) :=
+  ((receipt start a b).map (VoteEnd.cursor ((start+cut)%9))).bind fun (left, active) =>
+    if active then (grants left xs).map Prod.snd else none
+
+/-- Losing the first worker before credit leaves the original header at the
+    cursor. A resumed reader may already know even an eight-byte width. -/
+theorem before_credit (start : Nat) (a b : List UInt8) (h : UInt8) (initial tail : List UInt8)
+    (xs : List (List UInt8 × List UInt8)) (first : a++b = h::initial)
+    (head : (xs.map (fun p => p.1++p.2)).flatten = h::tail) :
+    retry start 0 a b xs = some (Vote.observe (h::tail)) := by
+  have pos : 0 < wireBytes h := Nat.two_pow_pos _
+  have widths := wireBytes_cases h
+  rw [retry, source_end _ _ _ _ _ _ first (Nat.zero_le _)]
+  simp [Nat.ne_of_gt pos, grants_exact _ (by omega : wireBytes h < 256), Vote.readChunks_resume,
+    head, Vote.resume_before_credit]
+
+/-- At any credited pending cut, replacement on arbitrary later spans
+    yields the original vote and the entire suffix for the next field. -/
+theorem recovered (start : Nat) (a b : List UInt8) (h : UInt8) (initial past : List UInt8)
+    (xs : List (List UInt8 × List UInt8)) (first : a++b = h::initial)
+    (pending : (consume (h::past)).2 = 0) :
+    retry start (h::past).length a b xs =
+      some (Vote.observe ((h::past) ++ (xs.map (fun p => p.1++p.2)).flatten)) := by
+  have short := (consume_incomplete _ _).1 pending
+  have widths := wireBytes_cases h
+  have active : wireBytes h - (h::past).length ≠ 0 := by omega
+  have small : wireBytes h - (h::past).length < 256 := by omega
+  rw [retry, source_end _ _ _ _ _ _ first (Nat.le_of_lt short)]
+  simp only [decide_eq_true active, Option.bind_some, ite_true, grants_exact _ small,
+    Option.map_some, Vote.readChunks_resume, Option.some.injEq]
+  exact (Vote.resume_exact pending _).symm
+
+/-- One cold attempt on the final byte attains the one-load retry bound. -/
+theorem final_load (yes : Bool) (a b : List UInt8)
+    (grant : a++b = [if yes then 1 else 0, 14]) :
+    extracted 1 a b = some (1, .done 1 yes.toNat) := by
+  rw [source_inspect _ (by decide), grant]
+  cases yes <;> decide
+
+#koto_audit source_inspect
+#koto_audit grants_exact
+#koto_audit source_end
+#koto_audit source_work
+#koto_audit before_credit
+#koto_audit recovered
+#koto_audit final_load
+end Koto.Protocol.QUIC.VoteCursor

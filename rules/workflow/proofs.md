@@ -13,6 +13,9 @@ The finite sequencing and branching fragments have executable checkers, composit
 | `Proof/RecursiveFunctions.lean`, `Proof/RecursiveSubstitution.lean` | Open value substitution, polymorphic type safety, deterministic recursion and a counterexample to unconditional fixed-point unfolding |
 | `Proof/HandlerCut.lean` | Value-dependent endpoint substitution, exact replacement on reachable physical states and affine session capture |
 | `Proof/EffectHandler.lean` | Deep and shallow dispatch on well-founded operation trees, early exit obligations and exact replacement of a closed endpoint |
+| `Proof/HandlerObservation.lean`, `Proof/HandlerTests.lean`, `Proof/PendingClients.lean` | Ordinary discard and one-use observations under replacement stacks, separating clients and the empty-answer boundary |
+| `Proof/HandlerContraction.lean`, `Proof/HandlerPaths.lean`, `Proof/HandlerQueries.lean` | Removing later unanswerable requests, constructing a separating client for single paths, and absorbing a branch after withdrawal |
+| [Scheduled handlers](../../Proof/ScheduledHandlers.lean), [sequential composition](../../Proof/ScheduledSequence.lean) | Typed position tests, exact one-way report size and composition of independently compiled branch and sequence receipts |
 | `Proof/OpenHandler.lean` | Open frame substitution, one-shot clause exits, forwarding, erasure and checked endpoint extraction for immediate handlers |
 | `Proof/SavedStack.lean` | Composition of typed saved stacks, dispatcher correspondence and extraction with source obligations |
 | `Proof/HandlerProtocol.lean`, `Proof/ProtocolOrbit.lean` | Peer action order across a one-shot resume, exact decision on a deterministic protocol and shortest distinguishing tails |
@@ -20,11 +23,16 @@ The finite sequencing and branching fragments have executable checkers, composit
 | `Proof/SessionComposition.lean` | Recovering a live cut from the word, a closing continuation sufficient for all component tests, and a synthesized distinguishing peer |
 | `Proof/EndpointBehavior.lean`, `Proof/BehavioralRelocation.lean`, `Proof/ObservationDepth.lean` | Finite endpoint behavior, the tight test depth for host equivalence, and the exact common-path domain of cross-image relocation |
 | `Proof/RecursionErasure.lean` | Exact call counts and returned values under type erasure in both directions |
+| [PureRelation](../../Proof/PureRelation.lean) and [CallbackClients](../../Proof/CallbackClients.lean) | Relational substitution for all unrestricted recursive System F typing rules and a necessary and sufficient single-call test for reusable polymorphic values |
+| [CallbackFactory](../../Proof/CallbackFactory.lean) and [UtilityProfile](../../Proof/UtilityProfile.lean) | Acquisition and invocation cost in every typed pure client, with a source-bound profile for every admitted utility |
 | `Proof/PolymorphicUsage.lean`, `Proof/UsageCut.lean`, `Proof/UsagePreservation.lean` | Mixed usage across type instantiations, exact joint demand at substitution and preservation at each source step |
 | `Proof/SymbolicReduction.lean`, `Proof/ParametricIdentity.lean` | Bidirectional evaluation on opaque inputs, ownership of the returned input and exact call cost |
 | `Proof/SymbolicEvaluator.lean`, `Proof/PureCode.lean`, `Proof/PureImage.lean`, `Proof/UsageExamples.lean` | Executable finite certificates, recovery of every fixed elaboration, checked direct expression and recursion and alias witnesses |
 | `Proof/HostObservation.lean`, `Proof/ProtocolOperations.lean` | iox classification and progress, HTTP/2 credit, WebSocket masking, QUIC integer width selection, decoding and borrowed byte fields |
 | `Proof/QUICPrefix.lean` | Substitution tests for a buffered QUIC integer, unread-suffix observations, and optimal checkpoints for unrestricted and application-specific inputs |
+| [Proof/QUICVote.lean](../../Proof/QUICVote.lean) | Exact ballot observation, work across credited grants, and the least work for attempts that lose the unpublished vote |
+| [Proof/CursorReceipt.lean](../../Proof/CursorReceipt.lean) | Exact message count, periodicity and the owner observations sufficient for an optimal field-end receipt |
+| [Proof/RingCursor.lean](../../Proof/RingCursor.lean) | Ring-slot bound, arithmetic encoder and decoder, and the auxiliary owner state required to retain an optimal end alphabet |
 | `Proof/WebSocketText.lean`, `Proof/WebSocketResidual.lean`, `Proof/WebSocketReceiver.lean` | RFC text grammar, scan cost, fixed-width frame admission and exact recovery for completion or payload publication |
 | `Proof/StreamRetirement.lean` | Linux CQE flags, completion operands, callback order and refinement into the loan ledger |
 | `Proof/LexicalOwnership.lean` | Residual inference and realization for nested bindings, token conservation and exact erasure of lexical exit checks |
@@ -36,6 +44,9 @@ The finite sequencing and branching fragments have executable checkers, composit
 | `Proof/EndpointReplacement.lean` | Unique continuation at a live address, same offers, bidirectional returns, same-reply prefix transport and joint loan-ledger histories |
 | `Proof/RelocationTable.lean` | Complete enumeration of common committed routes, exact domain of certified addresses and source execution across any selected row |
 | `Proof/Ownership.lean`, `Proof/Ground.lean`, `Proof/Principal.lean` | Prefix custody, grounded projection progress and exact constructor schemes |
+| [Withdrawal routes](../../Proof/WithdrawalRoutes.lean), [composition](../../Proof/WithdrawalCompose.lean) | Exact discard comparison for finite mixed schedules with one unanswerable request, and separate composition across choice and sequencing |
+| [Mixed withdrawals](../../Proof/MixedWithdrawal.lean), [typed tests](../../Proof/HandlerPathTest.lean), [witnesses](../../Proof/WithdrawalWitnesses.lean), [Set Cover](../../Proof/WithdrawalSetCover.lean) | Exact comparison for finite mixed replies, executable counterexamples, tight evidence and publication bounds, and the cost of selecting the smallest set of witnesses |
+| [Callback cuts](../../Proof/CallbackCuts.lean), [separating tests](../../Proof/CallbackLanguages.lean), [recognizer](../../Proof/HandlerRecognizer.lean), [graph comparison](../../Proof/CallbackGraphSearch.lean), [unfoldings](../../Proof/CallbackUnfolding.lean) | Ordinary discard on unfinished and returning words, finite installation on recurring requests, and executable comparison for answerable request graphs. [Replacement](../../Proof/CallbackReplacement.lean) checks shared pending paths and constructs literal observers from the replies they use. |
 | `Proof/Link.lean` | Joint run equivalence, local source returns, wire costs and independent reordering |
 | `Proof/LinkSchedule.lean` | All legal commitment prefixes, final results across schedules, and exact replay for replacing one role with its peers fixed |
 | `Proof/ConcurrentRun.lean`, `Proof/BufferedLink.lean`, `Proof/BufferedSchedule.lean` | Independent enqueues and dequeues, per-role replay, queue contents and final results across schedules |

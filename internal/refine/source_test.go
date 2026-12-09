@@ -148,6 +148,38 @@ func TestProtocolPackageName(t *testing.T) {
 	}
 }
 
+func TestVoteReceiptSource(t *testing.T) {
+	receipt := protocolExample(t, "vote_end.go")
+	step := refine.Source{Path: "vote.go", Data: []byte(protocolExample(t, "vote.go"))}
+	for _, changed := range []string{
+		receipt + "\nconst false = true\n",
+		strings.Replace(receipt, "left != 0", "left == 0", 1),
+		strings.Replace(receipt, "s.Used == 0", "s.Used < 0", 1),
+		strings.Replace(receipt, "offset%9", "offset%offset", 1),
+	} {
+		if _, err := refine.Certificate(t.Context(), "quic-vote-end",
+			refine.Source{Path: "vote_end.go", Data: []byte(changed)}, step); err == nil {
+			t.Fatal("accepted an unsupported receipt operation")
+		}
+	}
+}
+
+func TestVoteReaderSource(t *testing.T) {
+	receipt := refine.Source{Path: "vote_end.go", Data: []byte(protocolExample(t, "vote_end.go"))}
+	reader := protocolExample(t, "vote.go")
+	for _, changed := range []string{
+		strings.Replace(reader, "if need <= len(first)", "if need < len(first)", 1),
+		strings.Replace(reader, "Yes: head&1 != 0", "Yes: first[0]&1 != 0", 1),
+		strings.Replace(reader, "first, second = second, nil", "first, second = nil, second", 1),
+		reader + "\nfunc len([]byte) int { return 1 }\n",
+	} {
+		if _, err := refine.Certificate(t.Context(), "quic-vote", receipt,
+			refine.Source{Path: "vote.go", Data: []byte(changed)}); err == nil {
+			t.Fatal("accepted a changed span, load or length operation")
+		}
+	}
+}
+
 func TestContinuationOpcodeFiles(t *testing.T) {
 	textReceiver := protocolExample(t, "text.go")
 	receiver := refine.Source{Path: "receiver.go", Data: []byte(strings.Replace(textReceiver, "const OpContinuation = 0", "", 1))}
@@ -311,6 +343,40 @@ func TestSourceProofs(t *testing.T) {
 	textReceiver := protocolExample(t, "text.go")
 	host := []string{streamBackend, extendedCQE, cqeFlags, linuxFlags}
 	custody := []string{streamBackend, extendedCQE, cqeFlags, linuxFlags, controlBackend}
+	t.Run("ballot source and receipts", func(t *testing.T) {
+		original := protocolExample(t, "vote_end.go")
+		reader := protocolExample(t, "vote.go")
+		for _, tc := range []struct {
+			name, arch, family, receipt, step string
+			valid                             bool
+		}{
+			{"64-bit offsets", "amd64", "quic-vote-end", original, reader, true},
+			{"32-bit named modulus", "386", "quic-vote-end", strings.ReplaceAll(original, "9", "widthCount") + "\nconst widthCount = 1 + 8\n", reader, true},
+			{"eight in both directions", "amd64", "quic-vote-end", strings.ReplaceAll(original, "9", "8"), reader, false},
+			{"subtraction wraps", "amd64", "quic-vote-end", strings.Replace(original, " + 9 - ", " + 0 - ", 1), reader, false},
+			{"64-bit two-span reader", "amd64", "quic-vote", original, reader, true},
+			{"32-bit two-span reader", "386", "quic-vote", original, strings.Replace(reader, "head >> 6", "head >> 0x6", 1), true},
+			{"changed width", "amd64", "quic-vote", original, strings.Replace(reader, "head >> 6", "head >> 7", 1), false},
+			{"other vote only after wrap", "amd64", "quic-vote", original, strings.Replace(reader, "second[inSecond-1]&1", "second[inSecond-1]&2", 1), false},
+			{"second span displaced", "386", "quic-vote", original, strings.Replace(reader, "second[inSecond-1]", "second[inSecond-2]", 1), false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Setenv("GOARCH", tc.arch)
+				proof, err := refine.Certificate(t.Context(), tc.family,
+					refine.Source{Path: "vote_end.go", Data: []byte(tc.receipt)},
+					refine.Source{Path: "vote.go", Data: []byte(tc.step)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				check := exec.CommandContext(t.Context(), "lake", "env", "lean", "-DwarningAsError=true", "--stdin")
+				check.Dir, check.Stdin = root, strings.NewReader(proof)
+				out, err := check.CombinedOutput()
+				if tc.valid && err != nil || !tc.valid && (err == nil || !strings.Contains(string(out), "error:")) {
+					t.Fatalf("valid=%t, Lean returned %v\n%s", tc.valid, err, out)
+				}
+			})
+		}
+	})
 	t.Run("QUIC sender and receiver compose", func(t *testing.T) {
 		src := refine.Source{Path: "varint.go", Data: []byte(strings.Replace(quic, "return 8;", "return 010;", 1))}
 		for _, module := range []struct{ family, name string }{

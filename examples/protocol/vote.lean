@@ -1,440 +1,111 @@
 import Proof.Audit
 
-/-! An endpoint observes a vote in the low bit of a QUIC integer and passes
-    the remaining bytes to its next parser. A handoff occurs before the
-    integer is complete. -/
+/-! Retrying a ballot read with a surviving stream owner. -/
 
 namespace Koto.Protocol.QUIC.Vote
 
-/-- A completed vote gives the low bit and the input for the next parser. -/
-def observe (p : List UInt8) : Option (Nat × List UInt8) :=
-  let (v, used) := consume p
-  if used = 0 then none else some (v % 2, p.drop used)
+/-- The width and acknowledged prefix fit one nine-way interval, including
+    both an unconsumed eight-byte field and an already consumed field. -/
+theorem remaining_at (start width cut : Nat) (bounded : width ≤ 8) (within : cut ≤ width) :
+    CursorReceipt.distance 0 9 (start+cut) ((start+width) % 9) = width-cut := by
+  have exactDistance := CursorReceipt.distance_exact 0 9 (start+cut) ⟨width-cut, by omega⟩
+  simpa only [Nat.add_zero, Nat.zero_add, show start+cut+(width-cut) = start+width by omega] using exactDistance
 
-/-- Zero means that the width byte has not arrived. -/
-def missing : List UInt8 → Nat
-  | [] => 0
-  | h :: t => wireBytes h - (h :: t).length
+/-- Acknowledging exactly the remaining distance leaves the whole continuation
+    input in the stream. Retrying that acknowledgment then credits zero bytes. -/
+theorem credit_retry (start cut : Nat) (field tail : List UInt8)
+    (bounded : field.length ≤ 8) (within : cut ≤ field.length) :
+    let code := (start+field.length) % 9
+    (((field ++ tail).drop cut).drop (CursorReceipt.distance 0 9 (start+cut) code)) = tail ∧
+      CursorReceipt.distance 0 9 (start+field.length) code = 0 := by
+  simp only [remaining_at _ _ _ bounded within, List.drop_drop,
+    show cut + (field.length - cut) = field.length by omega, List.drop_left,
+    remaining_at _ _ _ bounded (Nat.le_refl _), Nat.sub_self, and_self]
 
-def resume : Nat → List UInt8 → Option (Nat × List UInt8)
-  | 0, s => observe s
-  | k+1, s => s[k]?.map fun b => (b.toNat % 2, s.drop (k+1))
+/-- The holder of the receipt can lose every intermediate worker reply. -/
+theorem resume_at (start : Nat) (h : UInt8) (previous future : List UInt8)
+    (pending : (consume (h :: previous)).2 = 0) :
+    let atCursor := start + (h :: previous).length
+    let code := (start + wireBytes h) % 9
+    resume (CursorReceipt.distance 0 9 atCursor code) future = observe ((h :: previous) ++ future) := by
+  have short := (consume_incomplete h previous).1 pending
+  have widths := wireBytes_cases h
+  change resume (CursorReceipt.distance 0 9 _ _) _ = _
+  rw [remaining_at _ _ _ (by omega) (Nat.le_of_lt short)]
+  exact (resume_exact pending future).symm
 
-private theorem low_bit (xs : List UInt8) (b : UInt8) :
-    bigEndian (xs ++ [b]) % 2 = b.toNat % 2 := by
-  simp [bigEndian, List.foldl_append, Nat.add_mod, Nat.mul_mod]
-
-theorem missing_fits {p : List UInt8} (pending : (consume p).2 = 0) : missing p < 8 := by
-  cases p with
-  | nil => decide
-  | cons h t =>
-    have short := (consume_incomplete h t).1 pending
-    have := wireBytes_cases h
-    simp only [missing, List.length_cons] at *
-    omega
-
-theorem resume_exact {p : List UInt8} (pending : (consume p).2 = 0) (s : List UInt8) :
-    observe (p ++ s) = resume (missing p) s := by
-  cases p with
-  | nil => rfl
-  | cons h t =>
-    have short := (consume_incomplete h t).1 pending
-    have pos : 0 < wireBytes h := Nat.two_pow_pos _
-    cases kdef : missing (h :: t) with
-    | zero => simp only [missing] at kdef; omega
-    | succ k =>
-      simp only [missing] at kdef
-      by_cases has : k < s.length
-      · have span : (h :: (t ++ s.take (k+1))).length = wireBytes h := by
-          simp only [List.length_cons, List.length_append, List.length_take,
-            Nat.min_eq_left (Nat.succ_le_of_lt has)]
-          simp only [List.length_cons] at kdef short; omega
-        have read := consume_field h (t ++ s.take (k+1)) (s.drop (k+1)) span
-        simp only [List.cons_append, List.append_assoc, List.take_append_drop] at read
-        change observe (h :: (t ++ s)) = _
-        rw [observe, read]
-        have even : 2 ∣ 2 ^ (8 * wireBytes h - 2) := by
-          rcases wireBytes_cases h with wh | wh | wh | wh <;> rw [wh] <;> decide
-        have last : bigEndian (h :: (t ++ s.take (k+1))) % 2 = s[k].toNat % 2 := by
-          rw [List.take_succ_eq_append_getElem has]
-          simpa only [List.cons_append, List.append_assoc] using low_bit ((h :: t) ++ s.take k) s[k]
-        have tail : (h :: (t ++ s)).drop (wireBytes h) = s.drop (k+1) := by
-          change ((h :: t) ++ s).drop _ = _
-          rw [List.drop_append, List.drop_eq_nil_of_le (Nat.le_of_lt short), List.nil_append, kdef]
-        simp only [Nat.mod_mod_of_dvd _ even, ite_eq_right (Nat.ne_of_gt pos), last, tail, resume,
-          List.getElem?_eq_getElem has, Option.map_some]
-      · have ended : (consume (h :: (t ++ s))).2 = 0 := by
-          apply (consume_incomplete _ _).2
-          simp only [List.length_cons, List.length_append] at *; omega
-        simp only [List.cons_append, observe, ended, ite_true, resume, List.getElem?_eq_none (by omega : s.length ≤ k), Option.map_none]
-
-/-- After a short chunk, this is the next checkpoint. -/
-def advance (state : Nat) (chunk : List UInt8) : Nat :=
-  if state = 0 then missing chunk else state - chunk.length
-
-private theorem advance_missing {p : List UInt8} (pending : (consume p).2 = 0)
-    (chunk : List UInt8) : advance (missing p) chunk = missing (p ++ chunk) := by
-  cases p with
-  | nil => simp [advance, missing]
-  | cons h t =>
-    have short := (consume_incomplete h t).1 pending
-    have positive : missing (h :: t) ≠ 0 := by simp only [missing]; omega
-    rw [advance, ite_eq_right positive]
-    simp only [missing, List.cons_append, List.length_cons, List.length_append]
-    omega
-
-/-- A successor may discard a short chunk and hand off its updated state.
-    The next read observes the same vote and remainder as one joined read. -/
-theorem advance_exact {p : List UInt8} (pending : (consume p).2 = 0)
-    (first later : List UInt8) (short : resume (missing p) first = none) :
-    advance (missing p) first < 8 ∧
-    resume (advance (missing p) first) later = resume (missing p) (first ++ later) := by
-  have noneSeen := (resume_exact pending first).trans short
-  have more : (consume (p ++ first)).2 = 0 := by
-    by_cases zero : (consume (p ++ first)).2 = 0
-    · exact zero
-    · simp [observe, zero] at noneSeen
-  rw [advance_missing pending]
-  refine ⟨missing_fits more, ?_⟩
-  rw [← resume_exact more, ← resume_exact pending, List.append_assoc]
-
-private def tests : List (List UInt8) :=
-  [([0xc0] : List UInt8)] ++ (List.range 8).map (fun n => List.replicate n 0)
-
-/-- The first-byte state and seven missing-byte counts have different observable futures. -/
-private theorem distinguish (i j : Fin 8) (h : ∀ s, resume i.val s = resume j.val s) : i = j := by
-  have signatures : ∀ a b : Fin 8,
-      tests.map (resume a.val) = tests.map (resume b.val) → a = b := by decide
-  exact signatures i j (List.map_congr_left fun s _ => h s)
-
-theorem equivalence {p q : List UInt8} (hp : (consume p).2 = 0) (hq : (consume q).2 = 0) :
-    (∀ s, observe (p ++ s) = observe (q ++ s)) ↔ missing p = missing q := by
+/-- Even restricting the encoder to fields of width eight, a retryable end
+    report needs nine words if every cut from before to after credit is possible. -/
+theorem retry_messages (m : Nat) :
+    (∃ (send : Nat → Fin m) (read : Nat → Fin m → Nat),
+      ∀ start cut, cut ≤ 8 → read (start+cut) (send (start+8)) = 8-cut) ↔ 9 ≤ m := by
   constructor
-  · intro equal
-    exact congrArg Fin.val (distinguish ⟨_, missing_fits hp⟩ ⟨_, missing_fits hq⟩
-      fun s => (resume_exact hp s).symm.trans ((equal s).trans (resume_exact hq s)))
-  · intro same s; rw [resume_exact hp, resume_exact hq, same]
-
-/-- Eight states are necessary even on a restricted input language when every
-    missing-byte count and the fresh-reader state remain reachable. -/
-theorem messages_for (allowed : List UInt8 → Prop)
-    (valid : ∀ p, allowed p → (consume p).2 = 0)
-    (cover : ∀ i : Fin 8, ∃ p, allowed p ∧ missing p = i.val) (n : Nat) :
-    (∃ send : {p // allowed p} → Fin n, ∀ p q, send p = send q →
-      ∀ s, observe (p.val ++ s) = observe (q.val ++ s)) ↔ 8 ≤ n := by
-  constructor
-  · rintro ⟨send, sound⟩
-    classical
-    let p (i : Fin 8) := (cover i).choose
-    have hp (i) : allowed (p i) ∧ missing (p i) = i.val := (cover i).choose_spec
-    let msg (i : Fin 8) := send ⟨p i, (hp i).1⟩
-    have injective {i j} (eq : msg i = msg j) : i = j := by
-      have same := (equivalence (valid _ (hp i).1) (valid _ (hp j).1)).1 (sound _ _ eq)
-      exact Fin.ext ((hp i).2.symm.trans (same.trans (hp j).2))
-    have unique : ((List.finRange 8).map msg).Nodup :=
-      (List.nodup_finRange 8).map (f := msg) (fun _ _ ne eq => ne (injective eq))
-    have subset : (List.finRange 8).map msg ⊆ List.finRange n := fun x _ => List.mem_finRange x
-    simpa using unique.length_le_of_subset subset
+  · rintro ⟨send, read, ok⟩
+    apply (CursorReceipt.messages 0 9 m (by decide)).1
+    refine ⟨fun e => send (e+8), fun c => read (c+8), ?_⟩
+    intro c i
+    have hi : i.val ≤ 8 := by have := i.isLt; omega
+    have one := ok (c+i.val) (8-i.val) (by omega)
+    simpa only [Nat.zero_add, Nat.add_zero, show c+i.val+(8-i.val) = c+8 by omega,
+      show 8-(8-i.val) = i.val by omega] using one
   · intro fits
-    refine ⟨fun p => ⟨missing p.val, Nat.lt_of_lt_of_le (missing_fits (valid _ p.property)) fits⟩, ?_⟩
-    intro p q same
-    exact (equivalence (valid _ p.property) (valid _ q.property)).2 (congrArg Fin.val same)
+    exact ⟨fun e => ⟨e%9, by have := Nat.mod_lt e (by decide : 0 < 9); omega⟩,
+      fun c code => CursorReceipt.distance 0 9 c code.val,
+      fun start cut within => remaining_at start 8 cut (Nat.le_refl _) within⟩
 
-private def representative (i : Fin 8) : List UInt8 :=
-  if i.val = 0 then [] else 0xc0 :: List.replicate (7 - i.val) 0
+/-- After final credit the cursor and any report written from the common
+    prefix cannot reconstruct the delivered vote. Its bit must survive too. -/
+theorem released_vote_needs_result (save : List UInt8 → α)
+    (read : α → Nat → List UInt8 → Option (Nat × List UInt8)) :
+    let headBytes : List UInt8 := [0xc0,0,0,0,0,0,0]
+    ¬ (∀ finalByte : UInt8, read (save headBytes) 8 [14] = observe (headBytes ++ [finalByte,14])) := by
+  dsimp only
+  intro all
+  have impossible := (all 0).symm.trans (all 1)
+  exact (by decide : observe ([0xc0,0,0,0,0,0,0] ++ [0,14]) ≠
+    observe ([0xc0,0,0,0,0,0,0] ++ [1,14])) impossible
 
-theorem messages (n : Nat) :
-    (∃ send : {p // (consume p).2 = 0} → Fin n, ∀ p q, send p = send q →
-      ∀ s, observe (p.val ++ s) = observe (q.val ++ s)) ↔ 8 ≤ n := by
-  apply messages_for _ (fun _ h => h)
-  have realized : ∀ i : Fin 8, (consume (representative i)).2 = 0 ∧
-      missing (representative i) = i.val := by decide
-  exact fun i => ⟨representative i, realized i⟩
-
-/-- A read either credits the whole short chunk or stops at the last field byte. -/
-inductive Read where
-  | wait (used next : Nat)
-  | done (used bit : Nat)
-  deriving DecidableEq
-
-private def readLast (k : Nat) (bytes : List UInt8) : Read :=
-  match bytes[k]? with
-  | none => .wait bytes.length (k + 1 - bytes.length)
-  | some b => .done (k + 1) (b.toNat % 2)
-
-private def afterHead : Read → Read
-  | .wait n next => .wait (n + 1) next
-  | .done n bit => .done (n + 1) bit
-
-def step : Nat → List UInt8 → Read
-  | 0, [] => .wait 0 0
-  | 0, h :: t =>
-    match wireBytes h - 1 with
-    | 0 => .done 1 (h.toNat % 2)
-    | k+1 => afterHead (readLast k t)
-  | k+1, bytes => readLast k bytes
-
-def Read.Correct (state : Nat) (bytes : List UInt8) : Read → Prop
-  | .wait n next => n = bytes.length ∧ next = advance state bytes ∧ resume state bytes = none
-  | .done n bit => 0 < n ∧ n ≤ bytes.length ∧ resume state bytes = some (bit, bytes.drop n)
-
-private theorem readLast_correct (k : Nat) (s : List UInt8) :
-    Read.Correct (k+1) s (readLast k s) := by
-  by_cases has : k < s.length
-  · simp [readLast, Read.Correct, resume, has, Nat.succ_le_of_lt has]
-  · simp [readLast, List.getElem?_eq_none (by omega : s.length ≤ k), Read.Correct, advance, resume]
-
-/-- Every possible read gives the owner the exact cursor advance for this observer. -/
-theorem step_correct (state : Nat) (bytes : List UInt8) : Read.Correct state bytes (step state bytes) := by
-  cases state with
-  | succ k => exact readLast_correct k bytes
-  | zero =>
-    cases bytes with
-    | nil => exact ⟨rfl, rfl, rfl⟩
-    | cons h t =>
-      have pos : 0 < wireBytes h := Nat.two_pow_pos _
-      cases width : wireBytes h - 1 with
-      | zero =>
-        have one : wireBytes h = 1 := by omega
-        have read := consume_field h [] t (by simpa only [List.length_cons, List.length_nil] using one.symm)
-        simp [step, width, Read.Correct, resume, observe, List.nil_append] at read ⊢
-        rw [read, one]
-        simp [bigEndian, Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 64)]
-      | succ k =>
-        have pending : (consume [h]).2 = 0 := (consume_incomplete h []).2 (by simp; omega)
-        have same := resume_exact pending t
-        simp only [List.cons_append, List.nil_append, missing, List.length_cons,
-          List.length_nil, width] at same
-        have correct := readLast_correct k t
-        cases choice : readLast k t with
-        | wait n next =>
-          rw [choice] at correct
-          obtain ⟨rfl, rfl, short⟩ := correct
-          simp only [step, width, choice, afterHead, Read.Correct]
-          refine ⟨rfl, ?_, same.trans short⟩
-          simp [advance, missing]
-          omega
-        | done n bit =>
-          rw [choice] at correct
-          obtain ⟨_, bounded, read⟩ := correct
-          simp only [step, width, choice, afterHead, Read.Correct]
-          exact ⟨by omega, Nat.succ_le_succ bounded, same.trans read⟩
-
-/-- Every nonempty grant can be consumed immediately, including a one-byte grant. -/
-theorem positive_credit (state : Nat) (s : List UInt8) (positive : 0 < s.length) :
-    match step state s with
-    | .wait n _ => 0 < n
-    | .done n _ => 0 < n := by
-  have correct := step_correct state s
-  cases choice : step state s with
-  | wait n next => rw [choice] at correct; exact correct.1 ▸ positive
-  | done n bit => rw [choice] at correct; exact correct.1
-
-/-- A whole-field reader that credits only successful reads needs an eight-byte
-    window to accept every width without a separate grant. -/
-theorem whole_field_window (window : Nat) :
-    (∀ (h : UInt8) (t : List UInt8), (h :: t).length = wireBytes h →
-      (consume ((h :: t).take window)).2 ≠ 0) ↔ 8 ≤ window := by
+/-- Even for eight-byte ballots alone, shifting the field start realizes
+    the whole interval of cuts at the same surviving ring slot. -/
+theorem ring_messages (q m : Nat) (pos : 0 < q) :
+    (∃ (send : Nat → Fin m) (read : Nat → Fin m → Nat),
+      ∀ start cut, cut ≤ 8 → read ((start+cut)%q) (send (start+8)) = 8-cut) ↔
+      9 ≤ q ∧ q ≤ m * (q/9) := by
+  rw [← CursorReceipt.Ring.messages q 0 9 m pos (by decide)]
   constructor
-  · intro all
-    have eight := all 0xc0 (List.replicate 7 0) (by decide)
-    apply Nat.le_of_not_gt
-    intro short
-    cases window with
-    | zero => exact eight rfl
-    | succ w =>
-      apply eight
-      apply (consume_incomplete _ _).2
-      have width : wireBytes 0xc0 = 8 := by decide
-      simp only [List.length_cons, List.length_take, List.length_replicate, width]
-      omega
-  · intro fits h t size
-    have widths := wireBytes_cases h
-    rw [List.take_of_length_le (by omega : (h :: t).length ≤ window)]
-    exact fun zero => (Nat.lt_irrefl _ : ¬ wireBytes h < wireBytes h)
-      (size ▸ (consume_incomplete h t).1 zero)
+  · rintro ⟨send, read, ok⟩
+    refine ⟨fun e => send (e+8), fun s => read ((s+8)%q), ?_⟩
+    intro c i
+    have hi : i.val ≤ 8 := by have := i.isLt; omega
+    simpa only [Nat.mod_add_mod, Nat.add_zero, Nat.zero_add,
+      show c+i.val+(8-i.val) = c+8 by omega, show 8-(8-i.val) = i.val by omega] using
+      ok (c+i.val) (8-i.val) (by omega)
+  · rintro ⟨send, read, ok⟩
+    refine ⟨send, read, fun start cut within => ?_⟩
+    simpa only [Nat.add_zero, Nat.zero_add, show start+cut+(8-cut) = start+8 by omega] using
+      ok (start+cut) ⟨8-cut, by omega⟩
 
-/-- A single fixed octet probe on an eight-byte input cannot recover both the
-    vote and the unread suffix length. The probe may be chosen from the length. -/
-theorem one_probe_insufficient (address : Fin 8) :
-    ∃ p q : List UInt8, p.length = 8 ∧ q.length = 8 ∧ p[address.val]? = q[address.val]? ∧
-      (observe p).map (fun (b, tail) => (b, tail.length)) ≠
-        (observe q).map (fun (b, tail) => (b, tail.length)) := by
-  cases whereAt : address.val with
-  | zero =>
-    exact ⟨[0xc0,0,0,0,0,0,0,0], [0xc0,0,0,0,0,0,0,1], by decide, by decide, rfl, by decide⟩
-  | succ i =>
-    exact ⟨[0,0,0,0,0,0,0,0], [0xc0,0,0,0,0,0,0,0], by decide, by decide, rfl, by decide⟩
+/-- On a 128-slot ring one more possible end word eliminates a nine-state
+    owner field. Both end alphabets still fit in four fixed bits. -/
+theorem ring128_tradeoff (m : Nat) :
+    (CursorReceipt.Ring.Admits 128 0 9 m ↔ 10 ≤ m) ∧
+    ((∃ (extra : Nat → Fin m) (send : Nat → Fin 9) (read : Nat × Fin m → Fin 9 → Nat),
+      CursorReceipt.Recovers 0 9 send (fun c => read (c%128, extra c))) ↔ 9 ≤ m) := by
+  constructor
+  · rw [CursorReceipt.Ring.messages _ _ _ _ (by decide) (by decide)]
+    change (9 ≤ 128 ∧ 128 ≤ m * 14) ↔ _
+    omega
+  · exact CursorReceipt.Ring.auxiliary_messages 128 0 9 m (by decide) (by decide)
 
-/-- Only a byte request can inspect payload. Lengths and cursor arithmetic are free
-    in this cost model. A return gives the caller an offset into its own input. -/
-inductive Inspection where
-  | stop (outcome : Read)
-  | byte (index : Nat) (thenRead : UInt8 → Inspection)
-
-def Inspection.run (getByte : Nat → UInt8) : Inspection → Nat × Read
-  | .stop result => (0, result)
-  | .byte i next =>
-    let (n, result) := (next (getByte i)).run getByte
-    (n+1, result)
-
-private def lastAt (base index available : Nat) : Inspection :=
-  if index < available then
-    .byte (base + index) fun b => .stop (.done (base + index + 1) (b.toNat % 2))
-  else .stop (.wait (base + available) (index + 1 - available))
-
-def plan : Nat → Nat → Inspection
-  | 0, 0 => .stop (.wait 0 0)
-  | 0, n+1 => .byte 0 fun h =>
-    match wireBytes h - 1 with
-    | 0 => .stop (.done 1 (h.toNat % 2))
-    | k+1 => lastAt 1 k n
-  | k+1, n => lastAt 0 k n
-
-def inspect (state : Nat) (s : List UInt8) : Nat × Read :=
-  (plan state s.length).run (fun i => s[i]?.getD 0)
-
-def Inspection.InBounds (length : Nat) : Inspection → Prop
-  | .stop _ => True
-  | .byte i next => i < length ∧ ∀ b, (next b).InBounds length
-
-/-- Every branch of the reader may borrow just the given spans. -/
-theorem plan_in_bounds (state length : Nat) : (plan state length).InBounds length := by
-  cases state with
-  | succ k =>
-    by_cases has : k < length <;> simp [plan, lastAt, has, Inspection.InBounds]
-  | zero =>
-    cases length with
-    | zero => trivial
-    | succ n =>
-      refine ⟨Nat.zero_lt_succ _, fun h => ?_⟩
-      cases width : wireBytes h - 1 with
-      | zero => simp [width, Inspection.InBounds]
-      | succ k =>
-        by_cases has : k < n <;> simp [width, lastAt, has, Inspection.InBounds] <;> omega
-
-theorem inspection_exact (state : Nat) (s : List UInt8) : (inspect state s).2 = step state s := by
-  cases state with
-  | succ k =>
-    by_cases has : k < s.length
-    · simp [inspect, plan, lastAt, has, Inspection.run, step, readLast]
-    · simp [inspect, plan, lastAt, has, Inspection.run, step, readLast]
-  | zero =>
-    cases s with
-    | nil => rfl
-    | cons h t =>
-      cases width : wireBytes h - 1 with
-      | zero => simp [inspect, plan, Inspection.run, step, width]
-      | succ k =>
-        by_cases has : k < t.length
-        · simp [inspect, plan, lastAt, has, Inspection.run, step, width, readLast,
-            afterHead, Nat.add_comm 1 k]
-        · simp [inspect, plan, lastAt, has, Inspection.run, step, width, readLast,
-            afterHead, Nat.add_comm 1]
-
-/-- The two spans can be indexed in place. Their boundary is unobservable. -/
-theorem two_spans (state : Nat) (first second : List UInt8) :
-    ((plan state (first.length + second.length)).run fun i =>
-      if i < first.length then first[i]?.getD 0 else second[i - first.length]?.getD 0) =
-      inspect state (first ++ second) := by
-  unfold inspect
-  rw [List.length_append]
-  congr 1
-  funext i
-  by_cases inside : i < first.length
-  · simp [inside, List.getElem?_append_left inside]
-  · simp [inside, List.getElem?_append_right (by omega : first.length ≤ i)]
-
-private def budget (state : Nat) := if state = 0 then 2 else 1
-
-private def creditLeft : Read → Nat
-  | .wait _ next => budget next
-  | .done _ _ => 0
-
-private theorem inspection_budget (state n : Nat) (getByte : Nat → UInt8) :
-    let result := (plan state n).run getByte
-    result.1 + creditLeft result.2 ≤ budget state := by
-  cases state with
-  | succ k =>
-    by_cases has : k < n
-    · simp [plan, lastAt, has, Inspection.run, creditLeft, budget]
-    · have pending : k+1-n ≠ 0 := by omega
-      simp [plan, lastAt, has, Inspection.run, creditLeft, budget, pending]
-  | zero =>
-    cases n with
-    | zero => exact Nat.le_refl _
-    | succ n =>
-      cases width : wireBytes (getByte 0) - 1 with
-      | zero => simp [plan, Inspection.run, width, creditLeft, budget]
-      | succ k =>
-        by_cases has : k < n
-        · simp [plan, Inspection.run, width, lastAt, has, creditLeft, budget]
-        · have pending : k+1-n ≠ 0 := by omega
-          simp [plan, Inspection.run, width, lastAt, has, creditLeft, budget, pending]
-
-def readChunks (state : Nat) : List (List UInt8) → Nat × Option (Nat × List UInt8)
-  | [] => (0, none)
-  | s :: rest =>
-    match inspect state s with
-    | (n, .done used bit) => (n, some (bit, s.drop used ++ rest.flatten))
-    | (n, .wait _ next) =>
-      let later := readChunks next rest
-      (n + later.1, later.2)
-
-private theorem observe_finished {p tail : List UInt8} {bit : Nat} (success : observe p = some (bit, tail))
-    (suffix : List UInt8) : observe (p ++ suffix) = some (bit, tail ++ suffix) := by
-  have ready : (consume p).2 ≠ 0 := by intro zero; simp [observe, zero] at success
-  simp only [observe, ite_eq_right ready, Option.some.injEq, Prod.mk.injEq] at success
-  change (if (consume (p ++ suffix)).2 = 0 then none else
-    some ((consume (p ++ suffix)).1 % 2, (p ++ suffix).drop (consume (p ++ suffix)).2)) = _
-  rw [consume_finished ready, ite_eq_right ready, List.drop_append,
-    Nat.sub_eq_zero_of_le (consume_span_le p), List.drop_zero, success.1, success.2]
-
-/-- Starting with any reachable checkpoint, the fragmented reader delivers the
-    same vote and every remaining byte as a full decode of the original stream. -/
-theorem readChunks_exact {p : List UInt8} (pending : (consume p).2 = 0) (chunks : List (List UInt8)) :
-    (readChunks (missing p) chunks).2 = observe (p ++ chunks.flatten) := by
-  induction chunks generalizing p with
-  | nil => simp [readChunks, observe, pending]
-  | cons s rest ih =>
-    have correct := step_correct (missing p) s
-    rw [← inspection_exact] at correct
-    cases run : inspect (missing p) s with
-    | mk cost read =>
-      rw [run] at correct
-      cases read with
-      | wait n next =>
-        obtain ⟨_, nextState, short⟩ := correct
-        have noneSeen := (resume_exact pending s).trans short
-        have stillPending : (consume (p ++ s)).2 = 0 := by
-          by_cases zero : (consume (p ++ s)).2 = 0
-          · exact zero
-          · simp [observe, zero] at noneSeen
-        simpa only [readChunks, run, List.flatten_cons, nextState, advance_missing pending,
-          List.append_assoc] using ih stillPending
-      | done used bit =>
-        have seen := (resume_exact pending s).trans correct.2.2
-        simpa only [readChunks, run, List.flatten_cons, List.append_assoc] using
-          (observe_finished seen rest.flatten).symm
-
-private theorem inspections_le (state : Nat) (chunks : List (List UInt8)) :
-    (readChunks state chunks).1 ≤ budget state := by
-  induction chunks generalizing state with
-  | nil => exact Nat.zero_le _
-  | cons s rest ih =>
-    have bound : (inspect state s).1 + creditLeft (inspect state s).2 ≤ budget state :=
-      inspection_budget _ _ _
-    cases run : inspect state s with
-    | mk cost read =>
-      rw [run] at bound
-      cases read with
-      | done n bit => simpa [readChunks, run, creditLeft] using bound
-      | wait n next =>
-        simp only [readChunks, run]
-        exact Nat.le_trans (Nat.add_le_add_left (ih next) cost) bound
-
-/-- Until the first completed ballot, arbitrary fragmentation costs at most two octet probes. -/
-theorem two_probes (chunks : List (List UInt8)) : (readChunks 0 chunks).1 ≤ 2 := inspections_le 0 chunks
+#koto_audit ring128_tradeoff
+#koto_audit ring_messages
+#koto_audit step_width
+#koto_audit resume_before_credit
+#koto_audit remaining_at
+#koto_audit credit_retry
+#koto_audit resume_at
+#koto_audit retry_messages
+#koto_audit released_vote_needs_result
 
 #koto_audit readChunks_exact
 #koto_audit plan_in_bounds

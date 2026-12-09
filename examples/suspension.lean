@@ -7,37 +7,18 @@ namespace Koto.Examples.Pending
 open OpenHandler (Frames erase quiet)
 open EffectHandler (Tree)
 
-inductive Use (Answer Disposition : Type) where
-  | resume (answer : Answer)
-  | discard
-  | abort (disposition : Disposition)
+open OpenHandler.Pending (Use observe)
 
 variable {Op : Type} {R : Op → Type} {E A X V D : Type}
 
-/-- Observe one use of a fresh suspension under a fixed environment.
-    A resume exposes the selected continuation. Each permitted disposal
-    consumes the suspension without producing another frontier. -/
-def observe (p : Frames Op R (E × A) X) (env : E)
-    (permit : D → Prop) (view : Tree Op R X → V) :
-    Use A D → Option V → Prop
-  | .resume a, result => result = some (view (erase p (env,a)))
-  | .discard, result => quiet p = true ∧ result = none
-  | .abort d, result => permit d ∧ result = none
-
+/-- Specialize the library's one-use test to two suspensions at the same
+    environment, with the same public view of their resumed computation. -/
 theorem observations_iff (p q : Frames Op R (E × A) X) (env : E)
     (left right : D → Prop) (view : Tree Op R X → V) :
     (∀ u result, observe p env left view u result ↔ observe q env right view u result) ↔
       (∀ a, view (erase p (env,a)) = view (erase q (env,a))) ∧
-      quiet p = quiet q ∧ (∀ d, left d ↔ right d) := by
-  constructor
-  · intro h
-    refine ⟨fun a => Option.some.inj ((h (.resume a) _).mp rfl), ?_, ?_⟩
-    · have same := h .discard none
-      cases hp : quiet p <;> cases hq : quiet q <;> simp_all [observe]
-    · intro d
-      simpa [observe] using h (.abort d) none
-  · rintro ⟨resume,discard,abort⟩ u result
-    cases u <;> simp [observe,resume,discard,abort]
+      quiet p = quiet q ∧ (∀ d, left d ↔ right d) :=
+  OpenHandler.Pending.observations_iff p q env env left right view
 
 /-- The local exception has one parameter and no possible answer.
     Its caller may have already arranged to close the session after it. -/

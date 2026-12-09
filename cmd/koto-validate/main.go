@@ -195,6 +195,8 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 		want   string
 	}{
 		{"identity", []string{"-fuel", "3"}, `{"calls_removed":2,"term":0}`},
+		{"identity", []string{"-profile", "-fuel", "3"}, `{"per_call":2,"setup":0}`},
+		{"identity-setup", []string{"-profile", "-fuel", "3"}, `{"per_call":1,"setup":1}`},
 		{"roles", []string{"-fuel", "3"}, `{"calls_removed":1,"protocol":["score","award"],"term":["app",1,["app",2,0]]}`},
 		{"roles", []string{"-prefix", "-fuel", "2"}, `{"complete":false,"local_calls":1,"next_role":"award","protocol":["score"]}`},
 	} {
@@ -254,8 +256,15 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 	if err := runCommand(ctx, root, env, os.Stdout, "lake", "build", "Proof.Audit"); err != nil {
 		return err
 	}
-	for _, example := range []string{"suspension", "environment", "indices", "execution/retry-policy", "penalty-kick/inequality", "protocol/vote"} {
-		if err := runCommand(ctx, root, env, os.Stdout, "lake", "env", "lean", "-DwarningAsError=true", "examples/"+example+".lean"); err != nil {
+	for _, example := range []string{"suspension", "environment", "indices", "utility-costs", "lobby/referee/pending", "lobby/referee/withdrawal", "lobby/referee/routes", "lobby/referee/mixed", "lobby/referee/cycle", "execution/retry-policy", "penalty-kick/inequality", "protocol/vote"} {
+		source := "examples/" + example + ".lean"
+		args := []string{"env", "lean", "-DwarningAsError=true"}
+		if example == "lobby/referee/cycle" && lobby == "sess" {
+			args = append(args, "--run", source, filepath.Join(root, "cyclic-observations.txt"))
+		} else {
+			args = append(args, source)
+		}
+		if err := runCommand(ctx, root, env, os.Stdout, "lake", args...); err != nil {
 			return err
 		}
 	}

@@ -1,0 +1,74 @@
+namespace Koto.Protocol.QUIC.VoteEnd
+private abbrev modulus : Nat := 18446744073709551616
+private def plus (a b : Nat) := (a + b) % modulus
+private def minus (a b : Nat) := (a + modulus - b) % modulus
+
+def endAt (offset used missing : Nat) : Option Nat :=
+  if used = 0 then none else
+  let widthLeft := plus used missing
+  some (END_EXPR % 256)
+
+def remaining (offset word : Nat) : Nat := REMAINING_EXPR
+
+def cursor (offset word : Nat) : Nat × Bool :=
+  let left := remaining offset word
+  (left % 256, decide (left ≠ 0))
+
+theorem end_exact (offset used missing : Nat) (fits : used + missing ≤ 8) :
+    endAt offset used missing = if used = 0 then none else some ((offset + used + missing) % 9) := by
+  unfold endAt
+  split
+  · rfl
+  · congr 1
+    have a : used + missing < modulus := by unfold modulus; omega
+    have b : offset % 9 + (used + missing) < modulus := by unfold modulus; omega
+    simp only [plus, Nat.mod_eq_of_lt a, Nat.mod_eq_of_lt b]
+    rw [Nat.mod_eq_of_lt (show (offset % 9 + (used + missing)) % 9 < 256 by omega)]
+    rw [Nat.mod_add_mod, Nat.add_assoc]
+
+theorem remaining_exact (offset word : Nat) (valid : word < 9) :
+    remaining offset word = CursorReceipt.distance 0 9 offset word := by
+  simp only [remaining, CursorReceipt.distance, Nat.add_zero, Nat.zero_add, plus, minus, modulus]
+  omega
+
+theorem cursor_exact (offset word : Nat) (valid : word < 9) :
+    let dist := CursorReceipt.distance 0 9 offset word
+    remaining offset word < 2 ^ (INT_BITS - 1 : Nat) ∧ cursor offset word = (dist, decide (dist ≠ 0)) := by
+  have bound : CursorReceipt.distance 0 9 offset word < 9 := by
+    simp only [CursorReceipt.distance, Nat.zero_add, Nat.add_zero]; omega
+  simp only [cursor, remaining_exact _ _ valid]; constructor
+  · omega
+  · rw [Nat.mod_eq_of_lt (by omega)]
+
+theorem source_refines (start used missing cut : Nat) (nonempty : 0 < used)
+    (fits : used + missing ≤ 8) (within : cut ≤ used + missing) :
+    let left := used + missing - cut
+    (endAt start used missing).map (cursor (start + cut)) = some (left, decide (left ≠ 0)) := by
+  rw [end_exact _ _ _ fits, ite_eq_right (by omega)]
+  simp only [Option.map_some]
+  rw [(cursor_exact _ _ (Nat.mod_lt _ (by decide : 0 < 9))).2]
+  have exactDistance := CursorReceipt.distance_exact 0 9 (start + cut)
+    ⟨used + missing - cut, by omega⟩
+  simp only [Nat.zero_add, Nat.add_zero] at exactDistance
+  rw [show start + cut + (used + missing - cut) = start + used + missing by omega] at exactDistance
+  rw [exactDistance]
+
+/-- The owner can discard the lap even before the first receipt is made.
+    Both calls receive just its current phase, updated on successful credit. -/
+theorem phase_refines (start used missing cut : Nat) (nonempty : 0 < used)
+    (fits : used + missing ≤ 8) (within : cut ≤ used + missing) :
+    let left := used + missing - cut
+    (endAt (start%9) used missing).map (cursor ((start+cut)%9)) =
+      some (left, decide (left ≠ 0)) := by
+  have full := source_refines start used missing cut nonempty fits within
+  simp only [end_exact _ _ _ fits, ite_eq_right (by omega : used ≠ 0), Option.map_some,
+    Nat.add_assoc, Nat.mod_add_mod] at full ⊢
+  rw [(cursor_exact _ _ (Nat.mod_lt _ (by decide : 0 < 9))).2] at full ⊢
+  simpa only [CursorReceipt.distance, Nat.add_zero, Nat.zero_add, Nat.mod_mod] using full
+
+#koto_audit end_exact
+#koto_audit remaining_exact
+#koto_audit cursor_exact
+#koto_audit source_refines
+#koto_audit phase_refines
+end Koto.Protocol.QUIC.VoteEnd

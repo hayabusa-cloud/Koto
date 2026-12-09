@@ -28,6 +28,7 @@ func refineSource(args []string) error {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Println("Usage: koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go")
 			fmt.Println("       koto refine -o proof.lean websocket-text receiver.go [declarations.go ...]")
+			fmt.Println("       koto refine -o proof.lean quic-vote|quic-vote-end vote_end.go vote.go")
 			fmt.Println("       koto refine -o proof.lean urex stream_backend.go cqe_extended_unix.go cqe_flags_unix.go io_uring_linux.go [backend.go]")
 			fmt.Println("       koto refine -layout ranges.json -o proof.lean issuer original.go [revised.go ...]")
 			flags.SetOutput(os.Stdout)

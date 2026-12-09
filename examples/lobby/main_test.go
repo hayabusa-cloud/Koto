@@ -224,7 +224,7 @@ func TestRejectChangedPrediction(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if _, err := room(ctx, n, "pipe", true, false, bad, nil); err == nil {
+	if _, err := room(ctx, n, "pipe", true, false, bad, nil, machine); err == nil {
 		t.Fatal("accepted the wrong wire payloads")
 	}
 }
@@ -245,17 +245,17 @@ func TestIdenticalVotesKeepPeerAndDirection(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	if _, err := room(ctx, n, "pipe", true, false, expectedRoles, nil); err != nil {
+	if _, err := room(ctx, n, "pipe", true, false, expectedRoles, nil, machine); err != nil {
 		t.Fatal(err)
 	}
 	frame := &expectedRoles["player1"].frames[0]
 	peer := frame.Peer
 	frame.Peer = "table4"
-	if _, err := room(ctx, n, "pipe", true, false, expectedRoles, nil); err == nil {
+	if _, err := room(ctx, n, "pipe", true, false, expectedRoles, nil, machine); err == nil {
 		t.Fatal("accepted identical vote sent to wrong table")
 	}
 	frame.Peer, frame.Sent = peer, false
-	if _, err := room(ctx, n, "pipe", true, false, expectedRoles, nil); err == nil {
+	if _, err := room(ctx, n, "pipe", true, false, expectedRoles, nil, machine); err == nil {
 		t.Fatal("accepted receive in place of send")
 	}
 }

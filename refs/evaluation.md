@@ -25,6 +25,16 @@ Plotkin and Pretnar interpret a computation by giving meanings to its operations
 
 Ghilezan, Pantović, Prokić, Scalas and Yoshida study message reordering under asynchronous multiparty subtyping. Their refinement can move a selection to one peer ahead of selections to other peers under the conditions in §3.1. Koto's handler theorem asks for equality of the entire observed action sequence and final state at one deterministic protocol. This observation determines which rearrangements qualify. [Precise Subtyping for Asynchronous Multiparty Sessions, POPL 2021](https://doi.org/10.1145/3434297)
 
+Gordon describes trace effects with union at choice and concatenation at sequencing. Koto's open-frame discard test keeps the operation words that a newly installed handler could turn into compulsory work. The separating stacks characterize the information such a test can recover in an answerable effect row. [A Generic Approach to Flow-Sensitive Polymorphic Effects, §4.3](https://doi.org/10.4230/LIPIcs.ECOOP.2017.13) · [Discard clients](../Proof/HandlerTests.lean)
+
+Plotkin and Pretnar give exception raising an empty reply type. De Nicola and Hennessy distinguish processes by the outcomes of observers and construct tests to distinguish particular behaviors. Koto's position test uses an immediate one-shot delimiter and a word of supplied replies. The schedule and ordinary-discard observation determine which tests can distinguish two pending callbacks. [Handling Algebraic Effects, §2.3](https://lmcs.episciences.org/705/pdf) · [Testing Equivalences for Processes, §§2 and 6](https://www.scss.tcd.ie/matthew.hennessy/pubs/old/TCS84.pdf) · [Scheduled observers](../Proof/ScheduledHandlers.lean)
+
+Plotkin and Pretnar give an exception an empty answer type. Brown describes the free left regular band by concatenating words and keeping the first occurrence of each letter. Koto recovers this word operation on paths consisting of unanswerable requests. In a mixed signature, every occurrence of an answerable label remains observable on a single path. Koto's proof derives the distinction from ordinary discard under typed handlers. [Handling Algebraic Effects, Example 2.3](https://arxiv.org/abs/1312.1399) · [Semigroups, Rings, and Markov Chains, §1.3](https://arxiv.org/abs/math/0006145) · [Path characterization](../Proof/HandlerQueries.lean)
+
+Brzozowski computes the remaining language after reading a letter. Simpson and Voorneveld characterize observations of effectful computations using modalities over effect trees. In Koto, reading an answered request selects a matching prefix. At a request with an empty reply type, a second branch can supply evidence for the remaining path. The proof constructs a typed handler for every failed test. [Derivatives of Regular Expressions](https://doi.org/10.1145/321239.321249) · [Behavioural Equivalence via Modalities for Algebraic Effects](https://arxiv.org/abs/1904.08843) · [Mixed withdrawal tests](../Proof/MixedWithdrawal.lean)
+
+Karp’s Set Covering problem asks whether a bounded subfamily covers a finite universe. With explicit paths Koto can encode each input set as one old branch. A source-level proof identifies the same budget on either side. [Reducibility among Combinatorial Problems, problem 6](https://doi.org/10.1007/978-1-4684-2001-2_9) · [Budget-preserving reduction](../Proof/WithdrawalSetCover.lean)
+
 ## Recursion in call-by-value languages
 
 Devesas Campos and Levy present recursively defined thunks in a calculus that separates values from computations. Forcing one starts its body with the thunk available for recursive use. Section 4 explains the connection to combining recursion and lambda in a call-by-value language. [A Syntactic View of Computational Adequacy, FoSSaCS 2018](https://link.springer.com/chapter/10.1007/978-3-319-89366-2_4)
@@ -36,6 +46,14 @@ Reynaud, Scherer and Yallop study the additional initialization problem posed by
 Lee, Crary and Harper distinguish the safety of a mechanized internal language from correctness of elaboration into it. The same distinction matters for Koto's proof over terms with erased type annotations. [Towards a Mechanized Metatheory of Standard ML, POPL 2007](https://www.cs.cmu.edu/~dklee/papers/tslf-popl.pdf)
 
 ## Polymorphism, resource usage and cost
+
+Ahmed uses step-indexed relations to connect operational observations of
+recursive and polymorphic programs to their behavior in contexts. Sands,
+Gustavsson and Moran study how call-by-value equivalences change
+evaluation cost. Koto uses ordinary and recursive calls as the index
+for its unrestricted pure judgment. Its callback criterion uses two
+observations a client can make separately, acquisition and repeated use.
+[Step-Indexed Syntactic Logical Relations for Recursive and Quantified Types](https://people.mpi-sws.org/~dreyer/ats/papers/ahmed06.pdf) · [Lambda Calculi and Linear Speedups](https://research.chalmers.se/en/publication/178519) · [Koto proof](../Proof/CallbackFactory.lean)
 
 Wadler derives uniform behavior from polymorphic types. Seidel and Voigtländer extend parametricity to statements about evaluation cost. Koto's identity result uses a concrete call-by-value reduction relation, a finite run on a symbolic argument and the number of ordinary and recursive calls. [Theorems for Free!, FPCA 1989](https://www.research.ed.ac.uk/en/publications/theorems-for-free/) · [Improvements for Free, QAPL 2011](https://arxiv.org/abs/1107.1203)
 

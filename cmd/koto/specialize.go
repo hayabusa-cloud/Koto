@@ -24,10 +24,11 @@ func specializePure(args []string) error {
 	fuel := flags.Uint64("fuel", 64, "maximum source reduction steps for the symbolic run")
 	check := flags.Bool("check", false, "compare the saved result and proof with a fresh replay")
 	prefixOnly := flags.Bool("prefix", false, "report the role calls reached within the step allowance")
+	profile := flags.Bool("profile", false, "report setup and per-call costs of a closed pure utility")
 	timeout := flags.Duration("timeout", 2*time.Minute, "proof and rendering timeout")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Println("Usage: koto specialize [-check] [-prefix] [-fuel steps] -o result.json program.kir")
+			fmt.Println("Usage: koto specialize [-check] [-prefix|-profile] [-fuel steps] -o result.json program.kir")
 			flags.SetOutput(os.Stdout)
 			flags.PrintDefaults()
 			return nil
@@ -37,11 +38,19 @@ func specializePure(args []string) error {
 	if flags.NArg() != 1 || filepath.Ext(flags.Arg(0)) != ".kir" || filepath.Ext(*output) != ".json" || *timeout <= 0 {
 		return fmt.Errorf("specialize requires a pure .kir program, -o result.json and a positive timeout")
 	}
+	if *prefixOnly && *profile {
+		return fmt.Errorf("select either -prefix or -profile")
+	}
 	image, err := os.ReadFile(flags.Arg(0))
 	if err != nil {
 		return err
 	}
-	cert, err := lang.SpecializationCertificate(image, *fuel, *prefixOnly)
+	var cert string
+	if *profile {
+		cert, err = lang.ProfileCertificate(image, *fuel)
+	} else {
+		cert, err = lang.SpecializationCertificate(image, *fuel, *prefixOnly)
+	}
 	if err != nil {
 		return err
 	}

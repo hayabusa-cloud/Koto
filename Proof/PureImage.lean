@@ -1,4 +1,4 @@
-import Proof.PureCode
+import Proof.UtilityProfile
 import Lean.Data.Json
 
 namespace Koto.RecursiveFunctions.Usage.Identity
@@ -22,6 +22,9 @@ def sourceImage : Source → Json
 def resultImage (n : Nat) : Json :=
   Json.mkObj [("term",sourceImage (.var 0)),("calls_removed",toJson n)]
 
+def profileImage (p : CallProfile) : Json :=
+  Json.mkObj [("setup",toJson p.setup),("per_call",toJson p.perCall)]
+
 def checkInput (path : String) (original : ByteArray) (expected : Json) (mismatch : String) : IO Unit := do
   let bytes ← IO.FS.readBinFile path
   unless bytes == original do throw <| IO.userError "source bytes differ from the certificate"
@@ -34,11 +37,19 @@ def checkSource (path : String) (original : ByteArray) (s : Source) : IO Unit :=
 
 /-- Check the external bytes, their annotated syntax and the expression the
     library emits. The count is determined by the kernel-checked certificate. -/
-def render (original : ByteArray) (s : Source) (fuel : Nat)
-    (pass : (specialization s fuel).isSome = true) (args : List String) : IO UInt32 := do
+private def renderChecked (original : ByteArray) (s : Source) (result : Json)
+    (args : List String) : IO UInt32 := do
   let [input,output] := args | throw <| IO.userError "supply the source and output paths"
   checkSource input original s
-  IO.FS.writeFile output ((resultImage ((specialization s fuel).get pass)).compress ++ "\n")
+  IO.FS.writeFile output (result.compress ++ "\n")
   return 0
+
+def render (original : ByteArray) (s : Source) (fuel : Nat)
+    (pass : (specialization s fuel).isSome = true) (args : List String) : IO UInt32 :=
+  renderChecked original s (resultImage ((specialization s fuel).get pass)) args
+
+def renderProfile (original : ByteArray) (s : Source) (fuel : Nat)
+    (pass : (specialization s fuel).isSome = true) (args : List String) : IO UInt32 :=
+  renderChecked original s (profileImage (callProfile s fuel pass)) args
 
 end Koto.RecursiveFunctions.Usage.Identity

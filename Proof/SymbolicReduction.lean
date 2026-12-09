@@ -45,27 +45,40 @@ theorem sub_id (e : Term) : e.sub Term.var = e := by
 private theorem cancel_one (e : Term) (v : Term) : (e.rename Nat.succ).sub (Term.push v Term.var) = e := by
   rw [sub_rename]; exact sub_id e
 
-private theorem beta_sub (e v : Term) (s : Nat → Term) :
-    (e.sub (Term.push v Term.var)).sub s = (e.sub (Term.liftSub s)).sub (Term.push (v.sub s) Term.var) := by
-  rw [sub_comp,sub_comp]; congr 1
+/-- Open a substituted ordinary or recursive body with the actual argument
+    and, for a recursive call, the closed recursive function itself. -/
+theorem open_one (e : Term) (s : Nat → Term) (x : Term) :
+    (e.sub (Term.liftSub s)).sub (Term.push x Term.var) = e.sub (Term.push x s) := by
+  rw [sub_comp]; congr 1
   funext i; cases i with
   | zero => rfl
-  | succ i => exact (cancel_one ..).symm
+  | succ i => exact cancel_one ..
 
-private theorem recursive_sub (e v : Term) (s : Nat → Term) :
-    (e.sub (Term.push v (Term.push (.recFun e) Term.var))).sub s =
-      (e.sub (Term.liftSub (Term.liftSub s))).sub
-        (Term.push (v.sub s) (Term.push ((Term.recFun e).sub s) Term.var)) := by
-  rw [sub_comp,sub_comp]; congr 1
+theorem open_two (e : Term) (s : Nat → Term) (x f : Term) :
+    (e.sub (Term.liftSub (Term.liftSub s))).sub (Term.push x (Term.push f Term.var)) =
+      e.sub (Term.push x (Term.push f s)) := by
+  rw [sub_comp]; congr 1
   funext i; cases i with
   | zero => rfl
   | succ i =>
     cases i with
     | zero => rfl
     | succ i =>
-      change s i = (((s i).rename Nat.succ).rename Nat.succ).sub _
+      change (((s i).rename Nat.succ).rename Nat.succ).sub _ = s i
       rw [sub_rename,sub_rename]
-      exact (sub_id _).symm
+      exact sub_id _
+
+private theorem beta_sub (e v : Term) (s : Nat → Term) :
+    (e.sub (Term.push v Term.var)).sub s = (e.sub (Term.liftSub s)).sub (Term.push (v.sub s) Term.var) := by
+  rw [open_one,sub_comp]; congr 1; funext i; cases i <;> rfl
+
+private theorem recursive_sub (e v : Term) (s : Nat → Term) :
+    (e.sub (Term.push v (Term.push (.recFun e) Term.var))).sub s =
+      (e.sub (Term.liftSub (Term.liftSub s))).sub
+        (Term.push (v.sub s) (Term.push ((Term.recFun e).sub s) Term.var)) := by
+  rw [open_two,sub_comp]; congr 1; funext i; cases i with
+  | zero => rfl
+  | succ i => cases i <;> rfl
 
 theorem move_sub (move : Move n e z) (vs : ∀ i, Value (s i)) : Move n (e.sub s) (z.sub s) := by
   induction move with

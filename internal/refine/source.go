@@ -65,6 +65,10 @@ func Certificate(ctx context.Context, family string, inputs ...Source) (string, 
 		if len(inputs) == 0 {
 			return "", fmt.Errorf("websocket-text requires a receiver Go source file")
 		}
+	case "quic-vote-end", "quic-vote":
+		if len(inputs) != 2 {
+			return "", fmt.Errorf("%s requires the ballot receipt and reader Go files", family)
+		}
 	default:
 		if len(inputs) != 1 {
 			return "", fmt.Errorf("%s requires one Go source file", family)
@@ -86,12 +90,12 @@ func Certificate(ctx context.Context, family string, inputs ...Source) (string, 
 	switch family {
 	case "urex":
 		declarations = files[1:4] // The CQE flag test and declarations belong to uring.
-	case "http2", "websocket", "websocket-text", "quic":
+	case "http2", "websocket", "websocket-text", "quic", "quic-vote-end", "quic-vote":
 		declarations = files
 	}
 	var constants *goConstants
 	if len(declarations) > 0 {
-		arch, values, err := targetConstants(ctx, fset, declarations)
+		arch, values, err := targetConstants(ctx, fset, declarations, family == "quic-vote-end" || family == "quic-vote")
 		if err != nil {
 			return "", err
 		}
@@ -115,10 +119,17 @@ func Certificate(ctx context.Context, family string, inputs ...Source) (string, 
 		proof, err = varintDecode(files[0], "ConsumeVarint")
 	case "quic-byte-field":
 		proof, err = varintBytes(files[0])
+	case "quic-vote-end", "quic-vote":
+		proof, err = voteReceipt(files[0], constants)
+		if err == nil && family == "quic-vote" {
+			var reader string
+			reader, err = voteReader(files[1], constants)
+			proof += reader
+		}
 	case "urex":
 		proof, err = stream(files, constants)
 	default:
-		return "", fmt.Errorf("select iox, http2, websocket, websocket-text, quic, quic-varint-decode, quic-byte-field or urex")
+		return "", fmt.Errorf("select iox, http2, websocket, websocket-text, quic, quic-varint-decode, quic-byte-field, quic-vote-end, quic-vote or urex")
 	}
 	if err != nil {
 		return "", err
@@ -232,9 +243,11 @@ func outcomeLabels(file *ast.File, labels map[string]string) bool {
 
 type goConstants struct {
 	types.Info
+	intBits int64
+	pkg     *types.Package
 }
 
-func targetConstants(ctx context.Context, fset *token.FileSet, files []*ast.File) (string, *goConstants, error) {
+func targetConstants(ctx context.Context, fset *token.FileSet, files []*ast.File, closed bool) (string, *goConstants, error) {
 	cmd := process.Command(ctx, "go", "env", "GOARCH")
 	cmd.Env = append(cmd.Environ(), "GOTOOLCHAIN=local")
 	data, err := cmd.Output()
@@ -249,10 +262,14 @@ func targetConstants(ctx context.Context, fset *token.FileSet, files []*ast.File
 	// Inputs may omit unrelated package declarations. Only use constants
 	// resolved at the matched operands in the supplied files.
 	var constants goConstants
+	constants.intBits = sizes.Sizeof(types.Typ[types.Int]) * 8
 	constants.Types = make(map[ast.Expr]types.TypeAndValue)
 	constants.Uses = make(map[*ast.Ident]types.Object)
 	config := types.Config{GoVersion: "go1.27", Sizes: sizes, Error: func(error) {}}
-	_, _ = config.Check(files[0].Name.Name, fset, files, &constants.Info)
+	constants.pkg, err = config.Check(files[0].Name.Name, fset, files, &constants.Info)
+	if closed && err != nil {
+		return "", nil, fmt.Errorf("check receipt source: %w", err)
+	}
 	return arch, &constants, nil
 }
 

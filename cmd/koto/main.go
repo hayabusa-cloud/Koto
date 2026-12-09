@@ -337,6 +337,7 @@ Usage:
   koto relocate [-check [-host-report target.go.json]] -o resume.json old.kir new.kir
   koto relocate [-check] -pc address -o change.lean old.kir new.kir
   koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go
+  koto refine -o proof.lean quic-vote|quic-vote-end vote_end.go vote.go
   koto refine -o proof.lean websocket-text receiver.go [declarations.go ...]
   koto refine -o proof.lean urex stream_backend.go cqe_extended_unix.go cqe_flags_unix.go io_uring_linux.go
   koto refine -layout ranges.json -o proof.lean issuer original.go [revised.go ...]
@@ -346,7 +347,7 @@ Usage:
   koto trace -events trace.json [flags] source.koto
   koto link [flags] network.json
   koto infer 'expression'
-  koto specialize [-check] [-prefix] [-fuel steps] -o result.json program.kir
+  koto specialize [-check] [-prefix|-profile] [-fuel steps] -o result.json program.kir
   koto help [fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|link]
 
 Commands:
