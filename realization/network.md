@@ -2,7 +2,8 @@
 
 HTTP/2, WebSocket, and QUIC models refine existing Koto planes. Koto can check
 Go implementations of HTTP/2 window arithmetic, WebSocket masking, text decoding
-and message credit, and QUIC variable-integer width selection. Admitting a
+and message credit, QUIC integer width selection and decoding, and borrowed
+length-prefixed QUIC payloads. Admitting a
 complete protocol binding also requires evidence for the operations below.
 [Checked operations and source identities](../refs/protocols.md#supported-go-operations)
 

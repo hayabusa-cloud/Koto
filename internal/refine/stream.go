@@ -62,23 +62,7 @@ func completionCalls(stmts []ast.Stmt, operands streamOperands) (string, error) 
 	return strings.Join(parts, " ++ "), nil
 }
 
-func flagConstant(file *ast.File, name string) (uint64, error) {
-	for _, d := range file.Decls {
-		group, ok := d.(*ast.GenDecl)
-		if !ok || group.Tok != token.CONST {
-			continue
-		}
-		for _, spec := range group.Specs {
-			v := spec.(*ast.ValueSpec)
-			if len(v.Names) == 1 && v.Names[0].Name == name && len(v.Values) == 1 && v.Type == nil {
-				return unsigned(syntax(v.Values[0]))
-			}
-		}
-	}
-	return 0, fmt.Errorf("missing Linux CQE flag %s", name)
-}
-
-func completionFlag(extended, flags, linux *ast.File) (string, error) {
+func completionFlag(extended, flags, linux *ast.File, constants *goConstants) (string, error) {
 	body, err := method(extended, "c *ExtCQE", "HasMore", "func() bool")
 	if err != nil {
 		return "", err
@@ -110,7 +94,11 @@ func completionFlag(extended, flags, linux *ast.File) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("expected a named Linux CQE flag")
 	}
-	value, err := flagConstant(linux, name.Name)
+	decl := constants.Uses[name]
+	if decl == nil || decl.Pos() < linux.Pos() || decl.Pos() >= linux.End() {
+		return "", fmt.Errorf("CQE mask %s must resolve to a constant in the Linux flag file", name.Name)
+	}
+	value, err := constants.unsigned(name)
 	if err != nil || value > math.MaxUint32 {
 		return "", fmt.Errorf("invalid uint32 CQE flag %s", name.Name)
 	}
@@ -121,12 +109,12 @@ func completionFlag(extended, flags, linux *ast.File) (string, error) {
 	return fmt.Sprintf("(f &&& %d) %s 0", value, op), nil
 }
 
-func stream(files []*ast.File) (string, error) {
+func stream(files []*ast.File, constants *goConstants) (string, error) {
 	backend, extended, flags, linux := files[0], files[1], files[2], files[3]
 	if backend.Name.Name != "urex" || extended.Name.Name != "uring" || flags.Name.Name != "uring" || linux.Name.Name != "uring" {
 		return "", fmt.Errorf("urex expects the stream backend followed by the uring extended CQE, flags and Linux constants")
 	}
-	flag, err := completionFlag(extended, flags, linux)
+	flag, err := completionFlag(extended, flags, linux, constants)
 	if err != nil {
 		return "", err
 	}

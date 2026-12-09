@@ -7,6 +7,7 @@ package refine
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"go/ast"
@@ -17,6 +18,8 @@ import (
 	"go/types"
 	"strconv"
 	"strings"
+
+	"code.hybscloud.com/koto/internal/process"
 )
 
 func syntax(n ast.Node) string {
@@ -52,7 +55,7 @@ type Source struct {
 	Data []byte
 }
 
-func Certificate(family string, inputs ...Source) (string, error) {
+func Certificate(ctx context.Context, family string, inputs ...Source) (string, error) {
 	switch family {
 	case "urex":
 		if len(inputs) != 4 && len(inputs) != 5 {
@@ -79,23 +82,43 @@ func Certificate(family string, inputs ...Source) (string, error) {
 		files[i] = file
 		fmt.Fprintf(&header, "-- Go source SHA-256: %x\n", sha256.Sum256(src.Data))
 	}
+	var declarations []*ast.File
+	switch family {
+	case "urex":
+		declarations = files[1:4] // The CQE flag test and declarations belong to uring.
+	case "http2", "websocket", "websocket-text", "quic":
+		declarations = files
+	}
+	var constants *goConstants
+	if len(declarations) > 0 {
+		arch, values, err := targetConstants(ctx, fset, declarations)
+		if err != nil {
+			return "", err
+		}
+		constants = values
+		fmt.Fprintf(&header, "-- Go target: gc/%s\n", arch)
+	}
 	var err error
 	var proof string
 	switch family {
 	case "iox":
 		proof, err = classify(files[0])
 	case "http2":
-		proof, err = windows(files[0])
+		proof, err = windows(files[0], constants)
 	case "websocket":
-		proof, err = masking(files[0])
+		proof, err = masking(files[0], constants)
 	case "websocket-text":
-		proof, err = websocketText(fset, files)
+		proof, err = websocketText(fset, files, constants)
 	case "quic":
-		proof, err = widths(files[0])
+		proof, err = widths(files[0], constants)
+	case "quic-varint-decode":
+		proof, err = varintDecode(files[0], "ConsumeVarint")
+	case "quic-byte-field":
+		proof, err = varintBytes(files[0])
 	case "urex":
-		proof, err = stream(files)
+		proof, err = stream(files, constants)
 	default:
-		return "", fmt.Errorf("select iox, http2, websocket, websocket-text, quic or urex")
+		return "", fmt.Errorf("select iox, http2, websocket, websocket-text, quic, quic-varint-decode, quic-byte-field or urex")
 	}
 	if err != nil {
 		return "", err
@@ -207,30 +230,44 @@ func outcomeLabels(file *ast.File, labels map[string]string) bool {
 	return unsignedByte && distinct
 }
 
-func unsigned(expr string) (uint64, error) {
-	value, err := types.Eval(token.NewFileSet(), nil, token.NoPos, expr)
-	if err == nil && value.Value != nil && value.Value.Kind() == constant.Int {
-		if n, ok := constant.Uint64Val(value.Value); ok {
+type goConstants struct {
+	types.Info
+}
+
+func targetConstants(ctx context.Context, fset *token.FileSet, files []*ast.File) (string, *goConstants, error) {
+	cmd := process.Command(ctx, "go", "env", "GOARCH")
+	cmd.Env = append(cmd.Environ(), "GOTOOLCHAIN=local")
+	data, err := cmd.Output()
+	if err != nil {
+		return "", nil, fmt.Errorf("go env GOARCH: %w", err)
+	}
+	arch := strings.TrimSpace(string(data))
+	sizes := types.SizesFor("gc", arch)
+	if sizes == nil {
+		return "", nil, fmt.Errorf("unknown Go gc architecture %q", arch)
+	}
+	// Inputs may omit unrelated package declarations. Only use constants
+	// resolved at the matched operands in the supplied files.
+	var constants goConstants
+	constants.Types = make(map[ast.Expr]types.TypeAndValue)
+	constants.Uses = make(map[*ast.Ident]types.Object)
+	config := types.Config{GoVersion: "go1.27", Sizes: sizes, Error: func(error) {}}
+	_, _ = config.Check(files[0].Name.Name, fset, files, &constants.Info)
+	return arch, &constants, nil
+}
+
+func (values *goConstants) unsigned(expr ast.Expr) (uint64, error) {
+	if value := values.Types[expr].Value; value != nil && value.Kind() == constant.Int {
+		if n, ok := constant.Uint64Val(value); ok {
 			return n, nil
 		}
 	}
-	return 0, fmt.Errorf("expected an unsigned 64-bit integer constant, got %q", expr)
+	return 0, fmt.Errorf("expected an unsigned 64-bit integer constant, got %q", syntax(expr))
 }
 
-func widths(file *ast.File) (string, error) {
+func widths(file *ast.File, constants *goConstants) (string, error) {
 	if file.Name.Name != "zqic" {
 		return "", fmt.Errorf("expected package zqic")
-	}
-	maximum := ""
-	for _, d := range file.Decls {
-		if group, ok := d.(*ast.GenDecl); ok && group.Tok == token.CONST {
-			for _, s := range group.Specs {
-				v := s.(*ast.ValueSpec)
-				if len(v.Names) == 1 && v.Names[0].Name == "MaxVarint" && len(v.Values) == 1 && v.Type == nil {
-					maximum = syntax(v.Values[0])
-				}
-			}
-		}
 	}
 	body, err := routine(file, "VarintLen", "func(v uint64) int")
 	if err != nil {
@@ -248,7 +285,7 @@ func widths(file *ast.File) (string, error) {
 	for i, item := range sw.Body.List {
 		arm := item.(*ast.CaseClause)
 		result, _ := returned(arm.Body)
-		n, err := strconv.ParseInt(result, 10, 32)
+		n, err := strconv.ParseInt(result, 0, 32)
 		if err != nil {
 			return "", fmt.Errorf("expected a literal width result")
 		}
@@ -264,11 +301,7 @@ func widths(file *ast.File) (string, error) {
 		if !ok || test.Op != token.LEQ || syntax(test.X) != "v" {
 			return "", fmt.Errorf("expected v <= an integer threshold")
 		}
-		limit := syntax(test.Y)
-		if limit == "MaxVarint" {
-			limit = maximum
-		}
-		bound, err := unsigned(limit)
+		bound, err := constants.unsigned(test.Y)
 		if err != nil {
 			return "", err
 		}

@@ -336,7 +336,7 @@ Usage:
   koto target [-check] [-fuel steps] -bind module.wasm -o bindings.json program.kir
   koto relocate [-check [-host-report target.go.json]] -o resume.json old.kir new.kir
   koto relocate [-check] -pc address -o change.lean old.kir new.kir
-  koto refine -o proof.lean iox|http2|websocket|quic source.go
+  koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go
   koto refine -o proof.lean websocket-text receiver.go [declarations.go ...]
   koto refine -o proof.lean urex stream_backend.go cqe_extended_unix.go cqe_flags_unix.go io_uring_linux.go
   koto refine -layout ranges.json -o proof.lean issuer original.go [revised.go ...]

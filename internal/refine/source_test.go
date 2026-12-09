@@ -35,9 +35,29 @@ func Classify(err error) Outcome {
 var controlBackend string
 
 const quic = `package zqic
+import "encoding/binary"
 const MaxVarint = (1<<62)-1
 func VarintLen(v uint64) int {
  switch { case v <= 63: return 1; case v <= 16383: return 2; case v <= 1073741823: return 4; case v <= MaxVarint: return 8; default: return -1 }
+}
+func ConsumeVarint(b []byte) (uint64, int) {
+ if len(b) == 0 { return 0, 0 }
+ prefix := b[0] >> 6
+ length := 1 << prefix
+ if len(b) < length { return 0, 0 }
+ switch length {
+ case 1: return uint64(b[0] & 0x3f), 1
+ case 2: return uint64(binary.BigEndian.Uint16(b[:2]) & 0x3fff), 2
+ case 4: return uint64(binary.BigEndian.Uint32(b[:4]) & 0x3fffffff), 4
+ case 8: return binary.BigEndian.Uint64(b[:8]) & 0x3fffffffffffffff, 8
+ }
+ return 0, 0
+}
+func consumeVarintBytes(b []byte) ([]byte, int) {
+ length, n := ConsumeVarint(b)
+ if n == 0 || length > uint64(len(b)-n) { return nil, 0 }
+ end := n + int(length)
+ return b[n:end:end], end
 }`
 
 const streamBackend = `package urex
@@ -110,7 +130,7 @@ func TestProtocolPackageName(t *testing.T) {
 			declarations := func(source string) string {
 				t.Helper()
 				data := []byte(source)
-				certificate, err := refine.Certificate(tc.family, refine.Source{Path: tc.file, Data: data})
+				certificate, err := refine.Certificate(t.Context(), tc.family, refine.Source{Path: tc.file, Data: data})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -132,7 +152,7 @@ func TestContinuationOpcodeFiles(t *testing.T) {
 	textReceiver := protocolExample(t, "text.go")
 	receiver := refine.Source{Path: "receiver.go", Data: []byte(strings.Replace(textReceiver, "const OpContinuation = 0", "", 1))}
 	opcodes := refine.Source{Path: "opcodes.go", Data: []byte("package protocol\nconst OpContinuation uint8 = iota")}
-	proof, err := refine.Certificate("websocket-text", receiver, opcodes)
+	proof, err := refine.Certificate(t.Context(), "websocket-text", receiver, opcodes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,19 +161,47 @@ func TestContinuationOpcodeFiles(t *testing.T) {
 			t.Fatalf("certificate omitted digest for %s", src.Path)
 		}
 	}
-	if _, err := refine.Certificate("websocket-text", receiver); err == nil {
+	if _, err := refine.Certificate(t.Context(), "websocket-text", receiver); err == nil {
 		t.Fatal("accepted an unresolved continuation opcode")
 	}
 	opcodes.Data = []byte("package other\nconst OpContinuation = 0")
-	if _, err := refine.Certificate("websocket-text", receiver, opcodes); err == nil {
+	if _, err := refine.Certificate(t.Context(), "websocket-text", receiver, opcodes); err == nil {
 		t.Fatal("accepted an opcode declaration from another package")
+	}
+}
+
+func TestTargetConstants(t *testing.T) {
+	widths := strings.Replace(quic, "v <= 63", "v <= uint64(^uint(0) >> 58)", 1)
+	receiver := protocolExample(t, "text.go")
+	receiver = strings.Replace(receiver, "const OpContinuation = 0", "const OpContinuation = uint8(^uint(0) >> 63)", 1)
+	for _, target := range []struct {
+		arch          string
+		limit, opcode int
+	}{
+		{"386", 0, 0}, {"amd64", 63, 1},
+	} {
+		t.Run(target.arch, func(t *testing.T) {
+			t.Setenv("GOARCH", target.arch)
+			for _, tc := range []struct{ family, source, want string }{
+				{"quic", widths, fmt.Sprintf("if n ≤ %d then 1 else", target.limit)},
+				{"websocket-text", receiver, fmt.Sprintf("def isContinuation (opcode : UInt8) : Bool := opcode == %d\n", target.opcode)},
+			} {
+				proof, err := refine.Certificate(t.Context(), tc.family, refine.Source{Path: "input.go", Data: []byte(tc.source)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(proof, "-- Go target: gc/"+target.arch+"\n") || !strings.Contains(proof, tc.want) {
+					t.Fatalf("%s certificate for %s omitted the target or %q", tc.family, target.arch, tc.want)
+				}
+			}
+		})
 	}
 }
 
 func TestFrameHelperDefer(t *testing.T) {
 	source := protocolExample(t, "text.go")
 	source = strings.Replace(source, "x := &c.input", "func() { defer func() {}() }(); x := &c.input", 1)
-	if _, err := refine.Certificate("websocket-text", refine.Source{Path: "receiver.go", Data: []byte(source)}); err != nil {
+	if _, err := refine.Certificate(t.Context(), "websocket-text", refine.Source{Path: "receiver.go", Data: []byte(source)}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -174,12 +222,16 @@ func TestSourceRecognition(t *testing.T) {
 		{"websocket-text", textReceiver, "x := &c.input", "defer func() { c.messageBytes = 0 }(); x := &c.input"},
 		{"websocket-text", textReceiver, "x.opcode == OpContinuation", "x.opcode != OpContinuation"},
 		{"quic", quic, "<= 63", "< 63"},
+		{"quic-varint-decode", quic, "len(b) < length", "len(b) <= length"},
+		{"quic-varint-decode", quic, "BigEndian.Uint16", "LittleEndian.Uint16"},
+		{"quic-byte-field", quic, "return nil, 0", "return b[:0:0], 0"},
+		{"quic-byte-field", quic, "length > uint64(len(b)-n)", "int(length) > len(b)-n"},
 	} {
-		if _, err := refine.Certificate(tc.family, refine.Source{Path: "input.go", Data: []byte(tc.source)}); err != nil {
+		if _, err := refine.Certificate(t.Context(), tc.family, refine.Source{Path: "input.go", Data: []byte(tc.source)}); err != nil {
 			t.Fatal(err)
 		}
 		change := strings.Replace(tc.source, tc.from, tc.to, 1)
-		if _, err := refine.Certificate(tc.family, refine.Source{Path: "input.go", Data: []byte(change)}); err == nil {
+		if _, err := refine.Certificate(t.Context(), tc.family, refine.Source{Path: "input.go", Data: []byte(change)}); err == nil {
 			t.Fatalf("%s accepted %s", tc.family, tc.to)
 		}
 	}
@@ -192,9 +244,22 @@ func TestStreamRouteGeneration(t *testing.T) {
 		for _, text := range []string{source, extendedCQE, cqeFlags, linuxFlags} {
 			files = append(files, refine.Source{Path: "input.go", Data: []byte(text)})
 		}
-		if _, err := refine.Certificate("urex", files...); err == nil {
+		if _, err := refine.Certificate(t.Context(), "urex", files...); err == nil {
 			t.Fatalf("accepted publication with generation %s", changed)
 		}
+	}
+}
+
+func TestStreamMaskUsesLinuxConstant(t *testing.T) {
+	flags := strings.Replace(cqeFlags, "flags&IORING_CQE_F_MORE", "flags&flags", 1)
+	constants := linuxFlags + "\nconst flags = IORING_CQE_F_MORE"
+	_, err := refine.Certificate(t.Context(), "urex",
+		refine.Source{Path: "stream.go", Data: []byte(streamBackend)},
+		refine.Source{Path: "extended.go", Data: []byte(extendedCQE)},
+		refine.Source{Path: "flags.go", Data: []byte(flags)},
+		refine.Source{Path: "linux.go", Data: []byte(constants)})
+	if err == nil || !strings.Contains(err.Error(), "must resolve to a constant in the Linux flag file") {
+		t.Fatalf("shadowed mask: got %v", err)
 	}
 }
 
@@ -219,7 +284,7 @@ func TestControlContextIdentity(t *testing.T) {
 		for _, text := range inputs {
 			files = append(files, refine.Source{Path: "input.go", Data: []byte(text)})
 		}
-		if _, err := refine.Certificate("urex", files...); err == nil {
+		if _, err := refine.Certificate(t.Context(), "urex", files...); err == nil {
 			t.Fatalf("accepted %s", tc.to)
 		}
 	}
@@ -246,12 +311,61 @@ func TestSourceProofs(t *testing.T) {
 	textReceiver := protocolExample(t, "text.go")
 	host := []string{streamBackend, extendedCQE, cqeFlags, linuxFlags}
 	custody := []string{streamBackend, extendedCQE, cqeFlags, linuxFlags, controlBackend}
+	t.Run("QUIC sender and receiver compose", func(t *testing.T) {
+		src := refine.Source{Path: "varint.go", Data: []byte(strings.Replace(quic, "return 8;", "return 010;", 1))}
+		for _, module := range []struct{ family, name string }{
+			{"quic", "QUICWidth"}, {"quic-varint-decode", "QUICDecode"}, {"quic-byte-field", "QUICField"},
+		} {
+			certificate, err := refine.Certificate(t.Context(), module.family, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := module.name + ".lean"
+			if err := os.WriteFile(filepath.Join(root, source), []byte(certificate), 0600); err != nil {
+				t.Fatal(err)
+			}
+			object := filepath.Join(".lake", "build", "lib", "lean", module.name+".olean")
+			check := exec.CommandContext(t.Context(), "lake", "env", "lean", "-DwarningAsError=true", "-o", object, source)
+			check.Dir = root
+			if output, err := check.CombinedOutput(); err != nil {
+				t.Fatalf("build %s: %v\n%s", module.name, err, output)
+			}
+		}
+		const client = `import QUICWidth
+import QUICDecode
+import QUICField
+open Koto.Protocol.QUIC
+example : extracted 1 = 1 ∧ ConsumeVarint.extracted [0x40, 0x01, 0xff] = (1, 2) := by decide
+example (head : UInt8) (payload suffix : List UInt8) (next : List UInt8 → α)
+    (span : (head :: payload).length = wireBytes head) :
+    next (((head :: payload) ++ suffix).drop (ConsumeVarint.extracted ((head :: payload) ++ suffix)).2) =
+      next suffix := by
+  rw [ConsumeVarint.source_refines, consume_field head payload suffix span, ← span]
+  simp
+example : ConsumeVarintBytes.extracted [0x40, 0, 0xff] 12 = (some ⟨2, 0, 0⟩, 2) ∧
+    ConsumeVarintBytes.extracted [2, 0x78] 12 = (none, 0) := by decide
+example (b : List UInt8) (cap n m : Nat) (valid : b.length ≤ cap) (left right : ByteBorrow)
+    (first : ConsumeVarintBytes.extracted b cap = (some left, n))
+    (second : ConsumeVarintBytes.extracted (b.drop n) (cap - n) = (some right, m)) :
+    left.offset + left.capacity ≤ n + right.offset ∧
+      n + right.offset + right.capacity = n + m ∧ n + m ≤ b.length := by
+  have tailCap : (b.drop n).length ≤ cap - n := by simp only [List.length_drop]; omega
+  rw [ConsumeVarintBytes.source_refines _ _ valid] at first
+  rw [ConsumeVarintBytes.source_refines _ _ tailCap] at second
+  exact borrowBytes_consecutive first second
+`
+		check := exec.CommandContext(t.Context(), "lake", "env", "lean", "-DwarningAsError=true", "--stdin")
+		check.Dir, check.Stdin = root, strings.NewReader(client)
+		if output, err := check.CombinedOutput(); err != nil {
+			t.Fatalf("compose QUIC certificates: %v\n%s", err, output)
+		}
+	})
 	t.Run("certificate axiom audit", func(t *testing.T) {
 		var files []refine.Source
 		for _, src := range host {
 			files = append(files, refine.Source{Path: "input.go", Data: []byte(src)})
 		}
-		proof, err := refine.Certificate("urex", files...)
+		proof, err := refine.Certificate(t.Context(), "urex", files...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -280,6 +394,12 @@ func TestSourceProofs(t *testing.T) {
 			"package protocol\nconst OpContinuation uint8 = 0"}, 1, "uint8 = 0", "uint8 = 1"},
 		{"websocket-text", []string{textReceiver}, 0, "x := &c.input", "const OpContinuation = 1; x := &c.input"},
 		{"quic", []string{quic}, 0, "v <= 63", "v <= 64"},
+		{"quic-varint-decode", []string{quic}, 0, "0x3fff), 2", "0x3ffe), 2"},
+		{"quic-varint-decode", []string{quic}, 0, "0x3fff), 2", "0x3fff), 1"},
+		{"quic-byte-field", []string{quic}, 0, "b[n:end:end]", "b[n:end]"},
+		{"quic-byte-field", []string{quic}, 0, "length > uint64", "length >= uint64"},
+		{"quic-byte-field", []string{quic}, 0, "b[n:end:end], end", "b[n:end:end], n"},
+		{"quic-byte-field", []string{quic}, 0, "0x3fff), 2", "0x3ffe), 2"},
 		{"urex", host, 0, "b.routes.Delete(tok); b.backend.retirePolledContext(cqe)", "b.backend.retirePolledContext(cqe); b.routes.Delete(tok)"},
 		{"urex", []string{legacyStreamBackend, extendedCQE, cqeFlags, linuxFlags}, 0, "if ok", "if !ok"},
 		{"urex", host, 2, "!= 0", "== 0"},
@@ -301,7 +421,7 @@ func TestSourceProofs(t *testing.T) {
 					}
 					files = append(files, refine.Source{Path: "input.go", Data: []byte(text)})
 				}
-				proof, err := refine.Certificate(tc.family, files...)
+				proof, err := refine.Certificate(t.Context(), tc.family, files...)
 				if err != nil {
 					t.Fatal(err)
 				}

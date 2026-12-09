@@ -17,6 +17,55 @@ import (
 	"code.hybscloud.com/koto/internal/gogen"
 )
 
+func TestGenericHostMethodAtEndpointCalls(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	p := program(t, "session !Bool.!Bool.end; send true; send false; close; return ();")
+	b := binding(t, p)
+	code, err := gogen.Generate(p, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const host = `package host
+type Ballot bool
+type Host struct{}
+func (*Host) SendBool[T %s](value T) (uint64, error) { return 1, nil }
+func (*Host) Close() (uint64, error) { return 0, nil }
+func localVote(h *Host, ballot Ballot) { h.SendBool(ballot) }
+`
+	for _, tc := range []struct{ constraint, argument string }{
+		{"~bool", "bool"},
+		{"Ballot", "test.local/vote.Ballot"},
+	} {
+		t.Run(tc.constraint, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, data := range map[string]string{
+				"go.mod":     "module test.local/vote\ngo 1.27\n",
+				"host.go":    fmt.Sprintf(host, tc.constraint),
+				"machine.go": string(code),
+			} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Both declarations accept the generated Boolean literals in Go.
+			cmd := exec.CommandContext(t.Context(), "go", "build", ".")
+			cmd.Dir = dir
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("Go build: %v\n%s", err, output)
+			}
+			evidence, err := gogen.CheckHost(t.Context(), dir, "machine.go", code, b)
+			want := "func(value " + tc.argument + ") (uint64, error)"
+			if tc.argument == "bool" {
+				if err != nil || evidence.Methods["send.bool"] != want {
+					t.Fatalf("send.bool signature = %q, want %q: %v", evidence.Methods["send.bool"], want, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "incompatible signature "+want+" for send.bool") {
+				t.Fatalf("want rejection of %s for send.bool, got %v", want, err)
+			}
+		})
+	}
+}
+
 func TestHostBuildCorrespondence(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	p := program(t, "session end; close; return ();")

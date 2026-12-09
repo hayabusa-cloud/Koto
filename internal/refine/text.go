@@ -80,7 +80,7 @@ func textConstants(pattern, actual *ast.BlockStmt) (*strings.Replacer, error) {
 	}
 }
 
-func websocketText(fset *token.FileSet, files []*ast.File) (string, error) {
+func websocketText(fset *token.FileSet, files []*ast.File, constants *goConstants) (string, error) {
 	file := files[0]
 	for _, other := range files[1:] {
 		if other.Name.Name != file.Name.Name {
@@ -111,7 +111,7 @@ func websocketText(fset *token.FileSet, files []*ast.File) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	charge, err := frameAdmission(fset, files)
+	charge, err := frameAdmission(fset, file, constants)
 	if err != nil {
 		return "", err
 	}

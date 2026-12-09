@@ -238,6 +238,13 @@ package defines an unexported method named `close`, the binding `"close": "close
 lets the generated machine call it as `host.close()`. Inside that method, Go's
 built-in `close(ch)` still closes a channel. [Go method declarations](https://go.dev/ref/spec#Method_declarations)
 
+A generic method can implement an action when Go infers the required signature
+at every call in the generated endpoint. For example, if the host declares
+`Vote[T ~bool](value T) (uint64, error)`, the call `host.Vote(true)` selects
+`bool` and satisfies `send.bool`. The host can use the same method with a named
+`Ballot` type elsewhere. The compilation record stores the signature selected
+by the endpoint. [Go type inference](https://go.dev/ref/spec#Type_inference)
+
 The checker rejects wrong signatures, promoted methods, interface hosts, and
 package declarations that shadow the predeclared names used by the generated
 code. Go type-checks each method body. The endpoint proof assumes that each

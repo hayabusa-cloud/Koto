@@ -10,7 +10,7 @@ import (
 	"math"
 )
 
-func masking(file *ast.File) (string, error) {
+func masking(file *ast.File, constants *goConstants) (string, error) {
 	body, err := routine(file, "MaskPayload", "func(data []byte, key [4]byte)")
 	if err != nil {
 		return "", err
@@ -34,7 +34,7 @@ func masking(file *ast.File) (string, error) {
 	if !ok || index.Op != token.AND || syntax(index.X) != "i" {
 		return "", fmt.Errorf("expected the index modulo a power of two")
 	}
-	mask, err := unsigned(syntax(index.Y))
+	mask, err := constants.unsigned(index.Y)
 	if err != nil {
 		return "", err
 	}
@@ -101,7 +101,7 @@ func guardResult(s ast.Stmt, condition string) (string, error) {
 	return windowStatus(branch)
 }
 
-func windows(file *ast.File) (string, error) {
+func windows(file *ast.File, constants *goConstants) (string, error) {
 	hasSize := false
 	for _, decl := range file.Decls {
 		group, ok := decl.(*ast.GenDecl)
@@ -168,7 +168,7 @@ func windows(file *ast.File) (string, error) {
 	if !ok || cmp.Op != token.GTR || syntax(cmp.X) != "newSize" {
 		return "", fmt.Errorf("expected signed maximum-window comparison")
 	}
-	bound, err := unsigned(syntax(cmp.Y))
+	bound, err := constants.unsigned(cmp.Y)
 	if err != nil || bound > math.MaxInt64 {
 		return "", fmt.Errorf("invalid signed window limit")
 	}

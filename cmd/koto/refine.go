@@ -26,7 +26,7 @@ func refineSource(args []string) error {
 	timeout := flags.Duration("timeout", 2*time.Minute, "proof-checking timeout")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Println("Usage: koto refine -o proof.lean iox|http2|websocket|quic source.go")
+			fmt.Println("Usage: koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go")
 			fmt.Println("       koto refine -o proof.lean websocket-text receiver.go [declarations.go ...]")
 			fmt.Println("       koto refine -o proof.lean urex stream_backend.go cqe_extended_unix.go cqe_flags_unix.go io_uring_linux.go [backend.go]")
 			fmt.Println("       koto refine -layout ranges.json -o proof.lean issuer original.go [revised.go ...]")
@@ -77,7 +77,7 @@ func refineSource(args []string) error {
 	if *layout != "" {
 		return fmt.Errorf("-layout applies to issuer refinement")
 	}
-	certificate, err := refine.Certificate(flags.Arg(0), inputs...)
+	certificate, err := refine.Certificate(ctx, flags.Arg(0), inputs...)
 	if err != nil {
 		return err
 	}

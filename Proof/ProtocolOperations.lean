@@ -1,6 +1,6 @@
 import Std
 
-/-! Mathematical contracts for three concrete protocol operations.
+/-! Mathematical contracts for selected protocol operations.
     The correspondence record identifies the Go functions and host assumptions. -/
 namespace Koto.Protocol
 
@@ -178,6 +178,119 @@ theorem choose_least (n : Nat) (w : Width) :
 theorem choose_none (n : Nat) : choose n = none ↔ 2 ^ 62 ≤ n := by
   unfold choose
   split <;> repeat' first | split | (solve | simp_all | omega | simp_all <;> omega)
+
+/-- The first byte declares the wire width, including any leading zeroes in the payload. -/
+def wireBytes (head : UInt8) : Nat := 2 ^ (head.toNat / 64)
+
+theorem wireBytes_cases (head : UInt8) :
+    wireBytes head = 1 ∨ wireBytes head = 2 ∨ wireBytes head = 4 ∨ wireBytes head = 8 := by
+  have bound := head.toNat_lt
+  have tags : head.toNat / 64 = 0 ∨ head.toNat / 64 = 1 ∨
+      head.toNat / 64 = 2 ∨ head.toNat / 64 = 3 := by omega
+  rcases tags with h | h | h | h <;> simp [wireBytes, h]
+
+theorem wireBytes_shift (head : UInt8) : 1 <<< (head.toNat >>> 6) = wireBytes head := by
+  simp [wireBytes, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
+
+def bigEndian (bytes : List UInt8) : Nat :=
+  bytes.foldl (fun n b => 256 * n + b.toNat) 0
+
+/-- Read the declared field in network order and discard its two width bits. -/
+def consume : List UInt8 → Nat × Nat
+  | [] => (0, 0)
+  | head :: tail =>
+    let n := wireBytes head
+    if (head :: tail).length < n then (0, 0)
+    else (bigEndian ((head :: tail).take n) % 2 ^ (8 * n - 2), n)
+
+theorem consume_incomplete (head : UInt8) (tail : List UInt8) :
+    (consume (head :: tail)).2 = 0 ↔ (head :: tail).length < wireBytes head := by
+  have positive : 0 < wireBytes head := Nat.two_pow_pos _
+  simp only [consume]
+  split <;> simp_all <;> omega
+
+/-- A complete field consumes exactly its declared span and leaves any suffix for the caller. -/
+theorem consume_field (head : UInt8) (payload suffix : List UInt8)
+    (span : (head :: payload).length = wireBytes head) :
+    consume ((head :: payload) ++ suffix) =
+      (bigEndian (head :: payload) % 2 ^ (8 * wireBytes head - 2), wireBytes head) := by
+  have enough : ¬ ((head :: payload) ++ suffix).length < wireBytes head := by
+    rw [List.length_append, span]
+    omega
+  change (if ((head :: payload) ++ suffix).length < wireBytes head then _ else _) = _
+  rw [ite_eq_right enough]
+  exact congrArg (fun bs => (bigEndian bs % 2 ^ (8 * wireBytes head - 2), wireBytes head))
+    (List.take_left' span)
+
+theorem consume_span_le (input : List UInt8) : (consume input).2 ≤ input.length := by
+  cases input with
+  | nil => decide
+  | cons head tail => simp only [consume]; split <;> simp_all
+
+/-- A slice of the original input, described relative to its first byte. -/
+structure ByteBorrow where
+  offset : Nat
+  size : Nat
+  capacity : Nat
+  deriving DecidableEq, Repr
+
+/-- A missing field returns nil and zero. A complete field borrows only its payload. -/
+def borrowBytes (input : List UInt8) : Option ByteBorrow × Nat :=
+  let (size, width) := consume input
+  if 0 < width ∧ width + size ≤ input.length then
+    (some ⟨width, size, size⟩, width + size)
+  else (none, 0)
+
+/-- A complete length prefix and its payload determine the borrow for every following suffix. -/
+theorem borrowBytes_complete (head : UInt8) (digits payload suffix : List UInt8)
+    (span : (head :: digits).length = wireBytes head)
+    (size : bigEndian (head :: digits) % 2 ^ (8 * wireBytes head - 2) = payload.length) :
+    borrowBytes ((head :: digits) ++ (payload ++ suffix)) =
+      (some ⟨(head :: digits).length, payload.length, payload.length⟩,
+       (head :: digits).length + payload.length) := by
+  rw [borrowBytes, consume_field head digits (payload ++ suffix) span, size, ← span]
+  simp [Nat.add_assoc]
+  omega
+
+theorem borrowBytes_incomplete (input : List UInt8) :
+    borrowBytes input = (none, 0) ↔
+      (consume input).2 = 0 ∨ input.length < (consume input).2 + (consume input).1 := by
+  unfold borrowBytes
+  cases consume input with
+  | mk size width => dsimp only; split <;> simp_all <;> omega
+
+/-- The remaining input bounds both the Go int conversion and the addition on success. -/
+theorem borrowBytes_int_bounds (input : List UInt8) (intMax : Nat) (fit : input.length ≤ intMax)
+    (available : (consume input).1 ≤ input.length - (consume input).2) :
+    (consume input).1 ≤ intMax ∧ (consume input).2 + (consume input).1 ≤ intMax := by
+  have := consume_span_le input
+  omega
+
+/-- The slice ends at the next field even if the original input has additional capacity. -/
+theorem borrowBytes_partition {input : List UInt8} {view : ByteBorrow} {used : Nat}
+    (read : borrowBytes input = (some view, used)) :
+    view.capacity = view.size ∧ view.offset + view.size = used ∧ 0 < used ∧ used ≤ input.length ∧
+      input.take view.offset ++ ((input.drop view.offset).take view.size ++ input.drop used) = input := by
+  simp only [borrowBytes] at read
+  split at read
+  · rename_i fits
+    simp only [Prod.mk.injEq, Option.some.injEq] at read
+    obtain ⟨rfl, rfl⟩ := read
+    refine ⟨rfl, rfl, by omega, fits.2, ?_⟩
+    dsimp only
+    rw [← List.drop_drop, List.take_append_drop, List.take_append_drop]
+  · simp at read
+
+/-- Reading from the remaining input keeps both borrowed ranges disjoint, even after reslicing. -/
+theorem borrowBytes_consecutive {input : List UInt8} {left right : ByteBorrow} {used spent : Nat}
+    (first : borrowBytes input = (some left, used))
+    (second : borrowBytes (input.drop used) = (some right, spent)) :
+    left.offset + left.capacity ≤ used + right.offset ∧
+      used + right.offset + right.capacity = used + spent ∧ used + spent ≤ input.length := by
+  obtain ⟨leftCap, leftEnd, _, leftBound, _⟩ := borrowBytes_partition first
+  obtain ⟨rightCap, rightEnd, _, rightBound, _⟩ := borrowBytes_partition second
+  simp only [List.length_drop] at rightBound
+  omega
 
 end QUIC
 end Koto.Protocol

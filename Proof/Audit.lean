@@ -459,6 +459,16 @@ private def required : List Name :=
   , ``Protocol.WebSocket.Text.frame_completion
   , ``Protocol.QUIC.choose_least
   , ``Protocol.QUIC.choose_none
+  , ``Protocol.QUIC.wireBytes_cases
+  , ``Protocol.QUIC.wireBytes_shift
+  , ``Protocol.QUIC.consume_incomplete
+  , ``Protocol.QUIC.consume_field
+  , ``Protocol.QUIC.consume_span_le
+  , ``Protocol.QUIC.borrowBytes_complete
+  , ``Protocol.QUIC.borrowBytes_incomplete
+  , ``Protocol.QUIC.borrowBytes_int_bounds
+  , ``Protocol.QUIC.borrowBytes_partition
+  , ``Protocol.QUIC.borrowBytes_consecutive
   , ``EndpointTarget.step_position
   , ``EndpointReplacement.unique_residual
   , ``EndpointReplacement.same_offer

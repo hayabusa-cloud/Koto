@@ -206,7 +206,11 @@ func CheckHost(ctx context.Context, dir, output string, code []byte, binding Bin
 	if root.Module != nil && root.Module.GoVersion != "" {
 		config.GoVersion = "go" + root.Module.GoVersion
 	}
-	pkg, err := config.Check(root.ImportPath, fset, files, nil)
+	info := types.Info{
+		Types:      make(map[ast.Expr]types.TypeAndValue),
+		Selections: make(map[*ast.SelectorExpr]*types.Selection),
+	}
+	pkg, err := config.Check(root.ImportPath, fset, files, &info)
 	if err != nil {
 		return evidence, fmt.Errorf("host typing: %w", err)
 	}
@@ -227,14 +231,16 @@ func CheckHost(ctx context.Context, dir, output string, code []byte, binding Bin
 	if _, isInterface := named.Underlying().(*types.Interface); isInterface {
 		return evidence, fmt.Errorf("host interfaces are not admitted")
 	}
+	signatures, err := hostCallSignatures(generated, types.NewPointer(named), &info)
+	if err != nil {
+		return evidence, err
+	}
 	evidence = HostEvidence{Package: root.ImportPath, Methods: make(map[string]string), Sources: sources, GOOS: target.GOOS, GOARCH: target.GOARCH}
 	for key, method := range binding.Methods {
-		member, indices, _ := types.LookupFieldOrMethod(types.NewPointer(named), true, pkg, method)
-		function, ok := member.(*types.Func)
-		if !ok || len(indices) != 1 {
-			return evidence, fmt.Errorf("%s must be a direct concrete host method", method)
+		sig := signatures[method]
+		if sig == nil {
+			return evidence, fmt.Errorf("generated endpoint has no call to host method %s", method)
 		}
-		sig := function.Type().(*types.Signature)
 		var parameters []types.Type
 		if key == "send.bool" {
 			parameters = []types.Type{types.Typ[types.Bool]}
@@ -252,6 +258,33 @@ func CheckHost(ctx context.Context, dir, output string, code []byte, binding Bin
 		return evidence, err
 	}
 	return evidence, nil
+}
+
+// A generic method can have different instances in the host's own code.
+// Only calls in the generated endpoint supply evidence for its bindings.
+func hostCallSignatures(target *ast.File, receiver types.Type, info *types.Info) (map[string]*types.Signature, error) {
+	signatures := make(map[string]*types.Signature)
+	for node := range ast.Preorder(target) {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		method, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || !ident(method.X, "host") {
+			continue
+		}
+		name := method.Sel.Name
+		selection := info.Selections[method]
+		if selection == nil || selection.Kind() != types.MethodVal || len(selection.Index()) != 1 || !types.Identical(selection.Recv(), receiver) {
+			return nil, fmt.Errorf("%s must be a direct concrete host method", name)
+		}
+		sig := info.TypeOf(method).(*types.Signature)
+		if previous := signatures[name]; previous != nil && !types.Identical(previous, sig) {
+			return nil, fmt.Errorf("host method %s has different signatures at endpoint calls", name)
+		}
+		signatures[name] = sig
+	}
+	return signatures, nil
 }
 
 // Keep Go's package-relative names even when several names select one file.

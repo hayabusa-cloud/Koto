@@ -6,10 +6,8 @@ package refine
 import (
 	"fmt"
 	"go/ast"
-	"go/constant"
 	"go/parser"
 	"go/token"
-	"go/types"
 	"math"
 	"strings"
 )
@@ -53,20 +51,6 @@ func upperComparison(expr ast.Expr) (*ast.BinaryExpr, string, error) {
 	return nil, "", fmt.Errorf("expected an upper-bound comparison")
 }
 
-func continuationOpcode(fset *token.FileSet, files []*ast.File, operand ast.Expr) (uint8, error) {
-	// The supplied files can omit unrelated parts of the package. Ask Go for
-	// the constant at this use, where a local declaration can shadow a package name.
-	info := types.Info{Types: make(map[ast.Expr]types.TypeAndValue)}
-	config := types.Config{GoVersion: "go1.27", Error: func(error) {}}
-	_, _ = config.Check(files[0].Name.Name, fset, files, &info)
-	if v := info.Types[operand].Value; v != nil && v.Kind() == constant.Int {
-		if n, ok := constant.Uint64Val(v); ok && n <= math.MaxUint8 {
-			return uint8(n), nil
-		}
-	}
-	return 0, fmt.Errorf("continuation opcode %s must resolve to a constant byte in the supplied files", syntax(operand))
-}
-
 func receiverDefer(prefix []ast.Stmt) *ast.DeferStmt {
 	var deferred *ast.DeferStmt
 	ast.Inspect(&ast.BlockStmt{List: prefix}, func(node ast.Node) bool {
@@ -81,8 +65,8 @@ func receiverDefer(prefix []ast.Stmt) *ast.DeferStmt {
 	return deferred
 }
 
-func frameAdmission(fset *token.FileSet, files []*ast.File) (string, error) {
-	body, err := method(files[0], "c *Conn", "parseHeader", "func() error")
+func frameAdmission(fset *token.FileSet, file *ast.File, constants *goConstants) (string, error) {
+	body, err := method(file, "c *Conn", "parseHeader", "func() error")
 	if err != nil {
 		return "", err
 	}
@@ -130,9 +114,9 @@ func frameAdmission(fset *token.FileSet, files []*ast.File) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		opcode, err := continuationOpcode(fset, files, tag.Y)
-		if err != nil {
-			return "", err
+		opcode, err := constants.unsigned(tag.Y)
+		if err != nil || opcode > math.MaxUint8 {
+			return "", fmt.Errorf("continuation opcode %s must resolve to a constant byte in the supplied files", syntax(tag.Y))
 		}
 		// Match the unchanged control flow around the three extracted operands.
 		tag.Y = &ast.BasicLit{Kind: token.INT, Value: "0"}

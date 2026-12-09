@@ -17,7 +17,7 @@ proofs depend only on Koto's Lean definitions. [Host mapping](../realization/lif
 
 `koto refine` reads four Go files selected by the Linux build. It checks the wrapper on the copied extended CQE, extracts the flag predicate and constant, and translates the publication, route deletion and retirement calls in both stream-backend branches. Lean checks the predicate for every 32-bit flag word against bit 1 in the Linux UAPI. The source extractor and its interpretation of the selected Go syntax remain trusted. [Linux 6.18 UAPI](https://github.com/torvalds/linux/blob/v6.18/include/uapi/linux/io_uring.h) · [liburing multishot manual](https://github.com/axboe/liburing/blob/master/man/io_uring_multishot.7)
 
-The input digests below identify `urex v0.1.0` and `uring v0.1.1`.
+The input digests below identify `urex v0.1.0` and `uring v0.1.1`. The mask in the flag test must resolve to a constant declared in the supplied Linux constants file. Koto evaluates it for the architecture selected by `go env GOARCH` and records that target with the digests.
 
 | Input in command order | Source SHA-256 |
 |---|---|
