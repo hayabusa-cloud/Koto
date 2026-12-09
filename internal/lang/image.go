@@ -26,10 +26,23 @@ type Endpoint struct {
 }
 
 func ReadEndpoint(path string, data []byte) (Endpoint, error) {
-	if filepath.Ext(path) != ".kir" {
-		p, err := Parse(path, bytes.NewReader(data))
-		return Endpoint{Program: p, Source: string(data)}, err
+	if filepath.Ext(path) == ".kir" {
+		return readEndpointImage(path, data)
 	}
+	p, err := Parse(path, bytes.NewReader(data))
+	return Endpoint{Program: p, Source: string(data)}, err
+}
+
+// ReadEndpointStream recognizes an image by its opening JSON array.
+// Endpoint source starts with a declaration, statement, or comment.
+func ReadEndpointStream(data []byte) (Endpoint, error) {
+	if bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("[")) {
+		return readEndpointImage("-", data)
+	}
+	return ReadEndpoint("-", data)
+}
+
+func readEndpointImage(path string, data []byte) (Endpoint, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
 	var form []any

@@ -75,6 +75,8 @@ and traces require `elan` and the installed toolchain in
 
 Use a `.kir` input with `compile`, `verify`, `trace` or a manifest role to preserve the supplied graph layout. The saved companion can also replay the image directly with Lean. [Portable endpoint IR](realization/endpoint-ir.md)
 
+`check`, `ir`, `compile`, `verify`, and `trace` accept `-` to read one endpoint from standard input. For example, `koto ir -o referee.kir - < referee.koto` exports a checked graph, and `koto check -json - < referee.kir` checks the supplied instruction addresses. The JSON report names the input `-` and hashes the exact bytes it received.
+
 `refine` accepts single-file iox, HTTP/2, WebSocket and QUIC operations. For a WebSocket text receiver, pass any additional Go files that define its continuation opcode after the receiver file. The urex mode follows the completion flag through stream publication and retirement across four Linux build inputs. An optional fifth file checks when the backend hands back a completed context with outstanding control references. [Operation inputs](refs/protocols.md#supported-go-operations) · [Stream and custody inputs](refs/lifetimes.md#stream-completion-refinement)
 
 Use `koto help <command>` or `koto-validate -h` for flags. Put flags before the

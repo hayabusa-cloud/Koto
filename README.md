@@ -39,6 +39,7 @@ Install Go 1.27 or newer and [elan](https://lean-lang.org/install/). From the re
 ```sh
 elan toolchain install "$(cat lean-toolchain)"
 GOWORK=off go install ./cmd/koto ./cmd/koto-validate
+koto guide
 koto doctor
 ```
 

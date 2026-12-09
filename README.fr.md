@@ -39,6 +39,7 @@ Installez Go 1.27 ou une version ultérieure, ainsi qu’[elan](https://lean-lan
 ```sh
 elan toolchain install "$(cat lean-toolchain)"
 GOWORK=off go install ./cmd/koto ./cmd/koto-validate
+koto guide
 koto doctor
 ```
 

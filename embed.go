@@ -15,3 +15,9 @@ var proofFiles embed.FS
 
 // ProofFiles returns the mathematical library, audit, and pinned build inputs.
 func ProofFiles() fs.FS { return proofFiles }
+
+//go:embed AGENTS.md
+var agentGuide string
+
+// AgentGuide returns the user and agent instructions shipped with this compiler.
+func AgentGuide() string { return agentGuide }

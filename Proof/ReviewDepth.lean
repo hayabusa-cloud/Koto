@@ -127,17 +127,25 @@ private theorem run (g : Graph A Q) (p : Probe A) (q : Option Q) (s : Option (Fi
 private def counts (limit : Nat) : Enumeration (Option (Fin (limit+1))) :=
   (⟨List.finRange _,List.mem_finRange⟩ : Enumeration (Fin (limit+1))).option
 
-/-- Return a finite cut on which this number of quiet replies still leaves a
-    close due. The state records remaining reviews, an awaited exit, or a due close. -/
+/-- Find a cut with at least `n` reviews before a stop or return. Zero asks
+    whether such an exit exists even without a preceding review. -/
+def findingAt [DecidableEq Q] (alphabet : Enumeration A) (g : Graph A Q) (p : Probe A) (n : Nat) : Option (Search.Finding A) :=
+  Search.inspect alphabet (g.states.option.pair (counts n)) (advance g p)
+    (some g.initial,some ⟨n,Nat.lt_succ_self _⟩) (fun s b => g.visible s.1 b && due s.2 b)
+
+theorem findingAt_none [DecidableEq Q] (alphabet : Enumeration A) (g : Graph A Q) (p : Probe A) (n : Nat) :
+    findingAt alphabet g p n = none ↔ ¬Possible g p n g.initial := by
+  simp only [findingAt,Search.inspect_none,run,counted,Option.elim_some,Possible,not_exists,not_and,Bool.not_eq_true]
+  apply forall_congr'; intro w; apply forall_congr'; intro b
+  cases g.visible (w.foldl g.step (some g.initial)) b <;> cases exposed p n w b <;> decide
+
+/-- The first `skip` reviews have quiet replies. The next review can owe a close. -/
 def finding [DecidableEq Q] (alphabet : Enumeration A) (g : Graph A Q) (p : Probe A) (skip : Nat) : Option (Search.Finding A) :=
-  Search.inspect alphabet (g.states.option.pair (counts (skip+1))) (advance g p)
-    (some g.initial,some ⟨skip+1,Nat.lt_succ_self _⟩) (fun s b => g.visible s.1 b && due s.2 b)
+  findingAt alphabet g p (skip+1)
 
 theorem finding_none [DecidableEq Q] (alphabet : Enumeration A) (g : Graph A Q) (p : Probe A) (skip : Nat) :
-    finding alphabet g p skip = none ↔ ¬Possible g p (skip+1) g.initial := by
-  simp only [finding,Search.inspect_none,run,counted,Option.elim_some,Possible,not_exists,not_and,Bool.not_eq_true]
-  apply forall_congr'; intro w; apply forall_congr'; intro b
-  cases g.visible (w.foldl g.step (some g.initial)) b <;> cases exposed p (skip+1) w b <;> decide
+    finding alphabet g p skip = none ↔ ¬Possible g p (skip+1) g.initial :=
+  findingAt_none alphabet g p (skip+1)
 
 theorem finding_some [DecidableEq Q] (alphabet : Enumeration A) (g : Graph A Q) (p : Probe A) (skip : Nat)
     (r : R p.review) {d : Search.Finding A} (hit : finding alphabet g p skip = some d) :

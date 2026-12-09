@@ -39,6 +39,7 @@ koto link examples/penalty-kick/round.json
 ```sh
 elan toolchain install "$(cat lean-toolchain)"
 GOWORK=off go install ./cmd/koto ./cmd/koto-validate
+koto guide
 koto doctor
 ```
 

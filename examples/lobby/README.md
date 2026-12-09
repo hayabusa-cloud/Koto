@@ -451,6 +451,8 @@ Consider a different edit that asks for a second vote and then waits. A shallow 
 
 Now let the old ballot withdraw after one vote or wait after two. An edit permits withdrawal after the second vote as well. The checker answers the first vote quietly, then installs a deep referee that owes a close when the second vote's resumption exits. It replays both old branches and the new withdrawal. The two graphs themselves determine which vote to test. [Branched ballot and receiver](referee/cycle.lean)
 
+A separately authored ballot stage may withdraw or keep waiting. Allow it to return and its own vote count remains zero, but another author's voting stage can now run. The checker supplies a caller that asks one vote before the edit and one afterward. The new path reaches the second vote and returns with a close due. If the original stage can already withdraw after arbitrarily many votes, the same return edit preserves every discard decision for this review receiver. [Composing voting stages](referee/cycle.lean)
+
 The example sends the three slots in one byte over a bounded session. The successor tests the pending ballot, either discards it or resumes it once, and records each request it actually sees. Lean replays the observations from the installed handlers. [Session example](cycle_test.go)
 
 ```sh

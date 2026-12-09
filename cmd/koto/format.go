@@ -36,7 +36,6 @@ func formatSource(args []string) error {
 	if *write && path == "-" {
 		return fmt.Errorf("fmt -w requires a source file, not standard input")
 	}
-	var source []byte
 	var err error
 	var info os.FileInfo
 	if *write {
@@ -48,11 +47,7 @@ func formatSource(args []string) error {
 			return fmt.Errorf("fmt -w requires a regular file: %s", path)
 		}
 	}
-	if path == "-" {
-		source, err = io.ReadAll(os.Stdin)
-	} else {
-		source, err = os.ReadFile(path)
-	}
+	source, err := readInput(path)
 	if err != nil {
 		return err
 	}

@@ -143,6 +143,25 @@ F v                                    ↦  e[F/f, v/x]  (β-FIX)
 ```
 
 All substitutions are capture-avoiding and respect linear variables in `Θ`.
+At a use typed by one of the four guarded `check` borrow rules, substitution
+projects the saved policy. For a constructed value the equations are
+
+```text
+check(x,c)[guardReq(r,v)/x]      = need(c,r)
+check(x,c)[guardReqExpr(q,v)/x]  = needExpr(c,q)
+check(x,c)[guardRule(h,v)/x]     = checkRule(c,h)
+check(x,c)[guardRuleExpr(h,v)/x] = checkRuleExpr(c,h)
+```
+
+The guard fields are already values. The context argument is evaluated at the
+original inspection site. In a simultaneous substitution the other bindings
+also act on that argument. Substituting an owned name `y` for `x` transfers
+the borrow premise to `y`. Consuming uses receive the whole substituted value.
+For example, binding `x = guardReq(r,ballot)` in
+`let passed = check(x,c) in x` leaves `let passed = need(c,r) in guardReq(r,ballot)`.
+The guard test retains its result and the return carries the ballot once.
+[Borrow rules](typing/coeffects.md#ii9--coeffects-comonads-and-commands) · [Substitution proof](Proof/GuardRead.lean)
+
 The two substitutions in `β-FIX` are simultaneous. Both replace variables
 with values, including when a use occurs under `Λ` or in `pure`. The recursive
 closure itself is a value. One application counts as one unfolding at its
@@ -571,9 +590,15 @@ needExpr(c, reqAll(χ₁,…,χₙ))             ↦  ∧ᵢ needExpr(c, χᵢ) 
 needExpr(c, reqAny(χ₁,…,χₙ))             ↦  ∨ᵢ needExpr(c, χᵢ) (CR-ANY)
 needExpr(c, reqNot χ)                    ↦  ¬ needExpr(c, χ)   (CR-NOT)
 needExpr(c, exprPullback(f, χ))          ↦  needExpr(f(c), χ)  (CR-PULLBACK-E)
-quoteReq r                               ↦  reqAtom[τ_c](r)    (CR-QUOTE-ATOM)
-  when r:Req[τ_c] is a closed total value
+quoteReq r  ↦  reqAtom[τ_c](λc:τ_c. need(c,r))                (CR-QUOTE-ATOM)
+  when r:Req[τ_c] is a closed total value and c is fresh
 ```
+
+The atom takes an ambient value and tests the saved requirement with
+`need`. For example, testing the quotation of `reflectReq reqTrue[Unit]`
+at `()` returns `true` by function application, `CR-REFLECT` and
+`CR-TRUE`. Totality of the requirement supplies the atom's totality premise.
+The Go adapter stores its non-nil predicate directly. [Quotation and observation](Proof/RequirementQuote.lean)
 
 Contextual eliminators reduce only after their context argument is explicit:
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -29,7 +30,7 @@ func TestToolingWithoutToolchains(t *testing.T) {
 		err := cmd.Run()
 		return stdout.String(), stderr.String(), err
 	}
-	for _, command := range []string{"fmt", "doctor", "ir", "target", "relocate", "refine", "check", "compile", "verify", "trace"} {
+	for _, command := range []string{"guide", "fmt", "doctor", "ir", "target", "relocate", "refine", "check", "compile", "verify", "trace"} {
 		for _, args := range [][]string{{"help", command}, {command, "--help"}} {
 			out, diagnostic, err := run("", args...)
 			if err != nil || diagnostic != "" || !strings.Contains(out, "Usage: koto "+command) {
@@ -37,10 +38,20 @@ func TestToolingWithoutToolchains(t *testing.T) {
 			}
 		}
 	}
+	guide, err := os.ReadFile(filepath.Join("..", "..", "AGENTS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, diagnostic, err := run("", "guide"); err != nil || diagnostic != "" || out != string(guide) {
+		t.Fatalf("packaged guide differs from AGENTS.md: %v; %s", err, diagnostic)
+	}
 	source := "// sample\nsession none;return();"
 	want := "// sample\nsession none;\nreturn ();\n"
 	if out, diagnostic, err := run(source, "fmt", "-"); err != nil || out != want || diagnostic != "" {
 		t.Fatalf("stdin formatting: %v; %q; %s", err, out, diagnostic)
+	}
+	if out, diagnostic, err := run(" \r\n[]", "check", "-json", "-"); err == nil || out != "" || !strings.Contains(diagnostic, "-: expected one koto/ir/1 image") {
+		t.Fatalf("malformed image on stdin: %v; %q; %s", err, out, diagnostic)
 	}
 	path := filepath.Join(t.TempDir(), "source.koto")
 	if err := os.WriteFile(path, []byte(source), 0640); err != nil {
@@ -139,8 +150,8 @@ func TestCheckedSourceReportAndDoctor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("check JSON: %v\n%s", err, output)
 	}
-	var record struct {
-		Format               string
+	type checkReport struct {
+		Format, Source       string
 		SourceSHA256         string `json:"source_sha256"`
 		Actions              int
 		Result               lang.Value
@@ -149,11 +160,24 @@ func TestCheckedSourceReportAndDoctor(t *testing.T) {
 		Proof                verify.Evidence
 		Checked, Assumptions []string
 	}
+	var record checkReport
 	if err := json.Unmarshal(output, &record); err != nil {
 		t.Fatal(err)
 	}
 	if record.Format != "koto/check/1" || record.SourceSHA256 != verify.Digest(source) || record.Actions != 1 || record.Result != (lang.Value{Type: lang.Bool}) || len(record.Required) != 1 || record.Required[0] != "send.bool" || len(record.Residual.Resources) != 1 || record.Residual.Resources[0].Name != "payload" || !record.Residual.HasSession || len(record.Residual.Session) != 1 || record.Residual.Session[0] != (lang.SessionAction{Type: lang.Unit}) || record.Proof.CertificateSHA256 == "" || record.Proof.InputsSHA256 == "" || len(record.Checked) == 0 || len(record.Assumptions) == 0 {
 		t.Fatalf("incomplete source report: %s", output)
+	}
+	cmd = proofCommand(t, binary, "check", "-json", "-")
+	cmd.Dir = dir
+	cmd.Stdin = bytes.NewReader(source)
+	output, err = cmd.CombinedOutput()
+	var piped checkReport
+	if err != nil || json.Unmarshal(output, &piped) != nil || piped.Source != "-" || record.Source != path {
+		t.Fatalf("stdin check: %v\n%s", err, output)
+	}
+	piped.Source = record.Source
+	if !reflect.DeepEqual(piped, record) {
+		t.Fatalf("stdin and file reports differ: %#v, %#v", piped, record)
 	}
 	before := append([]byte(nil), source...)
 	after, err := os.ReadFile(path)

@@ -329,6 +329,92 @@ private def replaySelectedVote : Bool := Id.run do
 
 #guard replaySelectedVote
 
+/-- One author supplies a callback that allows withdrawal. Another author
+    supplies the next voting stage. Can an edit now return into that stage? -/
+private def reviewStage (repeatVotes mayReturn : Bool) : Graph RoundRequest Unit where
+  states := ⟨[()],by simp⟩
+  initial := ()
+  next _ a := if a == .withdraw || repeatVotes then some () else none
+  returns _ := mayReturn
+
+private def stageReport (repeatVotes mayReturn : Bool) :=
+  ReviewContext.report requests (reviewStage repeatVotes mayReturn) voteReview
+
+-- Neither stage issues a vote of its own. The new normal return makes
+-- the next stage's vote reachable after the caller's opening vote.
+#guard ReviewDepth.capacity requests (reviewStage false false) voteReview == .finite 0
+#guard ReviewDepth.capacity requests (reviewStage false true) voteReview == .finite 0
+#guard stageReport false false == .bounded 1 (some 0)
+#guard stageReport false true == .bounded 1 (some 1)
+#guard (stageReport false false).separate (stageReport false true) == some ⟨some 1,1⟩
+
+private theorem no_stage_vote (w : List RoundRequest) (q : Option Unit)
+    (live : (w.foldl (reviewStage false false).step q).isSome = true) :
+    ReviewDepth.exposed voteReview 1 w .pending = false := by
+  induction w generalizing q with
+  | nil => rfl
+  | cons a w ih =>
+    cases a with
+    | withdraw => exact ih _ live
+    | vote =>
+      have dead : (reviewStage false false).step q .vote = none := by cases q <;> rfl
+      rw [List.foldl_cons,dead,Graph.dead] at live
+      contradiction
+
+private theorem next_vote_distinguishes :
+    let e : ReviewContext.Experiment := ⟨some 1,1⟩
+    let receiver := ReviewDepth.stack (R := RoundReply) voteReview () e.skip
+    Allows ((e.context .vote).plug (reviewStage false false).source) receiver ∧
+      ¬Allows ((e.context .vote).plug (reviewStage false true).source) receiver := by
+  let e : ReviewContext.Experiment := ⟨some 1,1⟩
+  change Allows ((e.context voteReview.review).plug (reviewStage false false).source)
+      (ReviewDepth.stack (R := RoundReply) voteReview () e.skip) ∧
+    ¬Allows ((e.context voteReview.review).plug (reviewStage false true).source)
+      (ReviewDepth.stack (R := RoundReply) voteReview () e.skip)
+  rw [ReviewContext.experiment_exact (R := RoundReply) voteReview (reviewStage false false).source e (),
+    ReviewContext.experiment_exact (R := RoundReply) voteReview (reviewStage false true).source e ()]
+  rw [show e.skip = 0+1 by rfl, show e.suffix = some 1 by rfl,
+    ReviewContext.transfer_return,ReviewContext.transfer_return]
+  have never (w : List RoundRequest) : ¬(reviewStage false false).source.cut w .returned := by
+    change ¬((reviewStage false false).reached w).any (fun _ => false) = true
+    cases (reviewStage false false).reached w <;> simp
+  constructor
+  · refine ⟨trivial,?_⟩
+    rintro (⟨w,b,cut,hit⟩ | ⟨w,cut,_⟩)
+    · cases b with
+      | pending => exact Bool.noConfusion ((no_stage_vote w (some ()) cut).symm.trans hit)
+      | returned => exact never w cut
+    · exact never w cut
+  · exact fun ok => ok.2 (.inr ⟨[],rfl,Nat.zero_le _⟩)
+
+-- With arbitrarily many votes before withdrawal, either return policy
+-- gives every surrounding caller the same discard decision for this receiver.
+#guard stageReport true false == .unboundedStops
+#guard stageReport true true == .unboundedStops
+
+private theorem recurring_withdrawal (ret : Bool) (n : Nat) :
+    ReviewContext.Stops voteReview (reviewStage true ret).source n := by
+  refine ⟨List.replicate n .vote ++ [.withdraw],.pending,?_,?_⟩
+  · have live (w : List RoundRequest) : w.foldl (reviewStage true ret).step (some ()) = some () := by
+      induction w with | nil => rfl | cons a w ih => cases a <;> exact ih
+    exact congrArg Option.isSome (live _)
+  · induction n with
+    | zero => rfl
+    | succ n ih => exact ih
+
+private theorem recurring_stage_equivalent :
+    ReviewContext.Preserves (R := RoundReply) voteReview () (reviewStage true false).source (reviewStage true true).source ∧
+    ReviewContext.Preserves (R := RoundReply) voteReview () (reviewStage true true).source (reviewStage true false).source := by
+  have keep (a b : Bool) : ReviewContext.Preserves (R := RoundReply) voteReview ()
+      (reviewStage true a).source (reviewStage true b).source := by
+    apply ReviewContext.preserves_of_includes (R := RoundReply) (s := (reviewStage true a).source)
+      (t := (reviewStage true b).source) voteReview (fun _ => trivial) _ ()
+    exact ReviewContext.includes_of_bounds _ (fun n _ => recurring_withdrawal a n) (.inl (recurring_withdrawal a))
+  exact ⟨keep false true,keep true false⟩
+
+#koto_audit next_vote_distinguishes
+#koto_audit recurring_stage_equivalent
+
 end Withdrawal
 
 #koto_audit prefix_bits

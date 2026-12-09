@@ -307,6 +307,13 @@ private def required : List Name :=
   , ``OpenHandler.Discard.Recursive.ReviewDepth.covers
   , ``OpenHandler.Discard.Recursive.ReviewDepth.difference_some
   , ``OpenHandler.Discard.Recursive.ReviewDepth.difference_none
+  , ``OpenHandler.Discard.Recursive.ReviewContext.sequence
+  , ``OpenHandler.Discard.Recursive.ReviewContext.choice
+  , ``OpenHandler.Discard.Recursive.ReviewContext.under_context
+  , ``OpenHandler.Discard.Recursive.ReviewContext.experiment_exact
+  , ``OpenHandler.Discard.Recursive.ReviewContext.separate_some
+  , ``OpenHandler.Discard.Recursive.ReviewContext.separate_none
+  , ``OpenHandler.Discard.Recursive.ReviewContext.report_eq_iff
   , ``OpenHandler.Discard.filter_after
   , ``OpenHandler.MixedReplies.detects_own
   , ``OpenHandler.MixedReplies.covered
@@ -477,6 +484,15 @@ private def required : List Name :=
   , ``OutcomeJoin.no_uniform_bool
   , ``OutcomeJoin.Source.same_calls
   , ``OutcomeJoin.Source.distinguishes_callbacks
+  , ``RequirementQuote.total
+  , ``RequirementQuote.eval_denotes
+  , ``RequirementQuote.quote_preserves
+  , ``RequirementQuote.reflected_atom
+  , ``GuardRead.policy_observation
+  , ``GuardRead.substitution
+  , ``GuardRead.observations
+  , ``GuardRead.ordinary_iff
+  , ``GuardRead.read_then_return
   , ``RecursiveFunctions.Typed.values
   , ``RecursiveFunctions.preservation
   , ``RecursiveFunctions.progress

@@ -64,7 +64,7 @@ import Proof.WithdrawalSetCover
 import Proof.CallbackUnfolding
 import Proof.CallbackReplacement
 import Proof.CallbackExit
-import Proof.ReviewComparison
+import Proof.ReviewInterface
 import Proof.ShallowGraph
 import Proof.HandlerProtocol
 import Proof.ProtocolOrbit
@@ -84,6 +84,7 @@ import Proof.RecursiveSubstitution
 import Proof.RecursiveFunctions
 import Proof.RecursionErasure
 import Proof.OutcomeJoin
+import Proof.GuardRead
 import Proof.PureImage
 import Proof.UtilityTarget
 import Proof.UtilityBytes

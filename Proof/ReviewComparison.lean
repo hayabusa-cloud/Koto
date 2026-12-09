@@ -45,7 +45,7 @@ private theorem possible_succ (g : Graph A Q) (p : Probe A) (n : Nat) (q : Q) :
     rw [show u ++ p.review::v = (u ++ [p.review]) ++ v by simp,List.foldl_append,path]
     exact rest
 
-private theorem fewer (g : Graph A Q) (p : Probe A) (q : Q) {n m : Nat} (le : n ≤ m) :
+theorem possible_of_le (g : Graph A Q) (p : Probe A) (q : Q) {n m : Nat} (le : n ≤ m) :
     Possible g p m q → Possible g p n q := by
   induction le with
   | refl => exact id
@@ -72,14 +72,14 @@ theorem stabilizes (g : Graph A Q) (p : Probe A) {n : Nat} (bound : g.states.val
     have witness : ∃ t, Possible g p i t ∧ ¬Possible g p (i+1) t := by
       apply Classical.byContradiction
       intro no
-      exact strict (fun t => ⟨fun h => Classical.byContradiction (fun miss => no ⟨t,h,miss⟩),fewer g p t (Nat.le_succ i)⟩)
+      exact strict (fun t => ⟨fun h => Classical.byContradiction (fun miss => no ⟨t,h,miss⟩),possible_of_le g p t (Nat.le_succ i)⟩)
     obtain ⟨t,before,after⟩ := witness
     have cut : (members i).filter (fun t => decide (Possible g p (i+1) t)) = members (i+1) := by
       unfold members
       rw [List.filter_filter]
       congr 1; funext x
       by_cases h : Possible g p (i+1) x
-      · simp [h,fewer g p x (Nat.le_succ i) h]
+      · simp [h,possible_of_le g p x (Nat.le_succ i) h]
       · simp [h]
     rw [← cut]
     exact List.length_filter_lt_length_iff_exists.mpr ⟨t,by simp [members,g.states.covers,before],by simp [after]⟩
@@ -170,7 +170,7 @@ theorem capacity_exact (p : Probe A) (skip : Nat) :
     obtain ⟨safe,_,earlier⟩ := List.find?_range_eq_some.mp e
     simp only [capacity,e,Option.elim_some,Capacity.admits]
     constructor
-    · exact fun le yes => (clear_iff alphabet g p k).mp safe (fewer g p g.initial (Nat.succ_le_succ le) yes)
+    · exact fun le yes => (clear_iff alphabet g p k).mp safe (possible_of_le g p g.initial (Nat.succ_le_succ le) yes)
     · intro no
       apply Nat.le_of_not_gt; intro lt
       have blocked := earlier skip lt
@@ -233,7 +233,7 @@ theorem difference_none : difference alphabet g new reply = none ↔
       have le : n ≤ skip := by simpa [e,Capacity.admits] using admitted
       have noCut : finding alphabet new p n = none := by simpa [tryProbe,supplied,e] using no
       exact (allows_iff ..).mpr (fun yes => (finding_none alphabet new p n).mp noCut
-        (fewer new p new.initial (Nat.succ_le_succ le) yes))
+        (possible_of_le new p new.initial (Nat.succ_le_succ le) yes))
   · intro all
     cases e : difference alphabet g new reply with
     | none => rfl

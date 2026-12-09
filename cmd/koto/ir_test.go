@@ -44,7 +44,13 @@ func TestCheckSavedEndpointIR(t *testing.T) {
 	dir := t.TempDir()
 	image := filepath.Join(dir, "endpoint.kir")
 	companion := image + ".proof.lean"
-	if out, err := proofCommand(t, binary, "ir", "-o", image, relocated).CombinedOutput(); err != nil {
+	data, err := os.ReadFile(relocated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	export := proofCommand(t, binary, "ir", "-o", image, "-")
+	export.Stdin = strings.NewReader(" \t\r\n" + string(data))
+	if out, err := export.CombinedOutput(); err != nil {
 		t.Fatalf("export relocated endpoint: %v\n%s", err, out)
 	}
 	read := func(t *testing.T, path string) string {

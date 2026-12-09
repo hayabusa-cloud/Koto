@@ -187,6 +187,8 @@ With shallow handlers, a reviewer can forward every withdrawal, answer the first
 
 A receiver can answer the first several reviews quietly and promise a close on each subsequent resumption. Fix the review, a supplied reply and an optional stopping request. The graph's report is the greatest number of reviews before a later stop or a normal return, or `unbounded` if every count is possible. A replacement preserves ordinary discard for all these receivers exactly when its report is at most the old report. With `N` state entries, a finite report is strictly below `N`. `ReviewDepth.difference` checks all supported reviews and stops and returns a typed receiver and a failing cut. [Installed receiver](Proof/ReviewDepth.lean) · [Capacity and comparison](Proof/ReviewComparison.lean)
 
+A callback used inside a larger room can also return into the next voting stage. For the same selected review, reply and optional stop, `ReviewContext.report` records the first review count at which an internal stop becomes impossible. If that count exists, the report also records the first impossible count for normal return. Zero means the exit is unreachable. If stops can follow arbitrarily many reviews, the surrounding caller cannot distinguish the return counts. Two reports agree exactly when the installed receiver gives the same discard decisions under every choice and sequence of callbacks with coherent prefixes. A rejected replacement supplies a caller and a quiet-reply count that distinguish the two versions. [Source composition](Proof/ReviewContinuation.lean) · [Report and separating caller](Proof/ReviewInterface.lean)
+
 ### Session order across a handler
 
 A saved stack acts on an open computation. Joining two stacks gives the same computation as applying the inner stack and then the outer one. The outer handler can still see where each unanswered operation occurs. For finite open frames, extraction succeeds exactly when the source obligations hold and the dispatcher produces the requested endpoint. The lobby referee uses this result to compose two ballot policies with the release of the ballot. [Saved-stack interpretation and extraction](Proof/SavedStack.lean) · [Referee](examples/lobby/referee/handler.lean)
@@ -309,6 +311,21 @@ At a reachable cut of a finite endpoint, each outstanding key needs precisely th
 For a surviving custodian, erasing grants, refused proposals and retries with spent tickets projects each accepted schedule to the original physical execution. Every finite physical execution admits such a schedule. A fresh grant recovers the reached endpoint with its projected loan table, including admissions since the previous grant. At the same nonterminal source state, agreement on the ticket and the first-release sets is necessary and sufficient for the same packet and physical-event observations under independently deliverable terminals. The surviving host must serialize poll effects with their recorded state. [Observational equivalence](Proof/CutoverEquivalence.lean) · [Worker schedules](Proof/Cutover.lean) · [Execution contract](realization/execution.md#worker-retries-at-a-surviving-custodian)
 
 ## Protocol operations and host observations
+
+Quoting a total requirement produces an atom whose function tests the original
+requirement at its argument. The closed requirement fragment has a total
+Boolean interpretation for each well-typed value, including short-circuit
+combinations and pullbacks between different ambient types. Lean checks that
+the quoted atom has the required type and returns that same decision at every
+input. The lobby compares the non-nil Go adapter's decisions with actual
+ballot sends and releases before and after close. [Source reduction](reduction.md#iii11--coeffects-comonads-and-commands) · [Proof](Proof/RequirementQuote.lean) · [Go observations](examples/lobby/wire/requirement_test.go)
+
+For a local guard with an owned focus, a borrowed `check` reads its policy.
+The substitution proof covers a single bound guard, a return that moves it,
+and inspection sequences that choose the next expression from each answer.
+It preserves the entire sequence of Booleans or named reports and the returned
+guard. Literal substitution is typable in this fragment exactly when the body
+has no borrow of the replaced name. [Four guard forms and proof](Proof/GuardRead.lean)
 
 A source join of two failure reports uses the payload algebra selected by its policy. For related executions, the outcome join preserves the value relation exactly when the payload merges preserve it and the two policies give related results for `wouldBlock` joined with `errMore`. For a representation change these conditions are equivalent to preservation of every finite batch. A lawful merge on closed `Unit → Unit` values can violate them and turn a one-call return into divergence. These statements cover the join primitive and its call-by-value counterexample. The full fundamental theorem also needs the other source rules. [Checked join theorems](Proof/OutcomeJoin.lean) · [Policy rules](metatheory/sessions-outcomes.md#viii22--payload-join-and-source-witness)
 

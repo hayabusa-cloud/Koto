@@ -329,6 +329,9 @@ boundary, `resumePayload_R` consumes the indexed wrapper. Erasing it to
 
 `borrowχ(x:τ,Θ)` is a non-escaping read-only use: it cannot resume, discard,
 consume, store, return, or duplicate `x`, so the authority remains in `Θ`.
+When substitution supplies a constructed guard at a borrowed `check`, the
+rule reads the guard's policy. A named rule returns its complete report.
+[Substitution at a guard inspection](../reduction.md#iii1--β-reduction-and-structural-substitution)
 Every consuming contextual rule above transfers exactly one focused value into
 its result. In particular, each `intoView` branch has usage `use(τ_a)`:
 

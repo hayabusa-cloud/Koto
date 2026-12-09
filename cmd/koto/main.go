@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"code.hybscloud.com/koto"
 	"code.hybscloud.com/koto/internal/gogen"
 	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/verify"
@@ -25,6 +26,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, "koto:", err)
 		os.Exit(1)
 	}
+}
+
+func readInput(path string) ([]byte, error) {
+	if path == "-" {
+		return io.ReadAll(os.Stdin)
+	}
+	return os.ReadFile(path)
 }
 
 func run(args []string) error {
@@ -38,12 +46,23 @@ func run(args []string) error {
 		case 2:
 			args = []string{args[1], "-h"}
 		default:
-			return fmt.Errorf("usage: koto help [fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|link]")
+			return fmt.Errorf("usage: koto help [guide|fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|link]")
 		}
 	}
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		fmt.Print(rootHelp)
 		return nil
+	}
+	if args[0] == "guide" {
+		if len(args) == 1 {
+			_, err := io.WriteString(os.Stdout, koto.AgentGuide())
+			return err
+		}
+		if len(args) == 2 && (args[1] == "-h" || args[1] == "--help") {
+			_, err := fmt.Println("Usage: koto guide\nPrint the packaged guide and host runtime setup.")
+			return err
+		}
+		return errors.New("usage: koto guide")
 	}
 	if args[0] == "fmt" {
 		return formatSource(args[1:])
@@ -104,7 +123,7 @@ func run(args []string) error {
 	timeout := flags.Duration("timeout", 2*time.Minute, "compilation and proof-checking timeout")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Printf("Usage: koto %s [flags] source.koto | endpoint.kir\n\n", command)
+			fmt.Printf("Usage: koto %s [flags] source.koto | endpoint.kir | -\n\n", command)
 			if command == "ir" {
 				fmt.Println("Export a checked endpoint graph and a standalone Lean replay, or recheck the saved pair.")
 			} else if command == "check" {
@@ -116,6 +135,7 @@ func run(args []string) error {
 			} else {
 				fmt.Println("Check a concrete Go host and emit Go, a Lean certificate, and evidence JSON.")
 			}
+			fmt.Println("Use '-' to read endpoint source or a portable endpoint image from standard input.")
 			fmt.Println("\nFlags:")
 			flags.SetOutput(os.Stdout)
 			flags.PrintDefaults()
@@ -124,7 +144,7 @@ func run(args []string) error {
 		return fmt.Errorf("%s: %w; run 'koto %s -h' for usage", command, err, command)
 	}
 	if flags.NArg() != 1 {
-		return fmt.Errorf("%s requires exactly one source file, after all flags", command)
+		return fmt.Errorf("%s requires one endpoint file or '-' after all flags", command)
 	}
 	if *timeout <= 0 {
 		return fmt.Errorf("timeout must be positive")
@@ -142,11 +162,16 @@ func run(args []string) error {
 		return fmt.Errorf("trace requires -events")
 	}
 	sourcePath := flags.Arg(0)
-	data, err := os.ReadFile(sourcePath)
+	data, err := readInput(sourcePath)
 	if err != nil {
 		return err
 	}
-	endpoint, err := lang.ReadEndpoint(sourcePath, data)
+	var endpoint lang.Endpoint
+	if sourcePath == "-" {
+		endpoint, err = lang.ReadEndpointStream(data)
+	} else {
+		endpoint, err = lang.ReadEndpoint(sourcePath, data)
+	}
 	if err != nil {
 		return err
 	}
@@ -348,9 +373,11 @@ Usage:
   koto link [flags] network.json
   koto infer 'expression'
   koto specialize [-check] [-prefix|-profile] [-fuel steps] -o result.json program.kir
-  koto help [fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|link]
+  koto guide
+  koto help [guide|fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|link]
 
 Commands:
+  guide    Print the packaged guide and host runtime setup.
   fmt      Format source with comments preserved; no Lean installation required.
   doctor   Diagnose installed Go and pinned Lean/Lake without building proofs.
   ir       Export or recheck a portable endpoint graph and its independently replayable Lean proof.
@@ -365,7 +392,8 @@ Commands:
   infer    Infer a principal scheme for a closed data constructor expression.
   link     Derive and check a joint execution of wired endpoint sources.
 
-The ir, check, compile, verify and trace commands also accept a .kir input.
+For ir, check, compile, verify and trace, pass a .koto file, a .kir endpoint
+image, or '-' to read either format from standard input.
 Link manifests may select either endpoint format. Put flags before the source path.
 Use 'koto <command> -h' for flags.
 `
