@@ -297,7 +297,9 @@ func (p *parser) atom() Value {
 		p.expect(")")
 		return Value{Type: Unit}
 	default:
-		if p.tok == scanner.Ident && !reserved(p.text) {
+		// Resource declarations accept keyword names, such as "session".
+		_, resource := p.names[p.text]
+		if p.tok == scanner.Ident && (resource || !reserved(p.text)) {
 			v := Value{Name: p.text}
 			p.next()
 			return v

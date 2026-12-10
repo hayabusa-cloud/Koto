@@ -25,6 +25,8 @@ value. `Unit` may also be bound, sent and returned. A condition requires `Bool`.
 
 A resource-valued `let held = payload;` moves a declared handle to a fresh local name. Its continuation uses `held`. Each arm must consume the local or move it onward and consume its successor before returning. A successful `release held;` calls the host operation bound to `release.payload`. A pending poll keeps the original physical ownership. [Runnable example](../examples/execution/README.md#moving-an-owned-buffer)
 
+A handle declared as `resource fd session;` can move with `let held = session;`. The names `true` and `false` always denote Booleans in value expressions. To move a handle with either name, pass it to a [typed ownership parameter](#passing-arguments-to-a-common-continuation).
+
 Received values become available when the receive commits. A pure `let`
 defines a fresh immutable value from literals and earlier bindings. Each
 name stays within its branch and must be distinct from visible bindings

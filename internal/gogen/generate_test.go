@@ -19,11 +19,11 @@ import (
 )
 
 func TestOwnerMovesEraseInNativeCode(t *testing.T) {
-	const prefix = "resource buffer held; resource fd other; session none; "
-	plain := program(t, prefix+"release other; release held; return ();")
-	moved := program(t, prefix+"let first = held; let spare = other; release spare; let last = first; release last; return ();")
+	const prefix = "resource buffer held; resource fd session; session none; "
+	plain := program(t, prefix+"release session; release held; return ();")
+	moved := program(t, prefix+"let first = held; let spare = (session); release spare; let last = first; release last; return ();")
 	b := gogen.Binding{Package: "host", Machine: "Machine", Host: "Host",
-		Methods: map[string]string{"release.held": "Free", "release.other": "Close"}}
+		Methods: map[string]string{"release.held": "Free", "release.session": "Close"}}
 	want, err := gogen.Generate(plain, b)
 	if err != nil {
 		t.Fatal(err)

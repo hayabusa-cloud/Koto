@@ -20,6 +20,7 @@ func TestSourceContracts(t *testing.T) {
 		{"exchange", "resource fd socket; resource buffer data; session !Bool.?Unit.end; send true; recv Unit; close; release data; return false;", 1, 0, false},
 		{"residual", "resource buffer data; session !Unit.?Bool.end; send (); return ();", 1, 1, true},
 		{"end retained", "session ?Bool.end; recv Bool; return true;", 0, 0, true},
+		{"literal names", "resource fd true; resource fd false; session none; let yes = true; let no = false; release true; release false; return yes != no;", 0, 0, false},
 		{"comment", "// one endpoint\nsession end; /* close */ close; return ();", 0, 0, false},
 	}
 	for _, tc := range cases {
@@ -46,6 +47,8 @@ func TestRejectedSources(t *testing.T) {
 		{"resource fd x; resource buffer x; session none; return ();", "duplicate"},
 		{"session none; release x; return ();", "unknown resource"},
 		{"resource fd x; session none; release x; release x; return ();", "already released"},
+		{"resource fd session; session none; let held = session; release session; return ();", "moved to"},
+		{"session none; let held = session; return ();", "expected ()"},
 		{"session !Bool.end; send (); return ();", "frontier"},
 		{"session ?Bool.end; send true; return ();", "frontier"},
 		{"session !Unit.end; close; return ();", "end session"},
