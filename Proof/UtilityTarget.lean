@@ -126,10 +126,13 @@ private def text (ext : String) (n : Nat) (calls : List Nat) : Except String Str
   | "hpp" =>
     let types := params "class T" (slots.map fun i => "class R" ++ toString i)
     let args := params "T value0" (slots.map fun i => "R" ++ toString i ++ "&& " ++ role i)
-    let body := String.join (calls.zipIdx.map fun (r,i) =>
-      "    auto " ++ value (i+1) ++ " = " ++ role r ++ "(std::move(" ++ value i ++ "));\n")
+    let count := calls.length
+    let body := if calls.isEmpty then "    return value0;\n" else
+      String.join (calls.zipIdx.map fun (r,i) =>
+        let statement := if i + 1 == count then "return " else "T " ++ value (i+1) ++ " = "
+        "    " ++ statement ++ role r ++ "(std::move(" ++ value i ++ "));\n")
     return "#pragma once\n#include <utility>\n\nnamespace koto {\ntemplate<" ++ types ++
-      ">\nstatic inline T KotoApply(" ++ args ++ ") {\n" ++ body ++ "    return " ++ value calls.length ++ ";\n}\n}\n"
+      ">\nstatic inline T KotoApply(" ++ args ++ ") {\n" ++ body ++ "}\n}\n"
   | _ => throw "select .go, .hpp, .cs, .ts or .wasm"
 
 namespace Wasm

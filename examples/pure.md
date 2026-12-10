@@ -98,12 +98,14 @@ the actual returned value to the next callback.
 | Suffix | Host entry point |
 |---|---|
 | `.go` | `endpoint.KotoApply[T](value, role0, …)` |
-| `.hpp` | `koto::KotoApply(value, role0, …)` in C++17. Move an exclusively owned value into the call. Each callback receives the moved result of the preceding call. |
+| `.hpp` | `koto::KotoApply(value, role0, …)` in C++17. Move an exclusively owned input of type `T` into the call. |
 | `.cs` | `KotoUtility.KotoApply<T>(value, role0, …)` with unary delegates |
 | `.ts` | Exported `KotoApply<T>(value, role0, …)` |
 | `.wasm` | Exported `KotoApply(value)`. Supply the named imports `roles.role0`, `roles.role1`, and so on, each of type `externref → externref`. |
 
-In C++, include each distinct utility in its own `.cpp` file. Each file can call its own `koto::KotoApply` with the same host callback types and get the call order specified by that utility.
+In C++, Koto passes each callback a `T` rvalue. The callback's result must be implicitly convertible to `T`. That conversion happens before the next callback runs. The final callback initializes the return value directly.
+
+Include each distinct C++ utility in its own `.cpp` file. Each file can call its own `koto::KotoApply` with the same host callback types and get the call order specified by that utility.
 
 With the pinned library built, replay `utility.go.proof.lean` using
 the original source and an output path ending in any supported suffix.

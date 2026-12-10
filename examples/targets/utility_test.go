@@ -255,7 +255,24 @@ func probeUtility(t *testing.T, dir, ext string, hasRoles bool) {
 	auto result = koto::KotoApply(std::move(x));
 	return result.get() == original && *result == 7 ? 0 : 1;`
 		if hasRoles {
-			body = `using Token = std::unique_ptr<int>;
+			body = `using Score = std::uint8_t;
+	auto increment = [](Score n) { return n + 1; };
+	auto bonus = [](auto n) -> Score { return n == 0 ? 7 : n + 1; };
+	for (int n = 0; n < 256; ++n) {
+	    auto start = static_cast<Score>(n);
+	    Score credited = increment(start);
+	    if (koto::KotoApply(start, increment, bonus) != bonus(bonus(credited))) return 2;
+	}
+
+	struct Turn {
+	    int number;
+	    explicit Turn(int n) : number(n) {}
+	    Turn(const Turn&) = delete;
+	};
+	auto advance = [](Turn&& turn) { return Turn(turn.number + 1); };
+	if (koto::KotoApply(Turn(0), advance, advance).number != 3) return 3;
+
+	using Token = std::unique_ptr<int>;
 	int calls = 0;
 	bool stop = false;
 	auto score = [&](Token x) { ++calls; return std::make_unique<int>(*x * 10 + 1); };
@@ -267,7 +284,7 @@ func probeUtility(t *testing.T, dir, ext string, hasRoles bool) {
 	catch (int marker) { return marker == 9 && calls == 2 ? 0 : 1; }
 	return 1;`
 		}
-		write(t, dir, "probe.cpp", "#include \"utility.hpp\"\n#include <memory>\nint main() {\n"+body+"\n}\n")
+		write(t, dir, "probe.cpp", "#include \"utility.hpp\"\n#include <cstdint>\n#include <memory>\nint main() {\n"+body+"\n}\n")
 		binary := filepath.Join(dir, "probe")
 		run(t, dir, "c++", "-std=c++17", "-Wall", "-Werror", "-o", binary, "probe.cpp")
 		run(t, dir, binary)
