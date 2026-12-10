@@ -35,7 +35,9 @@ The native target probes execute every address in a Boolean branching
 endpoint and a Unit endpoint, including pending replies, both received bits,
 terminal values, resource indices and invalid addresses. Select installed
 toolchains by extension. Go, C++17, a .NET SDK and Node with TypeScript
-stripping and WebAssembly support cover all five targets.
+stripping and WebAssembly support cover all five targets. When `tsc` is on
+`PATH`, the TypeScript probe also checks both endpoints with `--strict` and
+`--noUncheckedIndexedAccess`.
 
 The same suite probes a closed identity utility and a higher-order
 body with a repeated callback and an unused declaration. It checks

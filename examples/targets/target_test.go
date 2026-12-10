@@ -86,6 +86,14 @@ func execute(t *testing.T, dir, ext string, rows []row) {
 		load := "import {KotoOffer,KotoNext} from './endpoint.ts';\n"
 		if ext == "wasm" {
 			load = "import {readFileSync} from 'node:fs';\nconst {instance} = await WebAssembly.instantiate(readFileSync(new URL('./endpoint.wasm',import.meta.url)));\nconst {KotoOffer,KotoNext}=instance.exports;\n"
+		} else {
+			t.Run("strict", func(t *testing.T) {
+				tsc, err := exec.LookPath("tsc")
+				if err != nil {
+					t.Skip("strict TypeScript checking requires tsc")
+				}
+				run(t, dir, tsc, "--strict", "--noUncheckedIndexedAccess", "--noEmit", "--target", "ES2022", "endpoint.ts")
+			})
 		}
 		write(t, dir, "probe.mjs", load+"if (!("+assertions(rows, "")+")) process.exit(1);\n")
 		run(t, dir, "node", "probe.mjs")

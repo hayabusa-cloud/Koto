@@ -68,16 +68,17 @@ ROWS    };
 }
 "#
 
+-- Each valid address selects a row of three initialized cells.
 private def typescript := r#"const cells = new Int32Array([
 ROWS]);
 export function KotoOffer(pc: number): number {
     if (!Number.isInteger(pc) || pc < 0 || pc >= COUNT) return -1;
-    return cells[3 * pc];
+    return cells[3 * pc]!;
 }
 export function KotoNext(pc: number, committed: number, received: number): number {
     if (!Number.isInteger(pc) || pc < 0 || pc >= COUNT) return -1;
     if (committed === 0) return pc;
-    return cells[3 * pc + (received !== 0 ? 1 : 2)];
+    return cells[3 * pc + (received !== 0 ? 1 : 2)]!;
 }
 "#
 
