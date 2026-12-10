@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const imageFormat = "koto/ir/1"
@@ -43,6 +44,10 @@ func ReadEndpointStream(data []byte) (Endpoint, error) {
 }
 
 func readEndpointImage(path string, data []byte) (Endpoint, error) {
+	// encoding/json would replace malformed source bytes with U+FFFD.
+	if !utf8.Valid(data) {
+		return Endpoint{}, fmt.Errorf("%s: invalid UTF-8 in endpoint image", path)
+	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
 	var form []any

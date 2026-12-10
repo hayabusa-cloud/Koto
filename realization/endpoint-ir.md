@@ -20,7 +20,7 @@ The last command runs independently of the Koto executable. Lean checks the comp
 
 ## Wire format
 
-Version 1 is a JSON array with three elements in order. They are the string `"koto/ir/1"`, the local source as a UTF-8 string and an array of instructions. Position zero is the entry. A value is `null` for Unit or a JSON Boolean. A resource identifier is its zero-based declaration index in the source.
+Version 1 encodes a three-element JSON array in UTF-8. In order, it contains the string `"koto/ir/1"`, the local source as a string, and the instruction array. Koto rejects malformed UTF-8 before extracting the source. Position zero is the entry. A value is `null` for Unit or a JSON Boolean. A resource identifier is its zero-based declaration index in the source.
 
 | Instruction | On a successful poll |
 |---|---|

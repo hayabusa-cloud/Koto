@@ -36,6 +36,44 @@ func TestPenaltyKickCLI(t *testing.T) {
 	}
 }
 
+func TestIREmbeddedSourceUTF8(t *testing.T) {
+	binary := cliBinary(t)
+	dir := t.TempDir()
+	const valid = `["koto/ir/1","// Player 🎮 �\nsession none; return ();",[["return",null]]]`
+	saved := filepath.Join(dir, "saved.kir")
+	export := proofCommand(t, binary, "ir", "-o", saved, "-")
+	export.Stdin = strings.NewReader(valid)
+	if out, err := export.CombinedOutput(); err != nil {
+		t.Fatalf("export source containing literal U+FFFD: %v\n%s", err, out)
+	}
+
+	invalid := strings.Replace(valid, "\uFFFD", "\xff", 1)
+	input := filepath.Join(dir, "incoming.kir")
+	if err := os.WriteFile(input, []byte(invalid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(dir, "new.kir")
+	for _, args := range [][]string{
+		{"ir", "-o", output, input},
+		{"ir", "-check", "-o", saved, "-"},
+	} {
+		cmd := proofCommand(t, binary, args...)
+		if args[len(args)-1] == "-" {
+			cmd.Stdin = strings.NewReader(invalid)
+		}
+		var diagnostic strings.Builder
+		cmd.Stderr = &diagnostic
+		if out, err := cmd.Output(); err == nil || len(out) != 0 || !strings.Contains(diagnostic.String(), "UTF-8") {
+			t.Errorf("koto %v: got %v, stdout %q, stderr %q", args, err, out, diagnostic.String())
+		}
+	}
+	for _, path := range []string{output, output + ".proof.lean"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("unexpected artifact at %s: %v", path, err)
+		}
+	}
+}
+
 func TestCheckSavedEndpointIR(t *testing.T) {
 	binary := cliBinary(t)
 	examples := filepath.Join("..", "..", "examples", "branching")
