@@ -160,6 +160,8 @@ func TestBindingRejection(t *testing.T) {
 	p := program(t, "session end; close; return ();")
 	for _, text := range []string{
 		`{}`, `{"package":"host","machine":"Machine","host":"Host","methods":{}}`,
+		`{"package":"_","machine":"Machine","host":"Host","methods":{"close":"Close"}}`,
+		`{"package":"func","machine":"Machine","host":"Host","methods":{"close":"Close"}}`,
 		`{"package":"host","machine":"bool","host":"Host","methods":{"close":"Close"}}`,
 		`{"package":"host","machine":"Machine","host":"Host","methods":{"close":"Close"},"extra":true}`,
 		`{"package":"host","machine":"Machine","host":"Host","methods":{"close":"Close"}} {}`,

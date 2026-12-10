@@ -251,9 +251,12 @@ at every call in the generated endpoint. For example, if the host declares
 by the endpoint. [Go type inference](https://go.dev/ref/spec#Type_inference)
 
 The checker rejects wrong signatures, promoted methods, interface hosts, and
-package declarations that shadow the predeclared names used by the generated
-code. Go type-checks each method body. The endpoint proof assumes that each
-method implements the action contract below.
+package-level declarations that shadow predeclared names used by the machine.
+The package clause introduces no binding, so a host in `package bool` can use
+`bool` as its vote type. [Go declarations and scope](https://go.dev/ref/spec#Declarations_and_scope)
+
+Go type-checks each method body. The endpoint proof assumes that each method
+implements the action contract below.
 
 Each method attempts its declared action. A `nil` error witnesses exactly one
 logical commitment. A non-nil error retains that action and its logical

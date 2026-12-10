@@ -24,6 +24,10 @@ type Binding struct {
 	Methods map[string]string `json:"methods"`
 }
 
+func validBindingName(name string) bool {
+	return name != "_" && token.IsIdentifier(name)
+}
+
 func ReadBinding(input io.Reader, program lang.Program) (Binding, error) {
 	var binding Binding
 	d := json.NewDecoder(input)
@@ -35,8 +39,11 @@ func ReadBinding(input io.Reader, program lang.Program) (Binding, error) {
 	if err := d.Decode(&extra); err != io.EOF {
 		return binding, fmt.Errorf("binding must contain one JSON object")
 	}
-	for _, name := range []string{binding.Package, binding.Machine, binding.Host} {
-		if !token.IsIdentifier(name) || name == "_" || types.Universe.Lookup(name) != nil {
+	if !validBindingName(binding.Package) {
+		return binding, fmt.Errorf("invalid Go package name %q", binding.Package)
+	}
+	for _, name := range []string{binding.Machine, binding.Host} {
+		if !validBindingName(name) || types.Universe.Lookup(name) != nil {
 			return binding, fmt.Errorf("invalid Go binding identifier %q", name)
 		}
 	}
@@ -54,7 +61,7 @@ func ReadBinding(input io.Reader, program lang.Program) (Binding, error) {
 	used := make(map[string]string)
 	for key := range required {
 		method := binding.Methods[key]
-		if !token.IsIdentifier(method) || method == "_" {
+		if !validBindingName(method) {
 			return binding, fmt.Errorf("missing or invalid method for %q", key)
 		}
 		if previous, exists := used[method]; exists {
