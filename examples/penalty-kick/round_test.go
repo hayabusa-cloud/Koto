@@ -64,9 +64,16 @@ func TestPenaltyKick(t *testing.T) {
 			if !slices.Equal(report.Messages, want) || len(report.Participants) != 3 {
 				t.Fatalf("unexpected round: %+v", report)
 			}
-			for _, player := range report.Participants {
-				if player.Value != goal {
-					t.Errorf("%s returned %+v, want %+v", player.Name, player.Value, goal)
+			for _, role := range report.Participants {
+				if role.Value != goal {
+					t.Errorf("%s returned %+v, want %+v", role.Name, role.Value, goal)
+				}
+				wantInferred := []int{1, 2}
+				if role.Name == "referee" {
+					wantInferred = []int{2, 4}
+				}
+				if !slices.Equal(role.InferredActions, wantInferred) {
+					t.Errorf("%s inferred actions %v, want %v", role.Name, role.InferredActions, wantInferred)
 				}
 			}
 		})

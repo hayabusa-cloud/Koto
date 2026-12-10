@@ -7,13 +7,15 @@
 
 **English** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Koto is a systems language for user-created worlds and multiplayer games. A coding agent describes the messages each participant exchanges and the resources it owns. Koto checks whether the participants can finish a round together and compiles each local program for its host.
+A creator on a user-generated content platform asks an AI coding agent to add a penalty kick to a shared world. A shot scores when the keeper dives the other way. To play that one-line rule online, two clients must each send a choice to a referee and receive the same verdict.
 
-Koto’s native server runtime is the `code.hybscloud.com` stack. The compiler generates Go for that backend, C# source or C++17 headers for game clients, and TypeScript or WebAssembly for browsers.
+Koto is a systems language for writing multiplayer rules one participant at a time. Each participant’s program, called an *endpoint*, declares which messages it exchanges, in what order, and which resources it owns. An agent can change the referee and check it locally. Linking the three roles lets the creator inspect the whole round before choosing a transport. Koto infers who sends each message to whom and names the candidates when a peer is ambiguous.
+
+Koto compiles each endpoint to a checked intermediate representation (IR). A Go server can bind the generated endpoint to Koto’s native `code.hybscloud.com` I/O stack. From the same IR, Koto generates C# source or C++17 headers for game clients, and TypeScript or WebAssembly for browsers.
 
 ## A two-player penalty kick
 
-The referee waits for the striker and the keeper to choose a side. It awards a goal if their choices differ and sends the verdict to both players. [Referee source](examples/penalty-kick/referee.koto)
+Which way did the striker shoot, and which way did the keeper dive? The referee receives both choices, computes `goal` once, and sends that value to each player. [Referee source](examples/penalty-kick/referee.koto)
 
 ```text
 session ?Bool.?Bool.!Bool.!Bool.end;
@@ -26,32 +28,65 @@ close;
 return goal;
 ```
 
-Read the session from left to right. Each `?Bool` receives a choice and each `!Bool` sends the verdict. The round names the referee’s peers. Koto infers who each player talks to and checks all four messages. [Round definition](examples/penalty-kick/round.json)
+The first line is the referee’s local contract. Each `?Bool` means receive a Boolean and each `!Bool` means send one. From the source tree, check the referee, then link it with the striker and keeper. [Installation](#installation) · [Round definition](examples/penalty-kick/round.json)
 
 ```sh
+koto check examples/penalty-kick/referee.koto
 koto link examples/penalty-kick/round.json
 ```
 
-In the supplied round, the striker shoots left (`true`) and the keeper dives right (`false`). Both players receive `true`. Change the keeper’s dive to the left to see a save. [Try both outcomes](examples/penalty-kick/README.md)
+The linker reports four messages for a shot to the left and a dive to the right.
+
+| Message | Value | On the field |
+| --- | --- | --- |
+| striker → referee | `true` | Shot left |
+| keeper → referee | `false` | Dived right |
+| referee → striker | `true` | Goal |
+| referee → keeper | `true` | Goal |
+
+The round lists the referee’s peers as `["striker", null, "striker", null]`. The referee reads the striker’s choice first and replies to the striker first. Clear the first entry and either player could send first. Koto names both candidates. [Try a save and an ambiguous round](examples/penalty-kick/README.md)
+
+The table shows one legal playthrough. To fill the blanks, Koto pairs sends with receives of the same type at a different participant, using each send and receive once. Lean verifies that every such pairing consistent with the two named connections puts the keeper in both blanks. [How Koto infers peers](realization/linking.md#which-peers-follow-from-the-declarations)
+
+A referee with `let goal = true;` also passes its session check and produces the four messages above. A dive to the left exposes the scoring error. The keeper saves the shot, so both replies and all three return values should be `false`. Run the scoring test for all four combinations of shot and dive. [Scoring test](examples/penalty-kick/round_test.go)
+
+```sh
+GOWORK=off go test -count=1 -v ./examples/penalty-kick
+```
 
 ## Installation
 
-Install Go 1.27 or newer and elan. Put Go’s binary directory on `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). From the source tree, install the pinned Lean toolchain and both Koto commands. [Install elan](https://lean-lang.org/install/)
+Use Go 1.27 or newer and elan. Add the directory where `go install` puts executables to `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). From a Koto checkout, install the pinned Lean toolchain and both commands at the repository root. [Install elan](https://lean-lang.org/install/)
 
 ```sh
 elan toolchain install "$(cat lean-toolchain)"
 GOWORK=off go install ./cmd/koto ./cmd/koto-validate
-koto guide
-koto doctor
 ```
 
-To install the tools from a published module, let Go select the latest version. Run the examples and the validator from the matching source tree.
+For a published module, install both commands with Go. Then follow the bundled guide to install the matching Lean toolchain.
 
 ```sh
 go install code.hybscloud.com/koto/cmd/koto@latest code.hybscloud.com/koto/cmd/koto-validate@latest
+koto guide
 ```
 
-Follow `koto guide` to install `code.hybscloud.com/urex` in your Go server’s module. The framed TCP sender uses it for network I/O. The exchange below runs in memory so you can try the protocol without opening a socket. [Framed sender](examples/framed/README.md) · [Runtime packages](https://code.hybscloud.com/) · [Tooling guide](tooling.md)
+### Build the referee from one file
+
+Save the referee shown above as `referee.koto` in an empty directory. The installed CLI includes its proof sources, so you can check the referee and build it there.
+
+```sh
+koto doctor
+koto ir -timeout 30m -o referee.kir referee.koto
+koto ir -check -o referee.kir referee.koto
+koto target -o referee.go referee.kir
+go build referee.go
+```
+
+`ir -check` verifies the portable graph `referee.kir` and its proof `referee.kir.proof.lean` against the source. Change the scoring rule and it rejects the old graph. The generated Go package tells its host which action comes next, and the host supplies the reply. [Portable IR and host calls](realization/endpoint-ir.md)
+
+To play the round in this directory, add the two player files and `round.json` shown in `koto guide`. Run `koto link round.json` to see the messages and each participant’s result. [Link a round](AGENTS.md#link-a-round)
+
+When your Go server needs live TCP, the guide shows how to add `code.hybscloud.com/urex` to its module. Run the remaining examples and `koto-validate` from the matching Koto source tree. [Framed TCP sender](examples/framed/README.md) · [Runtime packages](https://code.hybscloud.com/) · [Tooling guide](tooling.md)
 
 ## Check a program
 
@@ -131,6 +166,25 @@ rooms=1 participants=15 messages=28 handoffs=6 all_ready=false
 One player voted `false`, so every participant returns `false`. Each of the six tables hands its running endpoint to another Go worker. The same room can run over bounded `sess` queues, with `kont` and `takt` handling suspended work and `cove` and `tempo` checking session and ballot state. [Transports and worker handoff](examples/lobby/README.md)
 
 For bounded queues, `koto link -fifo` finds the smallest common capacity that lets a finite room finish. Use `-placements` to find minimal allocations when the queues can have different capacities. [Queue placement](realization/linking.md#buffered-delivery)
+
+## Change a player during a round
+
+A worker handoff continues the same program. Now give the striker a practice version that always returns `true` to its caller. It still sends the same shot and receives the referee’s verdict. When can a player already on the field switch versions and still return the promised result? `koto relocate` checks the two programs together.
+
+```sh
+out=$(mktemp -d)
+players=examples/penalty-kick
+koto relocate -o "$out/resume.json" "$players/left.koto" "$players/practice.koto"
+cat "$out/resume.json"
+```
+
+```text
+[null,null,2,3,null,null]
+```
+
+Read the table using the old program’s instruction address. From the striker’s program alone, either verdict is possible at address 1. After a goal it can switch at address 2, close, and return `true`. After a save, address 4 contains `null` because the original striker still owes its caller `false`. [Play through the change](examples/penalty-kick/README.md#change-a-player-during-a-round) · [What a resume entry proves](realization/endpoint-ir.md#resume-in-another-layout)
+
+The referee replies to the striker first. If the keeper has received a goal and the striker is still waiting, that goal must already be in the striker’s queue. Koto can approve the switch at address 1, and the new striker still receives the reply. [Run the queued-verdict example](examples/penalty-kick/README.md#switch-with-a-queued-verdict)
 
 ## Read the specification
 

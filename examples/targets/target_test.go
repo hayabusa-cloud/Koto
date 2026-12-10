@@ -184,4 +184,29 @@ func TestNativeTargets(t *testing.T) {
 	if slices.Contains(extensions, "hpp") {
 		t.Run("linked-cpp", func(t *testing.T) { testLinkedCPP(t, root) })
 	}
+	if slices.Contains(extensions, "wasm") {
+		t.Run("queued-verdict", testQueuedVerdict)
+	}
+}
+
+func testQueuedVerdict(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("..", "penalty-kick"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "right.koto"), filepath.Join(dir, "away player.koto")); err != nil {
+		t.Fatal(err)
+	}
+	// The first input decides the verdict, so exchanging the players changes the result.
+	write(t, dir, "referee.koto", `session ?Bool.?Bool.!Bool.!Bool.end;
+recv Bool as diveLeft; recv Bool; let goal = !diveLeft;
+send goal; send goal; close; return goal;`)
+	write(t, dir, "round.json", `{"format":"koto/link/1","roles":[
+		{"name":"referee","source":"referee.koto","peers":["keeper",null,"striker",null]},
+		{"name":"striker","source":"left.koto"},{"name":"keeper","source":"away player.koto"}]}`)
+	bin := t.TempDir()
+	run(t, filepath.Join("..", ".."), "go", "build", "-o", bin, "./cmd/koto")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TMPDIR", t.TempDir())
+	run(t, dir, "node", "queued-verdict.mjs")
 }

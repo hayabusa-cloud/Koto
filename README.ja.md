@@ -7,13 +7,15 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | **日本語** | [Français](README.fr.md)
 
-Koto は、ユーザーが作る仮想世界やマルチプレイヤーゲームのためのシステム言語です。コーディングエージェントは、参加者ごとに、やり取りするメッセージと管理するリソースを記述します。Koto は全員でラウンドを最後まで進められるかを検査し、各参加者のプログラムをそれぞれの実行環境向けにコンパイルします。
+ユーザーがゲームを作れるプラットフォームで、あるクリエイターが「みんなで遊んでいるワールドに PK を加えたい」と AI コーディングエージェントに頼んだとします。キーパーがシュートと逆の方向に飛べばゴールです。このルールは 1 行で書けます。オンラインで遊ぶには、2 人の選手がそれぞれのクライアントから選んだ方向を審判に送り、どちらも同じ判定を受け取る必要があります。
 
-Koto は、サーバー側の実行基盤として `code.hybscloud.com` のランタイムスタックを使うように設計されています。サーバー向けには Go、ゲームクライアント向けには C# のソースコードまたは C++17 のヘッダー、ブラウザー向けには TypeScript または WebAssembly を生成します。
+Koto は、マルチプレイヤーのルールを参加者ごとに記述するためのシステムプログラミング言語です。各参加者のプログラムを「エンドポイント」と呼びます。そこには、どのメッセージをどの順でやり取りし、どのリソースを所有するかを記述します。エージェントは審判だけを変更し、単独で検査できます。3 者をつなげば、作り手は通信方式を選ぶ前にラウンド全体のやり取りを確認できます。各メッセージを誰が誰に送るかは Koto が推論し、通信相手が一意に決まらないときは候補を表示します。
+
+各エンドポイントは検査済みの中間表現（IR）にコンパイルされます。Go サーバーでは、生成したエンドポイントを Koto のネイティブランタイムである `code.hybscloud.com` の I/O スタックにつなげます。ゲームクライアント向けには C# のソースコードや C++17 のヘッダー、ブラウザー向けには TypeScript や WebAssembly を生成できます。
 
 ## 2 人で行う PK
 
-審判は、キッカーが蹴る方向とキーパーが飛ぶ方向の両方が決まるのを待ちます。方向が異なればゴールと判定し、判定結果を両者に伝えます。[審判のプログラム](examples/penalty-kick/referee.koto)
+キッカーはどちらに蹴り、キーパーはどちらに飛んだでしょうか。審判は双方の選択を受け取って `goal` を一度だけ計算し、同じ判定を両選手に送ります。[審判のプログラム](examples/penalty-kick/referee.koto)
 
 ```text
 session ?Bool.?Bool.!Bool.!Bool.end;
@@ -26,32 +28,65 @@ close;
 return goal;
 ```
 
-セッション宣言は左から読みます。`?Bool` で選んだ方向を一つ受け取り、`!Bool` で判定を一人に送ります。ラウンドの定義で審判の通信相手を指定すると、Koto は両選手の通信相手を推論し、4 件のメッセージのやり取りを検査します。[ラウンドの定義](examples/penalty-kick/round.json)
+最初の 1 行が審判の契約です。`?Bool` は真偽値を一つ受信し、`!Bool` は一つ送信することを表します。ソースツリーのルートで審判を単独で検査してから、キッカーとキーパーのプログラムにつなぎます。[インストール](#インストール) · [ラウンドの定義](examples/penalty-kick/round.json)
 
 ```sh
+koto check examples/penalty-kick/referee.koto
 koto link examples/penalty-kick/round.json
 ```
 
-この例ではキッカーが左（`true`）に蹴り、キーパーが右（`false`）に飛ぶので、両者に `true` が届きます。キーパーも左に飛ぶように変えると、シュートを止められます。[両方の結果を試す](examples/penalty-kick/README.md)
+キッカーが左に蹴り、キーパーが右に飛ぶラウンドでは、リンカーが次の 4 件のメッセージを示します。
+
+| メッセージ | 値 | プレーの内容 |
+| --- | --- | --- |
+| striker → referee | `true` | 左にシュート |
+| keeper → referee | `false` | 右に飛ぶ |
+| referee → striker | `true` | ゴール |
+| referee → keeper | `true` | ゴール |
+
+審判の通信相手は `["striker", null, "striker", null]` と指定されています。審判が最初に選択を受け取る相手と、最初に判定を返す相手がキッカーです。先頭の項目も空けると、どちらの選手も最初の送信元になれるため、Koto は両方の候補を表示します。[セーブと通信相手が決まらない例を試す](examples/penalty-kick/README.md)
+
+表が示すのは、このラウンドで可能な進行の一例です。空欄を埋めるため、Koto は各送信を別の参加者の同じ型の受信と対応付け、すべての送受信を 1 回ずつ使います。指定された 2 か所の接続先を守る限り、どの組み合わせでも両方の空欄にキーパーが入ることを Lean が検査します。[Koto が通信相手を推論する仕組み](realization/linking.md#which-peers-follow-from-the-declarations)
+
+審判の判定を `let goal = true;` と書いてもセッションの検査は通り、表と同じ 4 件のメッセージが届きます。キーパーが左に飛ぶと、判定の誤りが分かります。シュートを止めたので、両選手への返事も 3 者の戻り値も `false` になるはずです。得点判定のテストで、蹴る方向と飛ぶ方向の全 4 通りを確かめられます。[得点判定のテスト](examples/penalty-kick/round_test.go)
+
+```sh
+GOWORK=off go test -count=1 -v ./examples/penalty-kick
+```
 
 ## インストール
 
-Go 1.27 以降と elan を用意します。Go の実行ファイルのインストール先（`GOBIN`、既定では `$(go env GOPATH)/bin`）に `PATH` を通してください。リポジトリのルートで、プロジェクトが指定する Lean ツールチェーンと Koto の 2 つのコマンドをインストールします。[elan のインストール](https://lean-lang.org/install/)
+Go 1.27 以降と elan を用意します。`go install` で実行ファイルが入るディレクトリ（`GOBIN`、既定では `$(go env GOPATH)/bin`）に `PATH` を通してください。Koto のソースから使う場合は、リポジトリのルートで指定の Lean ツールチェーンと二つのコマンドをインストールします。[elan のインストール](https://lean-lang.org/install/)
 
 ```sh
 elan toolchain install "$(cat lean-toolchain)"
 GOWORK=off go install ./cmd/koto ./cmd/koto-validate
-koto guide
-koto doctor
 ```
 
-公開モジュールからツールをインストールする場合は、Go に最新版を選ばせることもできます。サンプルと検証ツールは、対応するソースツリーのルートから実行してください。
+公開モジュールからインストールする場合は次の二つのコマンドを実行します。表示されたガイドの手順で、お使いの Koto に合うバージョンの Lean をインストールできます。
 
 ```sh
 go install code.hybscloud.com/koto/cmd/koto@latest code.hybscloud.com/koto/cmd/koto-validate@latest
+koto guide
 ```
 
-`koto guide` に従い、Go サーバーのモジュールに `code.hybscloud.com/urex` を追加してください。TCP フレームの送信例では、ネットワーク I/O にこのランタイムを使います。次の例はメモリ内で動くので、ソケットを開かずにプロトコルを試せます。[TCP フレーム送信](examples/framed/README.md) · [ランタイムパッケージ一覧](https://code.hybscloud.com/) · [ツールガイド](tooling.md)
+### ファイル一つから審判をビルドする
+
+空のディレクトリを作り、先ほどの審判のプログラムを `referee.koto` として保存します。Koto のコマンドには証明のソースが含まれているため、そのディレクトリで審判を検証してビルドできます。
+
+```sh
+koto doctor
+koto ir -timeout 30m -o referee.kir referee.koto
+koto ir -check -o referee.kir referee.koto
+koto target -o referee.go referee.kir
+go build referee.go
+```
+
+`ir -check` は移植可能な命令グラフ `referee.kir` とその証明 `referee.kir.proof.lean` を、指定したソースに照らして検証します。得点ルールを変更すると、元のグラフはこの検査を通りません。生成した Go パッケージは次の操作をホストに示し、ホストがその応答を返します。[移植可能な IR とホストからの呼び出し](realization/endpoint-ir.md)
+
+このディレクトリでラウンドを試すには、`koto guide` の例をもとに 2 人の選手のプログラムと `round.json` を追加します。`koto link round.json` を実行すると、やり取りしたメッセージと各参加者の戻り値を確認できます。[ラウンドを組み立てる](AGENTS.md#link-a-round)
+
+Go サーバーに TCP でプレイヤーを接続する段階になったら、同じガイドでサーバーのモジュールに `code.hybscloud.com/urex` を追加する手順を確認できます。以降のサンプルと `koto-validate` は、対応するバージョンの Koto のソースツリーで実行してください。[TCP フレーム送信](examples/framed/README.md) · [ランタイムパッケージ一覧](https://code.hybscloud.com/) · [ツールガイド](tooling.md)
 
 ## プログラムを検査する
 
@@ -131,6 +166,25 @@ rooms=1 participants=15 messages=28 handoffs=6 all_ready=false
 プレイヤーの 1 人が `false` に投票したので、全員が `false` を返します。6 つの集計役はそれぞれ、実行中のエンドポイントを別の Go ワーカーに引き継ぎます。同じルームを容量制限付きの `sess` キューでも実行できます。その場合、`kont` と `takt` が中断中の処理を扱い、`cove` と `tempo` がセッションと投票用バッファの状態を検査します。[通信方式とワーカーの引き継ぎ](examples/lobby/README.md)
 
 有界キューを使う場合、`koto link -fifo` で有限のルームプロトコルを最後まで実行できる最小の共通容量が求まります。キューごとに容量を変えられる場合は、`-placements` で極小な容量の割り当てを列挙できます。[キュー容量の割り当て](realization/linking.md#buffered-delivery)
+
+## ラウンドの途中で選手のプログラムを更新する
+
+別のワーカーが引き継いでも、動いているプログラムは同じです。コード自体も入れ替えたい場合はどうでしょうか。練習用に、呼び出し元には常に `true` を返すキッカーを用意します。どちらの版も同じ方向に蹴り、同じ判定を受け取ります。すでにプレー中のキッカーが元の約束どおりに結果を返せるのは、どこで切り替えた場合でしょうか。Koto でその位置を求めます。
+
+```sh
+out=$(mktemp -d)
+players=examples/penalty-kick
+koto relocate -o "$out/resume.json" "$players/left.koto" "$players/practice.koto"
+cat "$out/resume.json"
+```
+
+```text
+[null,null,2,3,null,null]
+```
+
+表は旧プログラムの命令アドレスを添字にして読みます。キッカーのプログラムだけを見ると、アドレス 1 にはどちらの判定も届く可能性があります。ゴールならアドレス 2 で切り替え、セッションを閉じて `true` を返せます。シュートを止められた場合は、呼び出し元に `false` を返す約束が残るため、アドレス 4 の項目は `null` です。[更新を試す](examples/penalty-kick/README.md#change-a-player-during-a-round) · [再開位置が保証すること](realization/endpoint-ir.md#resume-in-another-layout)
+
+審判が最初に返信する相手はキッカーです。キーパーがすでにゴールの判定を受け取り、キッカーがまだ受信を待っているなら、その判定はキッカーのキューに入っています。Koto はアドレス 1 での切り替えを認め、更新後のプログラムがその判定を受け取ります。[判定がキューにある状態で更新を試す](examples/penalty-kick/README.md#switch-with-a-queued-verdict)
 
 ## 仕様を読む
 

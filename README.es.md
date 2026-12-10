@@ -7,13 +7,15 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **Español** | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Koto es un lenguaje de programación de sistemas para mundos creados por sus usuarios y juegos multijugador. Un agente de programación describe los mensajes que intercambia cada participante y los recursos que tiene a su cargo. Koto comprueba si todos pueden completar juntos una ronda y compila el programa de cada participante para el entorno donde se ejecutará.
+En una plataforma de contenido creado por los usuarios, una creadora le pide a un agente de programación con IA que añada un penalti a un mundo compartido. Si el portero se lanza hacia el lado contrario al tiro, es gol. Para llevar esa regla al juego en red, cada cliente tiene que enviar su elección al árbitro y ambos deben recibir el mismo veredicto.
 
-La pila de `code.hybscloud.com` es el entorno de ejecución nativo de Koto en el servidor. El compilador genera código Go para el servidor, código C# o cabeceras C++17 para los clientes del juego y TypeScript o WebAssembly para el navegador.
+Koto es un lenguaje de programación de sistemas que permite escribir las reglas de un juego multijugador desde el punto de vista de cada participante. Su programa, llamado *extremo del protocolo*, declara qué mensajes intercambia, en qué orden y qué recursos tiene a su cargo. Un agente puede modificar el árbitro y comprobarlo por separado. Al enlazar los tres roles, la creadora puede examinar la ronda completa antes de elegir un transporte. Koto deduce quién envía cada mensaje y a quién, e indica los candidatos cuando hay más de un interlocutor posible.
+
+Koto compila cada programa a una representación intermedia (IR) verificada. Un servidor en Go puede vincular el extremo generado a `code.hybscloud.com`, el entorno de ejecución de E/S nativo de Koto. A partir de la misma IR, el compilador genera código C# o cabeceras C++17 para clientes de juego y TypeScript o WebAssembly para navegadores.
 
 ## Un penalti entre dos jugadores
 
-El árbitro espera a que el delantero y el portero elijan un lado. Concede el gol si eligen lados distintos y comunica el resultado a ambos jugadores. [Programa del árbitro](examples/penalty-kick/referee.koto)
+¿Hacia dónde dispara el delantero? ¿Hacia dónde se lanza el portero? Al árbitro le bastan esas dos respuestas. Cuando las recibe, calcula `goal` una sola vez y comunica el mismo resultado a los dos jugadores. [Código del árbitro](examples/penalty-kick/referee.koto)
 
 ```text
 session ?Bool.?Bool.!Bool.!Bool.end;
@@ -26,32 +28,65 @@ close;
 return goal;
 ```
 
-La sesión se lee de izquierda a derecha. Cada `?Bool` recibe una elección y cada `!Bool` envía el resultado. La jugada indica con quién se comunica el árbitro. Koto deduce con quién habla cada jugador y comprueba los cuatro mensajes. [Definición de la jugada](examples/penalty-kick/round.json)
+La primera línea es el contrato local del árbitro. Cada `?Bool` indica que recibe un booleano y cada `!Bool`, que envía uno. Desde la raíz del código fuente, comprueba primero el árbitro y luego enlázalo con el delantero y el portero. [Instalación](#instalación) · [Definición de la ronda](examples/penalty-kick/round.json)
 
 ```sh
+koto check examples/penalty-kick/referee.koto
 koto link examples/penalty-kick/round.json
 ```
 
-En esta jugada, el delantero tira a la izquierda (`true`) y el portero se lanza a la derecha (`false`). Ambos reciben `true`. Haz que el portero se lance a la izquierda para que pare el tiro. [Prueba los dos resultados](examples/penalty-kick/README.md)
+Si el delantero tira a la izquierda y el portero se lanza a la derecha, el enlazador da cuenta de cuatro mensajes.
+
+| Mensaje | Valor | En el campo |
+| --- | --- | --- |
+| striker → referee | `true` | Tiro a la izquierda |
+| keeper → referee | `false` | Estirada a la derecha |
+| referee → striker | `true` | Gol |
+| referee → keeper | `true` | Gol |
+
+La lista de interlocutores del árbitro es `["striker", null, "striker", null]`. El árbitro recibe primero la elección del delantero y le responde primero a él. Si dejas también vacía la primera entrada, cualquiera de los dos jugadores podría ser el primer emisor. Koto indica ambos candidatos. [Probar una parada y una ronda ambigua](examples/penalty-kick/README.md)
+
+La tabla muestra una ejecución posible de la ronda. Para completar los huecos, Koto empareja cada envío con una recepción del mismo tipo en otro participante y usa cada recepción una sola vez. Lean verifica que todos los emparejamientos completos que respetan las dos conexiones indicadas sitúan al portero en ambos huecos. [Cómo deduce Koto los interlocutores](realization/linking.md#which-peers-follow-from-the-declarations)
+
+Un árbitro con `let goal = true;` también pasa la comprobación de la sesión y produce los cuatro mensajes de la tabla. El error se ve cuando el portero se lanza a la izquierda. En ese caso detiene el tiro y tanto las dos respuestas como los tres valores de retorno deberían ser `false`. Ejecuta la prueba de la regla del gol para las cuatro combinaciones de tiro y estirada. [Prueba de la regla del gol](examples/penalty-kick/round_test.go)
+
+```sh
+GOWORK=off go test -count=1 -v ./examples/penalty-kick
+```
 
 ## Instalación
 
-Instala Go 1.27 o posterior y elan. Añade a `PATH` el directorio donde Go instala sus ejecutables (`GOBIN`, o `$(go env GOPATH)/bin` por defecto). Desde la raíz del repositorio, instala la versión de Lean que fija el proyecto y las dos herramientas de Koto. [Instalar elan](https://lean-lang.org/install/)
+Necesitas Go 1.27 o posterior y elan. Añade a `PATH` el directorio donde `go install` coloca los ejecutables (`GOBIN`, o `$(go env GOPATH)/bin` por defecto). Para instalar Koto desde el código fuente, ejecuta estos comandos en la raíz del repositorio. Instalan la versión de Lean que fija el proyecto y las dos herramientas de Koto. [Instalar elan](https://lean-lang.org/install/)
 
 ```sh
 elan toolchain install "$(cat lean-toolchain)"
 GOWORK=off go install ./cmd/koto ./cmd/koto-validate
-koto guide
-koto doctor
 ```
 
-Para instalar las herramientas desde el módulo publicado, deja que Go seleccione la última versión. Ejecuta los ejemplos y el validador desde el árbol de código fuente correspondiente.
+También puedes instalar las herramientas desde un módulo publicado. Ejecuta los siguientes comandos y sigue las instrucciones de la guía para instalar la versión de Lean que corresponde a tu instalación de Koto.
 
 ```sh
 go install code.hybscloud.com/koto/cmd/koto@latest code.hybscloud.com/koto/cmd/koto-validate@latest
+koto guide
 ```
 
-Sigue las instrucciones de `koto guide` para instalar `code.hybscloud.com/urex` en el módulo Go del servidor. El ejemplo de envío de tramas TCP lo usa para la E/S de red. El intercambio que se muestra a continuación se ejecuta en memoria para que puedas probar el protocolo sin abrir un socket. [Envío de tramas TCP](examples/framed/README.md) · [Catálogo de paquetes](https://code.hybscloud.com/) · [Guía de herramientas](tooling.md)
+### Compilar el árbitro a partir de un solo archivo
+
+Guarda el programa del árbitro que aparece más arriba como `referee.koto` en un directorio vacío. La herramienta incluye el código fuente de las pruebas de Lean, así que puedes verificar y compilar el árbitro en ese mismo directorio.
+
+```sh
+koto doctor
+koto ir -timeout 30m -o referee.kir referee.koto
+koto ir -check -o referee.kir referee.koto
+koto target -o referee.go referee.kir
+go build referee.go
+```
+
+`ir -check` verifica el grafo portable `referee.kir` y su certificado `referee.kir.proof.lean` frente al código fuente. Si cambias la regla del gol, la comprobación rechaza el grafo anterior. El paquete Go generado indica al anfitrión qué operación viene a continuación y el anfitrión le entrega la respuesta. [IR portable y llamadas del anfitrión](realization/endpoint-ir.md)
+
+Para jugar la ronda en este directorio, añade los programas de los dos jugadores y el archivo `round.json` siguiendo el ejemplo de `koto guide`. Ejecuta `koto link round.json` para ver los mensajes y el resultado de cada participante. [Enlazar una ronda](AGENTS.md#link-a-round)
+
+Cuando tu servidor Go necesite conectar a los jugadores por TCP, la guía explica cómo añadir `code.hybscloud.com/urex` a su módulo. Ejecuta los demás ejemplos y `koto-validate` desde el árbol de código fuente de la versión correspondiente. [Envío de tramas por TCP](examples/framed/README.md) · [Paquetes del entorno de ejecución](https://code.hybscloud.com/) · [Guía de herramientas](tooling.md)
 
 ## Comprobar un programa
 
@@ -131,6 +166,25 @@ rooms=1 participants=15 messages=28 handoffs=6 all_ready=false
 Un jugador ha votado `false`, así que todos los participantes devuelven `false`. Cada una de las seis mesas transfiere su extremo en ejecución a otra gorutina de Go. La misma sala admite colas `sess` de capacidad limitada. `kont` y `takt` gestionan las operaciones suspendidas, mientras que `cove` y `tempo` comprueban el estado de la sesión y de la papeleta. [Transportes y relevo entre gorutinas](examples/lobby/README.md)
 
 Para las colas de capacidad limitada, `koto link -fifo` calcula la menor capacidad común que permite terminar el protocolo finito de la sala. Con `-placements` puedes obtener las asignaciones mínimas cuando cada cola admite una capacidad distinta. [Asignación de capacidad a las colas](realization/linking.md#buffered-delivery)
+
+## Cambiar el programa de un jugador durante la ronda
+
+Cuando otra gorutina toma el relevo, el participante sigue ejecutando el mismo programa. Instalar código nuevo plantea otra cuestión. Imagina una versión de entrenamiento del delantero que siempre devuelve `true` a quien la llama. Las dos versiones siguen enviando el mismo tiro y recibiendo el mismo veredicto. Si el delantero ya está en el campo, solo puede cambiar de versión en un punto donde aún vaya a devolver el resultado prometido. Pide a Koto que encuentre esos puntos.
+
+```sh
+out=$(mktemp -d)
+players=examples/penalty-kick
+koto relocate -o "$out/resume.json" "$players/left.koto" "$players/practice.koto"
+cat "$out/resume.json"
+```
+
+```text
+[null,null,2,3,null,null]
+```
+
+Consulta la tabla con la dirección de instrucción del programa original. Si solo se considera el programa del delantero, en la dirección 1 aún son posibles ambos resultados. Después de un gol puede cambiar en la dirección 2, cerrar la sesión y devolver `true`. Tras una parada, la entrada 4 contiene `null` porque el programa original aún debe devolver `false`. [Ejecutar el cambio](examples/penalty-kick/README.md#change-a-player-during-a-round) · [Qué garantiza una entrada de la tabla](realization/endpoint-ir.md#resume-in-another-layout)
+
+El árbitro responde primero al delantero. Si el portero ya ha recibido la confirmación del gol y el delantero sigue esperando, la respuesta ya está en la cola del delantero. Koto puede autorizar el cambio en la dirección 1 y la nueva versión recibe esa misma respuesta. [Probar el cambio con un veredicto en la cola](examples/penalty-kick/README.md#switch-with-a-queued-verdict)
 
 ## Leer la especificación
 

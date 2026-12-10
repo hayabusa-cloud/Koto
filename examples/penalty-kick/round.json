@@ -1,7 +1,7 @@
 {
   "format": "koto/link/1",
   "roles": [
-    {"name": "referee", "source": "referee.koto", "peers": ["striker", "keeper", "striker", "keeper"]},
+    {"name": "referee", "source": "referee.koto", "peers": ["striker", null, "striker", null]},
     {"name": "striker", "source": "left.koto"},
     {"name": "keeper", "source": "right.koto"}
   ]
