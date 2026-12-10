@@ -79,15 +79,15 @@ func CheckImageSource(ctx context.Context, certificate string, image, source []b
 	return replay(ctx, certificate, image, source, nil)
 }
 
-// CheckReplacement independently reads both captured layouts in one Lean replay.
-func CheckReplacement(ctx context.Context, certificate string, oldImage, newImage []byte) (Evidence, error) {
-	return replay(ctx, certificate, oldImage, newImage, nil)
+// CheckReplacement independently reads both endpoint inputs in one Lean replay.
+func CheckReplacement(ctx context.Context, certificate string, oldInput, newInput []byte) (Evidence, error) {
+	return replay(ctx, certificate, oldInput, newInput, nil)
 }
 
-// RenderRelocationTable reads both images in Lean before obtaining any rows.
-func RenderRelocationTable(ctx context.Context, certificate string, oldImage, newImage []byte) ([]byte, error) {
+// RenderRelocationTable checks both endpoint inputs in Lean before obtaining any rows.
+func RenderRelocationTable(ctx context.Context, certificate string, oldInput, newInput []byte) ([]byte, error) {
 	target := renderedTarget{filename: "resume.json"}
-	_, err := replay(ctx, certificate, oldImage, newImage, &target)
+	_, err := replay(ctx, certificate, oldInput, newInput, &target)
 	return target.data, err
 }
 

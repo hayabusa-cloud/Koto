@@ -59,18 +59,47 @@ func afterReply(tree *Tree, i Instruction, bit bool) (*Tree, int) {
 	return tree.Next, i.Next
 }
 
+// A source selects the same addresses as a host-driven target. An image
+// supplies its own addresses. Keep the original input kind for proof replay.
+type relocationLayout struct {
+	Endpoint
+	code []Instruction
+}
+
+func relocationLayouts(before, after Endpoint) ([2]relocationLayout, error) {
+	var pair [2]relocationLayout
+	for i, input := range [2]Endpoint{before, after} {
+		tree, out, err := input.Elaborate()
+		if err != nil {
+			return pair, err
+		}
+		input.tree, input.out = tree, out
+		pair[i] = relocationLayout{input, input.PortableGraph(tree)}
+	}
+	old, next := pair[0], pair[1]
+	if !slices.Equal(old.Resources, next.Resources) || old.HasSession != next.HasSession || !slices.Equal(old.Session, next.Session) {
+		return pair, fmt.Errorf("replacement changes the declared resource bindings or initial session")
+	}
+	if !old.out.equal(next.out) {
+		return pair, fmt.Errorf("replacement changes the result type or residual resource/session obligations")
+	}
+	return pair, nil
+}
+
 // Relocation finds a shared committed path to equal observable behavior.
 // Both layouts retain their own addresses, including duplicated suffixes.
-func (e Endpoint) Relocation(next Endpoint, from int) (int, string, error) {
-	if err := e.replacementInterface(next); err != nil {
+func (before Endpoint) Relocation(after Endpoint, from int) (int, string, error) {
+	pair, err := relocationLayouts(before, after)
+	if err != nil {
 		return 0, "", err
 	}
-	if from < 0 || from >= len(e.Image) {
+	e, next := pair[0], pair[1]
+	if from < 0 || from >= len(e.code) {
 		return 0, "", fmt.Errorf("old address %d is outside the image", from)
 	}
 	classes := make(map[Instruction]int)
-	oldClasses := behaviorClasses(e.Image, classes)
-	newClasses := behaviorClasses(next.Image, classes)
+	oldClasses := behaviorClasses(e.code, classes)
+	newClasses := behaviorClasses(next.code, classes)
 	visited := make(map[[2]int]bool)
 	var rest, newRest *Tree
 	var to int
@@ -89,7 +118,7 @@ func (e Endpoint) Relocation(next Endpoint, from int) (int, string, error) {
 			rest, newRest, to, path = old, revised, dst, prefix
 			return true
 		}
-		before, after := e.Image[pc], next.Image[dst]
+		before, after := e.code[pc], next.code[dst]
 		if before.Kind == "return" || offered(before) != offered(after) {
 			return false
 		}
@@ -124,37 +153,42 @@ func (e Endpoint) Relocation(next Endpoint, from int) (int, string, error) {
 	writeInterfaceLaws(&b, e, next)
 	b.WriteString(relocationLaws)
 	writeReplacementWitnesses(&b, e, next)
-	b.WriteString(`
+	inputs := "the old and new .kir files"
+	if e.Image == nil || next.Image == nil {
+		inputs = "the old and new endpoint files"
+	}
+	fmt.Fprintf(&b, `
 def main (args : List String) : IO UInt32 := do
-  let [oldFile,newFile] := args | throw <| IO.userError "supply the old and new .kir files"
-  let result ← Koto.EndpointImage.replay oldWitness Koto.Old.target [oldFile]
-  if result != 0 then return result
-  Koto.EndpointImage.replay newWitness Koto.New.target [newFile]
-`)
+  let [oldFile,newFile] := args | throw <| IO.userError "supply %s"
+`, inputs)
+	if e.Image == nil {
+		fmt.Fprintf(&b, "  %s\n", e.fileCheck("Koto.", "Old"))
+	} else {
+		fmt.Fprintf(&b, "  let result ← %s\n  if result != 0 then return result\n", e.fileCheck("Koto.", "Old"))
+	}
+	fmt.Fprintf(&b, "  %s\n", next.fileCheck("Koto.", "New"))
+	if next.Image == nil {
+		b.WriteString("  return 0\n")
+	}
 	return to, b.String(), nil
 }
 
-func (e Endpoint) replacementInterface(next Endpoint) error {
-	if e.tree == nil || next.tree == nil {
-		return fmt.Errorf("relocation requires two admitted endpoint images")
+func (l relocationLayout) fileCheck(namespace, side string) string {
+	name := strings.ToLower(side)
+	if l.Image == nil {
+		return fmt.Sprintf("%sEndpointImage.checkSource %sWitness %sFile", namespace, name, name)
 	}
-	if !slices.Equal(e.Resources, next.Resources) || e.HasSession != next.HasSession || !slices.Equal(e.Session, next.Session) {
-		return fmt.Errorf("replacement changes the declared resource bindings or initial session")
-	}
-	if !e.out.equal(next.out) {
-		return fmt.Errorf("replacement changes the result type or residual resource/session obligations")
-	}
-	return nil
+	return fmt.Sprintf("%sEndpointImage.replay %sWitness %s%s.target [%sFile]", namespace, name, namespace, side, name)
 }
 
-func writeReplacementHeader(b *strings.Builder, old, next Endpoint) {
+func writeReplacementHeader(b *strings.Builder, old, next relocationLayout) {
 	b.WriteString("import Proof.Audit\n" + branchOpens)
-	writeBranchCertificate(b, "Koto.Old", old.Program, old.tree, old.out, old.Image, "")
-	writeBranchCertificate(b, "Koto.New", next.Program, next.tree, next.out, next.Image, "")
+	writeBranchCertificate(b, "Koto.Old", old.Program, old.tree, old.out, old.code, "")
+	writeBranchCertificate(b, "Koto.New", next.Program, next.tree, next.out, next.code, "")
 	b.WriteString("open Koto Koto.EndpointReplacement\nset_option maxRecDepth 16384\nset_option maxHeartbeats 4000000\n")
 }
 
-func writeReplacementWitnesses(b *strings.Builder, old, next Endpoint) {
+func writeReplacementWitnesses(b *strings.Builder, old, next relocationLayout) {
 	b.WriteString("def oldWitness : ByteArray := ")
 	WriteSourceBytes(b, old.Source)
 	b.WriteString("\ndef newWitness : ByteArray := ")
@@ -191,12 +225,14 @@ func layoutMap(old, next []Instruction) []int {
 	return addresses
 }
 
-// RelocationTable certifies the domain and every destination in one image pair.
-// Its main reads both input images and renders the table computed by Lean.
-func (e Endpoint) RelocationTable(next Endpoint) (string, error) {
-	if err := e.replacementInterface(next); err != nil {
+// RelocationTable certifies the domain and every destination in a pair of layouts.
+// Its main checks both original inputs and renders the table computed by Lean.
+func (before Endpoint) RelocationTable(after Endpoint) (string, error) {
+	pair, err := relocationLayouts(before, after)
+	if err != nil {
 		return "", err
 	}
+	e, next := pair[0], pair[1]
 	var b strings.Builder
 	writeReplacementHeader(&b, e, next)
 	writeInterfaceLaws(&b, e, next)
@@ -204,7 +240,7 @@ func (e Endpoint) RelocationTable(next Endpoint) (string, error) {
 	table := "searchedResume"
 	var addresses []int
 	if e.tree.NeedsIndexedProof() || next.tree.NeedsIndexedProof() {
-		addresses = layoutMap(e.Image, next.Image)
+		addresses = layoutMap(e.code, next.code)
 	}
 	if addresses != nil {
 		b.WriteString("def destination (i : Nat) : Nat := ")
@@ -224,14 +260,18 @@ theorem searched_exact : searchedResume = resume := RelocationSearch.table_eq _ 
 `)
 	}
 	writeReplacementWitnesses(&b, e, next)
+	inputs := "old.kir, new.kir"
+	if e.Image == nil || next.Image == nil {
+		inputs = "the old endpoint, the new endpoint"
+	}
 	fmt.Fprintf(&b, `
 def main (args : List String) : IO UInt32 := do
-  let [oldFile,newFile,output] := args | throw <| IO.userError "supply old.kir, new.kir and an output table"
-  let _ ← EndpointImage.replay oldWitness Old.target [oldFile]
-  let _ ← EndpointImage.replay newWitness New.target [newFile]
+  let [oldFile,newFile,output] := args | throw <| IO.userError "supply %s and an output table"
+  let _ ← %s
+  let _ ← %s
   IO.FS.writeFile output ((Lean.toJson %s).compress ++ "\n")
   return 0
-`, table)
+`, inputs, e.fileCheck("", "Old"), next.fileCheck("", "New"), table)
 	return b.String(), nil
 }
 
@@ -269,7 +309,7 @@ theorem original_source {pc dst past s future last} (row : resume[pc]? = some (s
 #koto_audit original_source
 `
 
-func writeInterfaceLaws(b *strings.Builder, old, next Endpoint) {
+func writeInterfaceLaws(b *strings.Builder, old, next relocationLayout) {
 	b.WriteString(`theorem same_interface :
     Old.reserved = New.reserved ∧ Old.initial = New.initial ∧ Old.expected = New.expected := by decide
 `)

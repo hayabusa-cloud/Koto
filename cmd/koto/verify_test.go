@@ -299,3 +299,63 @@ func TestCheckSavedRelocation(t *testing.T) {
 		})
 	}
 }
+
+func TestRelocateEndpointSource(t *testing.T) {
+	binary := cliBinary(t)
+	dir := t.TempDir()
+	read := func(path string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	run := func(stdin []byte, wantError string, args ...string) string {
+		t.Helper()
+		cmd := proofCommand(t, binary, append([]string{"relocate"}, args...)...)
+		cmd.Stdin = bytes.NewReader(stdin)
+		out, err := cmd.CombinedOutput()
+		if wantError != "" {
+			if err == nil || !strings.Contains(string(out), wantError) {
+				t.Fatalf("relocate %v: want %q, got %v\n%s", args, wantError, err, out)
+			}
+		} else if err != nil {
+			t.Fatalf("relocate %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+
+	striker := filepath.Join("..", "..", "examples", "penalty-kick", "left.koto")
+	original := read(striker)
+	revised := bytes.Replace(original, []byte("return goal;"), []byte("return true;"), 1)
+	table := filepath.Join(dir, "resume.json")
+	run(revised, "", "-o", table, striker, "-")
+	if got := string(read(table)); got != "[null,null,2,3,null,null]\n" {
+		t.Fatalf("only the goal branch should admit the change, got %s", got)
+	}
+	run(revised, "no common committed path", "-pc", "4", "-o", filepath.Join(dir, "save.lean"), striker, "-")
+	edited := append([]byte("// same player\n"), original...)
+	if _, err := verify.RenderRelocationTable(t.Context(), string(read(table+".proof.lean")), edited, revised); err == nil || !strings.Contains(err.Error(), "source file differs") {
+		t.Fatalf("table replay with an edited original: %v", err)
+	}
+
+	// The installed image places the true branch's close at 7. The direct
+	// source target places it at 2. Verify both directions and input kinds.
+	branching := filepath.Join("..", "..", "examples", "branching")
+	echo := filepath.Join(branching, "echo.koto")
+	image := read(filepath.Join(branching, "echo-relocated.kir"))
+	run(image, "", "-o", table, echo, "-")
+	if got := string(read(table)); got != "[0,8,7,6,5,4,3,2,1]\n" {
+		t.Fatalf("lost installed image addresses: %s", got)
+	}
+	change := filepath.Join(dir, "close.lean")
+	if got := run(image, "", "-pc", "7", "-o", change, "-", echo); got != "resume at 2 (old address 7)\n" {
+		t.Fatalf("unexpected destination: %s", got)
+	}
+	run(image, "", "-check", "-pc", "7", "-o", change, "-", echo)
+	updatedEcho := append([]byte("// same echo\n"), read(echo)...)
+	if _, err := verify.CheckReplacement(t.Context(), string(read(change)), image, updatedEcho); err == nil || !strings.Contains(err.Error(), "source file differs") {
+		t.Fatalf("single-address replay with an edited revision: %v", err)
+	}
+}

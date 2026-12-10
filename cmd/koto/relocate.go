@@ -24,7 +24,7 @@ func relocateEndpoint(args []string) error {
 	output := flags.String("o", "", "JSON resume table, or a Lean certificate for -pc")
 	check := flags.Bool("check", false, "verify the saved output and its proof without writing")
 	hostReport := flags.String("host-report", "", "with -check, match the table to its embedded input in the Go host's adjacent compilation report")
-	const usage = "koto relocate [-check [-host-report target.go.json]] -o resume.json old.kir new.kir\n       koto relocate [-check] -pc address -o change.lean old.kir new.kir"
+	const usage = "koto relocate [-check [-host-report target.go.json]] -o resume.json OLD NEW\n       koto relocate [-check] -pc address -o change.lean OLD NEW\n       Each endpoint is a .koto source or .kir image. Use - for one input on stdin."
 	timeout := flags.Duration("timeout", 2*time.Minute, "proof-checking timeout")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -48,17 +48,20 @@ func relocateEndpoint(args []string) error {
 	if *hostReport != "" && (!*check || single) {
 		return fmt.Errorf("-host-report requires -check on a resume table")
 	}
-	var images [2]lang.Endpoint
+	if flags.Arg(0) == "-" && flags.Arg(1) == "-" {
+		return fmt.Errorf("only one endpoint can come from stdin")
+	}
+	var endpoints [2]lang.Endpoint
 	var data [2][]byte
 	for i, path := range flags.Args() {
-		if filepath.Ext(path) != ".kir" {
-			return fmt.Errorf("expected a .kir layout, got %s", path)
+		if ext := filepath.Ext(path); path != "-" && ext != ".kir" && ext != ".koto" {
+			return fmt.Errorf("expected a .koto source, .kir image, or '-', got %s", path)
 		}
-		src, err := os.ReadFile(path)
+		src, err := readInput(path)
 		if err != nil {
 			return err
 		}
-		images[i], err = lang.ReadEndpoint(path, src)
+		endpoints[i], err = readEndpoint(path, src)
 		if err != nil {
 			return err
 		}
@@ -69,7 +72,7 @@ func relocateEndpoint(args []string) error {
 	var files []artifact
 	var to int
 	if single {
-		dst, certificate, err := images[0].Relocation(images[1], *pc)
+		dst, certificate, err := endpoints[0].Relocation(endpoints[1], *pc)
 		if err != nil {
 			return err
 		}
@@ -79,7 +82,7 @@ func relocateEndpoint(args []string) error {
 		to = dst
 		files = []artifact{{*output, []byte(certificate)}}
 	} else {
-		certificate, err := images[0].RelocationTable(images[1])
+		certificate, err := endpoints[0].RelocationTable(endpoints[1])
 		if err != nil {
 			return err
 		}

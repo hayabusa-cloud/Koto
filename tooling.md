@@ -64,10 +64,10 @@ and traces require `elan` and the installed toolchain in
 | Check a WebSocket masking operation and save the proof | `koto refine -o mask.lean websocket examples/protocol/mask.go` |
 | Derive the minimum exclusions for a resource across issuer versions | `koto refine -layout ranges.json -o proof.lean issuer original.go revised.go` |
 | Check WebSocket text continuation and frame admission | `koto refine -o text.lean websocket-text examples/protocol/text.go` |
-| Derive a resume destination or refusal for every old address | `koto relocate -o resume.json old.kir new.kir` |
-| Recheck an installed resume table and companion in place | `koto relocate -check -o resume.json old.kir new.kir` |
+| Derive a resume destination or refusal for every old address | `koto relocate -o resume.json old.koto new.koto`. Either endpoint can also be a `.kir` image. Use `-` for one input on standard input. |
+| Recheck an installed resume table and companion in place | `koto relocate -check -o resume.json old.koto new.koto` |
 | Compare the certified table with a Go host's embedded input | `koto relocate -check -host-report target.go.json -o resume.json old.kir new.kir` |
-| Find a live address in a revised image with the same pending behavior | `koto relocate -pc 2 -o change.lean old.kir new.kir` |
+| Check a live address in an installed image against a revised client source | `koto relocate -pc 2 -o change.lean old.kir new.koto` |
 | Compile for a concrete Go host | `koto compile -binding host.json -host directory -o target.go source.koto` |
 | Recheck saved artifacts | `koto verify -binding host.json -host directory -target target.go source.koto` |
 | Check a reported execution | `koto trace -events trace.json source.koto` |

@@ -42,6 +42,10 @@ def matchesImage (witness : ByteArray) (g : Code) (input : Json) : Bool :=
     src.toUTF8 == witness && code == (g.map row).toArray
   | _ => false
 
+def checkSource (witness : ByteArray) (path : String) : IO Unit := do
+  unless (← IO.FS.readBinFile path) == witness do
+    throw <| IO.userError "source file differs from the proved endpoint source"
+
 def replay (witness : ByteArray) (g : Code) (args : List String) : IO UInt32 := do
   let (path, source?) ← match args with
     | [path] => pure (path, none)
@@ -51,8 +55,7 @@ def replay (witness : ByteArray) (g : Code) (args : List String) : IO UInt32 := 
   unless matchesImage witness g input do
     throw <| IO.userError "IR image differs from the proved source or control graph"
   if let some source := source? then
-    unless (← IO.FS.readBinFile source) == witness do
-      throw <| IO.userError "source file differs from the proved endpoint source"
+    checkSource witness source
   IO.println "verified endpoint IR"
   return 0
 

@@ -54,3 +54,18 @@ koto target -o "$out/striker.wasm" examples/penalty-kick/left.koto
 ```
 
 The C# file exposes static methods on `KotoEndpoint`. In C++, include `striker.hpp` and call the functions in namespace `koto`. A browser client imports the JavaScript built from `striker.ts` or loads `striker.wasm` directly. In each client, `KotoOffer` tells the host when to send the shot. When the receive completes, the host passes the referee’s verdict to `KotoNext`. [Host calls](../../realization/endpoint-ir.md#project-to-a-host-driven-target)
+
+## Change a player during a round
+
+Suppose a practice client returns `true` whenever a kick finishes. It sends the same shot and receives the same verdict as the original striker. Check where a player already on the field can switch to that revision.
+
+```sh
+out=$(mktemp -d)
+striker=examples/penalty-kick/left.koto
+sed 's/^return goal;$/return true;/' "$striker" > "$out/practice.koto"
+koto relocate -o "$out/resume.json" "$striker" "$out/practice.koto"
+cat "$out/resume.json"
+# [null,null,2,3,null,null]
+```
+
+Index the table with the original client's current address. A goal leaves the player at address 2 waiting to close. The new client can take over there and return the promised `true`. A save leaves the player at address 4 owing the caller `false`. Its `null` entry tells the host to finish this kick with the original client. At address 1 the verdict is still unknown, so the host must wait. [What a resume entry proves](../../realization/endpoint-ir.md#resume-in-another-layout)

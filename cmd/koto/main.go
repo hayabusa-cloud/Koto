@@ -352,7 +352,7 @@ func graphCertificate(e lang.Endpoint, t *lang.Tree, out lang.BranchResult, code
 	return lang.BranchCertificate(e.Program, t, out, code)
 }
 
-const rootHelp = `Koto checks finite protocol programs and compiles them to direct Go.
+const rootHelp = `Koto checks finite protocol programs and compiles them for servers and clients.
 
 Usage:
   koto fmt [-w | -check] source.koto
@@ -361,8 +361,9 @@ Usage:
   koto ir [-check] -o endpoint.kir [flags] source.koto
   koto target [-check] [-fuel steps] -o target.{go,hpp,cs,ts,wasm} source.koto | program.kir | -
   koto target [-check] [-fuel steps] -bind module.wasm -o bindings.json utility.kir | -
-  koto relocate [-check [-host-report target.go.json]] -o resume.json old.kir new.kir
-  koto relocate [-check] -pc address -o change.lean old.kir new.kir
+  koto relocate [-check [-host-report target.go.json]] -o resume.json OLD NEW
+  koto relocate [-check] -pc address -o change.lean OLD NEW
+       OLD and NEW each accept a .koto source or .kir image. Use - for one input on stdin.
   koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go
   koto refine -o proof.lean quic-vote|quic-vote-end vote_end.go vote.go
   koto refine -o proof.lean websocket-text receiver.go [declarations.go ...]

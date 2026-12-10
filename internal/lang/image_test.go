@@ -49,6 +49,17 @@ func TestImageSharedContinuation(t *testing.T) {
 	if _, _, err := e.Relocation(flat, len(code)); err == nil {
 		t.Fatal("accepted an absent live address")
 	}
+	raw, err := lang.ReadEndpoint("shared.koto", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	falseClose := flat.Image[flat.Image[0].No].Next
+	if to, _, err := flat.Relocation(raw, falseClose); err != nil || to != sharedClose {
+		t.Fatalf("source target should share both closes at %d, got %d: %v", sharedClose, to, err)
+	}
+	if _, _, err := raw.Relocation(flat, falseClose); err == nil {
+		t.Fatalf("accepted unshared address %d in compact source layout of size %d", falseClose, len(code))
+	}
 	other, err := lang.ReadEndpoint("other.kir", lang.EncodeImage("// alternate source\n"+source, tree.Lower()))
 	if err != nil {
 		t.Fatal(err)

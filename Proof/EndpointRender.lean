@@ -133,8 +133,7 @@ def replay (witness : ByteArray) (code : Branch.Code) (args : List String) : IO 
 /-- Reproduce a target from the original source bytes and the graph proved in its companion. -/
 def replaySource (witness : ByteArray) (code : Branch.Code) (args : List String) : IO UInt32 := do
   let [input, output] := args | throw <| IO.userError "supply endpoint source and a target output path"
-  unless (← IO.FS.readBinFile input) == witness do
-    throw <| IO.userError "source file differs from the proved endpoint source"
+  EndpointImage.checkSource witness input
   writeTarget code output
 
 end Koto.EndpointRender
