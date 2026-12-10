@@ -128,6 +128,7 @@ func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, path
 	}
 	if result.Cutover != nil {
 		record.Assumptions = append(record.Assumptions,
+			"workers taking over live I/O retain access to its original custodian through settlement",
 			"the custodian survives worker loss and serializes grants, admissions, completions and poll effects with their recorded state",
 			"a refused proposal has performed no host action",
 			"worker tickets are authentic and never reused",

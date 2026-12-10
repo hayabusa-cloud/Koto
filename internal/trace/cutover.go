@@ -49,11 +49,18 @@ func checkCutover(ep lang.Endpoint, in *input, loans map[Key][]lang.Resource) (*
 			}
 		}
 		switch c.Op {
-		case "take":
+		case "take", "take-drained":
 			if k >= 0 || c.Ticket != nil || c.Offer != nil {
-				return nil, fmt.Errorf("cutover row %d: take has no operands", i+1)
+				return nil, fmt.Errorf("cutover row %d: %s has no operands", i+1, c.Op)
 			}
-			result.commands = append(result.commands, ".take")
+			grant := ".take"
+			if c.Op == "take-drained" {
+				if len(state.live) != 0 {
+					return nil, fmt.Errorf("cutover row %d: I/O custodian still holds live request %s", i+1, state.live[0])
+				}
+				grant = ".takeDrained"
+			}
+			result.commands = append(result.commands, grant)
 			result.Grants++
 			result.Ticket++
 			continue

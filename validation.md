@@ -12,7 +12,7 @@ Run the commands below from the repository root with Go 1.27+.
 | Portable endpoint (`.kir`) | The independent reader checks the file, its graph and its correspondence to the encoded source. A different graph can implement the same source. | Source parsing and its encoding remain in the trusted frontend. [Artifact replay](realization/endpoint-ir.md#export-and-replay) |
 | Direct Go and five host-driven targets | Direct Go checks calls recovered from the emitted code against the source. Projection checks offered operations and next addresses and reproduces each selected artifact. | Go, C++17, C#, TypeScript and WebAssembly execute through their own compilers or engines. Native probes exercise their entry points. [Target contract](realization/endpoint-ir.md#project-to-a-host-driven-target) |
 
-For one framed sender, Lean checks which submitted record the compiled release can reclaim, including after slot reuse. The example supplies an independent proof export and a Linux execution. [Framed send](examples/framed/README.md) · [Broader calculus obligations](metatheory/properties.md)
+For one framed sender, Lean follows the accepted receipt across worker handoffs and an arbitrary finite sequence of release polls. The first matching, settled record lets the sender return its buffer. The example supplies an independent proof export and a Linux execution. [Framed send](examples/framed/README.md) · [Broader calculus obligations](metatheory/properties.md)
 
 ## Running acceptance
 

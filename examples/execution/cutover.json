@@ -28,7 +28,7 @@
     {"op": "poll", "ticket": 3, "event": 5},
     {"op": "poll", "ticket": 3, "event": 5},
     {"op": "host", "event": 6},
-    {"op": "take"},
+    {"op": "take-drained"},
     {"op": "poll", "ticket": 5, "event": 7},
     {"op": "take"},
     {"op": "poll", "ticket": 5, "event": 7},

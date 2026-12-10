@@ -52,8 +52,44 @@ func TestCutover(t *testing.T) {
 	check(`{"op":"poll","ticket":1,"event":0}`, "has not been issued")
 	check(`{"op":"host","event":0}`, "physical host event")
 	check(`{"op":"take","ticket":0}`, "no operands")
+	check(`{"op":"take-drained","event":0}`, "no operands")
 	check(`{"op":"poll","ticket":0,"event":-1}`, "event index")
 	check(`{"op":"bogus","event":0}`, "unknown operation")
+}
+
+func TestDrainedGrantRequiresEveryTerminalAtTheCut(t *testing.T) {
+	// The source has returned and neither request borrows a source buffer.
+	// Both requests still belong to the I/O custodian until their own terminals.
+	p := program(t, "session none; return ();")
+	const registry = `[{"token":7,"generation":1,"loans":[]},{"token":7,"generation":2,"loans":[]}]`
+	const events = `[{"kind":"admit","token":7,"generation":1},
+		{"kind":"result","token":7,"generation":1},
+		{"kind":"cqe","token":7,"generation":1,"more":true},
+		{"kind":"admit","token":7,"generation":2},
+		{"kind":"cqe","token":7,"generation":1,"more":false},
+		{"kind":"cancel","token":7,"generation":2},
+		{"kind":"cqe","token":7,"generation":2,"more":false}]`
+	rows := []string{
+		`{"op":"host","event":0}`, `{"op":"host","event":1}`, `{"op":"host","event":2}`,
+		`{"op":"host","event":3}`, `{"op":"host","event":4}`, `{"op":"host","event":5}`,
+		`{"op":"host","event":6}`,
+	}
+	for cut := 0; cut <= len(rows); cut++ {
+		schedule := append([]string{}, rows[:cut]...)
+		schedule = append(schedule, `{"op":"take-drained"}`)
+		schedule = append(schedule, rows[cut:]...)
+		data := `{"requests":` + registry + `,"events":` + events + `,"cutover":[` + strings.Join(schedule, ",") + `]}`
+		got, err := trace.Check(p, []byte(data))
+		if cut == 0 || cut == len(rows) {
+			if err != nil || got.Cutover.Grants != 1 || got.Cutover.Ticket != 1 || !got.SourceDone || !got.RequestsDrained {
+				t.Fatalf("drained cut %d: %+v, %v", cut, got.Cutover, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "I/O custodian still holds live request") || got.Certificate != "" {
+			t.Fatalf("cut %d left a live request: %v", cut, err)
+		}
+	}
 }
 
 func TestFlatCutoverCertificate(t *testing.T) {
@@ -81,6 +117,7 @@ func TestFlatCutoverCertificate(t *testing.T) {
 	for _, change := range [][2]string{
 		{"Cutover.Counts := ⟨1,1,1⟩", "Cutover.Counts := ⟨1,0,1⟩"},
 		{"offerAt 0 false", "offerAt 1 false"},
+		{".take,", ".takeDrained,"},
 	} {
 		forged := strings.Replace(result.Certificate, change[0], change[1], 1)
 		if forged == result.Certificate {

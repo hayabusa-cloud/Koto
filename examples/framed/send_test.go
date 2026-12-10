@@ -48,19 +48,30 @@ type machine interface {
 }
 
 type worker struct {
-	machine machine
-	host    *Host
+	machine  machine
+	host     *Host
+	returned bool
 }
 
-// Workers own the residual. The native owner receives a worker's offer and
-// runs its poll. A retiring worker transfers custody and closes its offer port.
-func (w worker) serve(offers chan<- *worker, move <-chan chan<- worker, stop <-chan struct{}) {
+type handoff struct {
+	host  *Host
+	reply chan<- *worker
+}
+
+// The native owner runs each offered poll. Beyond admission, this sender
+// needs its original host until its release instruction consumes the receipt.
+func (w worker) serve(offers chan<- *worker, move <-chan handoff, stop <-chan struct{}) {
 	defer close(offers)
 	for {
 		select {
 		case offers <- &w:
-		case receiver := <-move:
-			receiver <- w
+		case grant := <-move:
+			if grant.host != w.host && !w.returned {
+				grant.reply <- nil
+				continue
+			}
+			w.host = grant.host
+			grant.reply <- &w
 			return
 		case <-stop:
 			return
@@ -68,12 +79,26 @@ func (w worker) serve(offers chan<- *worker, move <-chan chan<- worker, stop <-c
 	}
 }
 
-func (w *worker) expect(t *testing.T, wantErr error, wantDone bool) {
+func take(move chan<- handoff, host *Host) *worker {
+	reply := make(chan *worker)
+	move <- handoff{host, reply}
+	return <-reply
+}
+
+func (w *worker) expect(t *testing.T, wantErr error, wantDone bool) byte {
 	t.Helper()
 	n, value, done, err := w.machine.Step(w.host)
 	if n != 0 || value != wantDone || done != wantDone || !errors.Is(err, wantErr) {
 		t.Fatalf("poll returned (%d, %t, %t, %v), want done=%t, err=%v", n, value, done, err, wantDone, wantErr)
 	}
+	w.returned = done
+	if done {
+		return 'r'
+	}
+	if errors.Is(err, urex.ErrWouldBlock) {
+		return 'w'
+	}
+	return 'a'
 }
 
 func wait(t *testing.T, rt *urex.Runtime, event string, ready func() bool) {
@@ -149,8 +174,8 @@ func runSend(t *testing.T, m machine, stop bool) {
 	stopWorkers := make(chan struct{})
 	defer close(stopWorkers)
 	first := make(chan *worker)
-	move := make(chan chan<- worker)
-	go (worker{m, h}).serve(first, move, stopWorkers)
+	move := make(chan handoff)
+	go (worker{machine: m, host: h}).serve(first, move, stopWorkers)
 	settled := p.Stats().TargetsSettled
 	(<-first).expect(t, nil, false) // The send has been admitted exactly once.
 	alias := h.receipt
@@ -184,15 +209,23 @@ func runSend(t *testing.T, m machine, stop bool) {
 	if s := p.Stats().Used; s.Records != 1 || s.Receipts != 1 {
 		t.Fatalf("missing outstanding record and receipt: %+v", s)
 	}
-	arrival := make(chan worker)
+	remoteHost := new(Host)
+	if take(move, remoteHost) != nil {
+		t.Fatal("left the I/O owner while the final target held the bytes")
+	}
+	arrival := take(move, h)
+	if arrival == nil {
+		t.Fatal("worker retaining the I/O owner was refused")
+	}
 	next := make(chan *worker)
-	go func() { (<-arrival).serve(next, nil, stopWorkers) }()
-	move <- arrival
+	nextMove := make(chan handoff)
+	go arrival.serve(next, nextMove, stopWorkers)
 	if _, open := <-first; open {
 		t.Fatal("retiring worker still offers polls")
 	}
 	successor := <-next
-	successor.expect(t, urex.ErrWouldBlock, false)
+	client := startPollClient(t)
+	pollForClient(t, client, successor, urex.ErrWouldBlock, false)
 	if n := testing.AllocsPerRun(1000, func() {
 		progress, value, done, err := successor.machine.Step(successor.host)
 		if progress != 0 || value || done || err != urex.ErrWouldBlock {
@@ -209,8 +242,18 @@ func runSend(t *testing.T, m machine, stop bool) {
 	if s.Written != payloadSize || (stop && s.Err != urex.ErrClosed) || (!stop && s.Err != nil) {
 		t.Fatalf("settled: %+v", s)
 	}
-	successor.expect(t, nil, true)
-	successor.expect(t, nil, true)
+	if take(nextMove, remoteHost) != nil {
+		t.Fatal("left the receipt with the old host before the source returned it")
+	}
+	pollForClient(t, client, successor, nil, true)
+	detached := take(nextMove, remoteHost)
+	if detached == nil || detached.host != remoteHost {
+		t.Fatal("returned sender could not leave the original host")
+	}
+	if _, open := <-next; open {
+		t.Fatal("replaced worker still offers polls")
+	}
+	detached.expect(t, nil, true)
 	if _, ok := alias.Observe(); ok || !errors.Is(alias.Return(), urex.ErrClosed) {
 		t.Fatal("stale alias remained usable")
 	}
@@ -222,6 +265,9 @@ func runSend(t *testing.T, m machine, stop bool) {
 }
 
 func TestFramedSend(t *testing.T) {
+	if runPollClient(t) {
+		return
+	}
 	if unsafe.Sizeof(Send{}) != unsafe.Sizeof(direct(0)) {
 		t.Fatal("generated and handwritten machine sizes differ")
 	}

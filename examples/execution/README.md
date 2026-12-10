@@ -122,6 +122,8 @@ The same endpoint can release both buffers when workers retry. One request borro
 koto trace -events examples/execution/cutover.json examples/execution/handoff.koto
 ```
 
+The first `take` keeps the original I/O owner reachable while request 7 holds both buffers. The `take-drained` after event 6 can leave that owner because both requests have settled. Changing the first grant to `take-drained` makes Koto reject the move at row 3 and identify request 7, generation 1.
+
 A capture can end before the requested release ever succeeds. In the short prefix the worker has received the vote and closed the session. Address 2 offers release of the home buffer, but request 7 still borrows it. The final inline proposal records one refusal. The live request and ticket 2 both survive. [Three-event capture](blocked.json)
 
 With `n` independent live requests, `m ≥ 1` distinct buffers and zero through `b` identical observable waiting polls, exactly `(m+1)^n (b+1)` recovery descriptions are needed on the single-loan family above. Every combination reaches the same source and the same ledger. A stored pair of the loan assignment and the wait count attains that size. For two requests, two buffers and at most two waits, that is 27 descriptions. Run `lake env lean examples/execution/handoff.lean` to check joint reachability and the lower bound. [Example proof](handoff.lean) · [General characterization](../../Proof/CutoverEquivalence.lean)

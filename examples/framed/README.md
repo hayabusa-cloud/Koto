@@ -2,7 +2,9 @@
 
 [The source](send.koto) sends a Boolean, closes output and releases one buffer. The [Go host](host.go) represents the Boolean as 8,193 equal bytes so the final byte has its own provider block. The send commits when `Framed.TrySend` accepts the sealed record. Closing output disallows another record. The release calls `Return` on the receipt from that acceptance. Source success means the caller has discharged its claim. The send result and peer bytes are observed separately.
 
-On loopback TCP the peer can already have read the last byte while the owner has dispatched only the header and the first 8,192 payload bytes. Stopping at this cut gives `Done=true`, `Released=false` and `Written=8192`. The successor takes the suspended machine and its host together. Its release polls preserve both until the final target completion. After settlement, `Written=8193`, the receipt can be returned once, and its old alias reads closed. The test also runs an uninterrupted drain on the same schedule. [Generated and handwritten executions](send_test.go)
+On loopback TCP the peer can already have read the last byte while the owner has dispatched only the header and the first 8,192 payload bytes. Stopping at this cut gives `Done=true`, `Released=false` and `Written=8192`. A successor in another process sends its release polls to the original I/O owner. The owner keeps the suspended machine, its host and the bytes until the final target completion. After settlement, `Written=8193`, the receipt can be returned once, and its old alias reads closed. The test also runs an uninterrupted drain on the same schedule. [Generated and handwritten executions](send_test.go) · [Successor process](owner_test.go)
+
+The worker tries the move with two destinations. A destination with access to the same host can continue polling immediately. A destination with a fresh host must wait for settlement and for the source to return its receipt. It can then poll the finished machine with an empty host. Both refusals leave the current worker able to continue. [Handoff test](send_test.go)
 
 ## Run
 
@@ -22,7 +24,7 @@ Both plans attempt the same operations against real receipts. The checks count G
 
 ## Check the receipt proof
 
-The receipt proof uses a separate Go module, `tools/verify`, from the full urex source tree. From this directory, fetch the tag selected by the example and run the proof.
+The proof uses a separate Go module, `tools/verify`, from the full urex source tree. From `examples/framed`, fetch the tag selected by the example and run the proof. The initial `koto verify` allows eight minutes for host and proof checking. Set `KOTO_PROOF_TIMEOUT` to change that deadline for a cold build.
 
 ```sh
 tag=$(GOWORK=off go list -m -f '{{.Version}}' code.hybscloud.com/urex)
@@ -36,7 +38,11 @@ If you already have a checkout or an extracted source archive for that tag, pass
 
 If the send is refused, the sender stays at the send instruction and keeps its previous receipt. On acceptance, the host stores the receipt for the sealed record it submitted. Lean follows that identity through close to the generated release instruction. A successful lookup at admission establishes the slot bounds for later polls. If the slot now holds a different generation, the poll returns closed and leaves the release instruction in place. If the matching record is done and its storage is released, returning its receipt consumes the source buffer claim. For a live reservation, the seven charged amounts are debited exactly once. [Sender proof](receipt.lean) · [urex receipt model](https://github.com/hayabusa-cloud/urex/blob/v0.1.1/proofs/Urex/Receipt.lean)
 
-The proof trusts the Go source recognizers. It assumes a physical heap with the same provisioned layout at both observations and one serialized owner of the machine and host across handoff. The TCP test observes the peer and the receipt under that ownership discipline. The script prints the path to `Receipt.export`. On a system supporting Lake's sandbox, run this from the Koto root to replay it with independent kernels.
+A worker may hand off the sender after any finite number of unsuccessful polls. Each poll preserves the suspended machine and selects no receipt for reclamation. The first poll that finds the accepted generation done and released consumes the buffer claim and finishes the sender. A successor that promises the same replies must be able to tell when that last loan settles, even if the send already reports `Done` in both states. [Handoff and first-return proofs](receipt.lean)
+
+The proof trusts the Go source recognizers. It assumes the same provisioned layout at admission and at each attempted poll, and one serialized owner of the machine and host across handoff. The TCP test observes the peer and the receipt under that ownership discipline. A worker on another host must retain access to the original I/O owner until settlement. Koto can check a proposed move that gives up that access against the terminal reports at the cut. [Worker grants](../../realization/execution.md#worker-retries-at-a-surviving-custodian)
+
+The script prints the path to `Receipt.export`. On a system supporting Lake's sandbox, run this from the Koto root to replay it with independent kernels.
 
 ```sh
 lake check --from-export /path/to/Receipt.export --paranoid

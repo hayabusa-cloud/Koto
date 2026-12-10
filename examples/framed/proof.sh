@@ -10,7 +10,7 @@ printf 'Receipt proof workspace: %s\n' "$work"
 export GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off
 pin=$(cat "$koto/lean-toolchain")
 cmp "$koto/lean-toolchain" "$urex/proofs/lean-toolchain"
-(cd "$here" && koto verify -binding host.json -host . -target send_koto.go send.koto)
+(cd "$here" && koto verify -timeout "${KOTO_PROOF_TIMEOUT:-8m}" -binding host.json -host . -target send_koto.go send.koto)
 mkdir "$work/Urex"
 (cd "$koto" && export GOENV=off GOFLAGS= && \
     go test -count=1 "$here/testdata/sources.go" "$here/testdata/sources_test.go" && \
@@ -41,5 +41,7 @@ elan run "$pin" lean -DwarningAsError=true -o ReceiptBridge.olean ReceiptBridge.
 elan run "$pin" leanexport ReceiptBridge -- \
     Koto.Framed.admitted_release Koto.Framed.refused_send Koto.Framed.stored_at_admission \
     Koto.Framed.admission_guard Koto.Framed.reused_slot Koto.Framed.return_cut \
-    Koto.Framed.exact_debit Koto.Framed.stopped_pending > Receipt.export
+    Koto.Framed.exact_debit Koto.Framed.stopped_pending \
+    Koto.Framed.pending_prefix Koto.Framed.first_return \
+    Koto.Framed.handoff_distinguishes_settlement > Receipt.export
 printf 'Independent receipt proof: %s/Receipt.export\n' "$work"

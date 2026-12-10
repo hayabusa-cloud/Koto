@@ -121,13 +121,14 @@ theorem recovery (before : Run loans first xs past cut)
     or supply its proposed action and reply directly. -/
 inductive Command where
   | take
+  | takeDrained
   | host (index : Nat)
   | poll (ticket index : Nat)
   | offer (ticket : Nat) (action : Sequence.Action) (reply : Branch.Reply)
   deriving DecidableEq
 
 def Command.resolve (events : List Event) : Command → Option (Packet × Option Nat)
-  | .take => some (.take,none)
+  | .take | .takeDrained => some (.take,none)
   | .offer t a r => some (.poll t a r,none)
   | .host i => match events[i]? with
     | some (.host e) => some (.host e,some i)
@@ -142,6 +143,13 @@ structure Counts where
   refused : Nat := 0
   deriving DecidableEq
 
+/-- An ordinary grant retains its reachable I/O custodian. Detaching from that
+    custodian requires a terminal report for every admitted request. -/
+def Command.permitted (c : Command) (s : State) : Bool :=
+  match c with
+  | .takeDrained => s.endpoint.lifetime.live.isEmpty
+  | _ => true
+
 private def unrecorded (n : Counts) (ticket : Nat) : Packet → Counts
   | .take => {n with grants := n.grants+1}
   | .poll t _ _ => if t < ticket then {n with stale := n.stale+1} else {n with refused := n.refused+1}
@@ -152,7 +160,7 @@ private def unrecorded (n : Counts) (ticket : Nat) : Packet → Counts
 def replay (loans : Loans) (events : List Event) (s : State) (pos : Nat) (counts : Counts) :
     List Command → Option (State × Nat × Counts)
   | [] => some (s,pos,counts)
-  | c :: cs => do
+  | c :: cs => if c.permitted s then do
     let (packet,index) ← c.resolve events
     let (mid,out) ← deliver loans s packet
     match out with
@@ -160,6 +168,16 @@ def replay (loans : Loans) (events : List Event) (s : State) (pos : Nat) (counts
     | some e =>
       if index.getD pos = pos ∧ events[pos]? = some e then replay loans events mid (pos+1) counts cs
       else none
+    else none
+
+/-- The two kinds of grant have identical effects on a drained cut. With a
+    live request, the detached grant is rejected before consuming its ticket. -/
+theorem take_drained (loans : Loans) (events : List Event) (s : State) (pos : Nat)
+    (counts : Counts) (cs : List Command) :
+    replay loans events s pos counts (.takeDrained :: cs) =
+      if s.endpoint.lifetime.live.isEmpty then replay loans events s pos counts (.take :: cs)
+      else none := by
+  cases h : s.endpoint.lifetime.live.isEmpty <;> simp [replay, Command.permitted, Command.resolve, h]
 
 def decodePackets (events : List Event) : List Command → Option (List Packet)
   | [] => some []
@@ -176,38 +194,41 @@ private theorem replay_run (ok : replay loans events s pos counts cs = some (las
     cases ok
     exact ⟨[],[],rfl,.nil,rfl,Nat.le_refl _⟩
   | cons c cs ih =>
+    have allowed : c.permitted s = true := by
+      cases h : c.permitted s <;> simp_all [replay]
     cases cmd : c.resolve events with
-    | none => simp [replay,cmd] at ok
+    | none => simp [replay,allowed,cmd] at ok
     | some pair =>
       rcases pair with ⟨packet,i⟩
       cases step : deliver loans s packet with
-      | none => simp [replay,cmd,step] at ok
+      | none => simp [replay,allowed,cmd,step] at ok
       | some value =>
         rcases value with ⟨mid,out⟩
         cases out with
         | none =>
-          obtain ⟨ps,es,dec,run,eq,bound⟩ := ih (by simpa [replay,cmd,step] using ok)
+          obtain ⟨ps,es,dec,run,eq,bound⟩ := ih (by simpa [replay,allowed,cmd,step] using ok)
           exact ⟨packet::ps,es,by simp [decodePackets,cmd,dec],.cons (out:=none) step run,eq,bound⟩
         | some e =>
           by_cases h : i.getD pos = pos ∧ events[pos]? = some e
           · have tail : replay loans events mid (pos+1) counts cs = some (last,stop,totals) := by
-              simpa [replay,cmd,step,h] using ok
+              simpa [replay,allowed,cmd,step,h] using ok
             obtain ⟨ps,es,dec,run,eq,bound⟩ := ih tail
             obtain ⟨idx,val⟩ := List.getElem?_eq_some_iff.mp h.2
             refine ⟨packet::ps,e::es,by simp [decodePackets,cmd,dec],.cons (out:=some e) step run,?_,by omega⟩
             rw [List.drop_eq_getElem_cons idx,val,eq,List.cons_append]
-          · simp [replay,cmd,step,h] at ok
+          · simp [replay,allowed,cmd,step,h] at ok
 
 private theorem command_step (one : deliver loans s pkt = some (mid,out))
     (recorded : ∀ e, out = some e → events[pos]? = some e) :
-    ∃ (c : Command) (i : Option Nat), c.resolve events = some (pkt,i) ∧ i.getD pos = pos := by
+    ∃ (c : Command) (i : Option Nat), c.permitted s = true ∧
+      c.resolve events = some (pkt,i) ∧ i.getD pos = pos := by
   cases pkt with
-  | take => exact ⟨.take,none,rfl,rfl⟩
-  | poll t a r => exact ⟨.offer t a r,none,rfl,rfl⟩
+  | take => exact ⟨.take,none,rfl,rfl,rfl⟩
+  | poll t a r => exact ⟨.offer t a r,none,rfl,rfl,rfl⟩
   | host h =>
     obtain ⟨next,_,eq⟩ := Option.map_eq_some_iff.mp one
     cases eq
-    exact ⟨.host pos,some pos,by simp [Command.resolve,recorded _ rfl],rfl⟩
+    exact ⟨.host pos,some pos,rfl,by simp [Command.resolve,recorded _ rfl],rfl⟩
 
 /-- Every finite packet run can be represented as a command trace, even if
     its final proposal is refused and its action never occurs in the log. -/
@@ -221,20 +242,20 @@ theorem represent (run : Run loans s packets events last) (before after : List E
     cases out with
     | none =>
       let es := before ++ events ++ after
-      obtain ⟨cmd,i,resolve,_⟩ := command_step (events:=es) (pos:=before.length)
+      obtain ⟨cmd,i,allowed,resolve,_⟩ := command_step (events:=es) (pos:=before.length)
         one (by simp)
       obtain ⟨cs,c,tail,decoded⟩ := ih before (unrecorded counts s.ticket pkt)
       change replay loans es mid _ _ cs = _ at tail
       change decodePackets es cs = _ at decoded
       refine ⟨cmd::cs,c,?_,?_⟩
       · change replay loans es s _ _ (cmd::cs) = _
-        simpa [replay,resolve,one] using tail
+        simpa [replay,allowed,resolve,one] using tail
       · change decodePackets es (cmd::cs) = _
         simp [decodePackets,resolve,decoded]
     | some e =>
       let es := before ++ (e::events) ++ after
       have head : es[before.length]? = some e := by simp [es,List.append_assoc]
-      obtain ⟨cmd,i,resolve,idx⟩ := command_step (events:=es) (pos:=before.length)
+      obtain ⟨cmd,i,allowed,resolve,idx⟩ := command_step (events:=es) (pos:=before.length)
         one (fun _ eq => by cases eq; exact head)
       obtain ⟨cs,c,tail,decoded⟩ := ih (before++[e]) counts
       have next : replay loans es mid (before.length+1) counts cs =
@@ -243,7 +264,7 @@ theorem represent (run : Run loans s packets events last) (before after : List E
       have dec : decodePackets es cs = some packets := by simpa [es,List.append_assoc] using decoded
       refine ⟨cmd::cs,c,?_,?_⟩
       · change replay loans es s before.length counts (cmd::cs) = _
-        simpa [replay,resolve,one,head,idx,Nat.add_assoc,Nat.add_comm 1] using next
+        simpa [replay,allowed,resolve,one,head,idx,Nat.add_assoc,Nat.add_comm 1] using next
       · change decodePackets es (cmd::cs) = some _
         simp [decodePackets,resolve,dec]
 

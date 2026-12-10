@@ -171,6 +171,112 @@ theorem stopped_pending (found : matching w h = some old) (ph : old.phase = .rec
   simp only [observeWith, ph, done_, held, certified .receipt true false]
   rfl
 
+/-- The saved handle still names this generation and the native owner has released its bytes. -/
+def CanReturn (w : Heap) (h : Handle) : Prop :=
+  ∃ row, matching w h = some row ∧ row.phase = .receipt ∧
+    row.result.done = true ∧ row.result.released = true
+
+/-- Poll the saved receipt in order until the compiled release commits or the caller stops polling. -/
+def pollReceipts (h : Handle) : List Heap → Except Fault (List Observation)
+  | [] => .ok []
+  | w :: ws => do
+    let o ← (lookupGo w h).map (observeWith program.step h)
+    if o.returned = .success then return [o]
+    return o :: (← pollReceipts h ws)
+
+def pollEvent (o : Observation) : Sequence.Observation := ⟨0, control o.returned⟩
+
+/-- A prefix of unsuccessful polls preserves the whole machine at a handoff. Any
+    subsequent owner can continue with the same receipt and any suffix of polls. -/
+theorem pending_prefix (issued : Issued l h) (ws suffix : List Heap)
+    (shapes : ∀ w ∈ ws, Shaped l w) (waiting : ∀ w ∈ ws, ¬ CanReturn w h) :
+    ∃ os, os.length = ws.length ∧ (∀ o ∈ os, o.reclaim = none) ∧
+      pollReceipts h (ws ++ suffix) = (pollReceipts h suffix).map (os ++ ·) ∧
+      ∀ {tail last}, Sequence.MachineRun pending tail last →
+        Sequence.MachineRun pending (os.map pollEvent ++ tail) last := by
+  induction ws with
+  | nil =>
+    refine ⟨[], rfl, by simp, ?_, by simp⟩
+    rw [List.nil_append]
+    cases pollReceipts h suffix <;> rfl
+  | cons w ws ih =>
+    obtain ⟨o, next, read, step, _, ready, reclaim⟩ :=
+      compiled_release (shapes w (by simp)) issued
+    have refused : o.returned ≠ .success := fun yes => waiting w (by simp) (ready.mp yes)
+    have blocked : (pollEvent o).control ≠ .ok := by
+      cases outcome : o.returned <;> simp_all [pollEvent, control]
+    obtain rfl := step.noncommitting blocked
+    obtain ⟨os, size, kept, rest, run⟩ := ih
+      (fun v hv => shapes v (by simp [hv])) (fun v hv => waiting v (by simp [hv]))
+    refine ⟨o :: os, by simp [size], ?_, ?_, ?_⟩
+    · intro a ha
+      rcases List.mem_cons.mp ha with rfl | member
+      · simpa [refused] using reclaim
+      · exact kept a member
+    · rw [List.cons_append, pollReceipts, read]
+      cases ends : pollReceipts h suffix <;>
+        simp [Except.map, Except.bind, Except.pure, Bind.bind, pure, refused, rest, ends]
+    · intro tail last trace
+      exact .cons step (run trace)
+
+/-- The first returnable snapshot ends polling, even if the unused suffix contains
+    stale or invalid heaps. The machine discharges the admitted claim exactly there. -/
+theorem first_return (previous submitted : Handle) (atSend : Shaped l entry)
+    (read : lookupGo entry submitted = .ok (some row))
+    (eligible : rejectRecord true (row.phase == phaseAtSend) = false)
+    (ws : List Heap) (shapes : ∀ w ∈ ws, Shaped l w)
+    (waiting : ∀ w ∈ ws, ¬ CanReturn w submitted)
+    (atReturn : Shaped l w) (ready : CanReturn w submitted) (unused : List Heap) :
+    let h := receiptAfter previous (some submitted)
+    row.phase = .sealed ∧ ∃ os o, os.length = ws.length ∧ (∀ p ∈ os, p.reclaim = none) ∧
+      o.returned = .success ∧ o.reclaim = some submitted ∧
+      pollReceipts h (ws ++ w :: unused) = .ok (os ++ [o]) ∧
+      Sequence.MachineRun initial
+        (⟨0, .ok⟩ :: ⟨0, .ok⟩ :: (os.map pollEvent ++ [pollEvent o]))
+        ⟨Certificate.target, 3, ⟨[], none⟩⟩ := by
+  dsimp only
+  rw [stored_at_admission]
+  have issued := issued_of_read atSend read
+  obtain ⟨os, size, kept, before, run⟩ := pending_prefix issued ws (w :: unused) shapes waiting
+  obtain ⟨o, _, lookup, _, _, canReturn, reclaim⟩ := compiled_release atReturn issued
+  have success := canReturn.mpr ready
+  refine ⟨((admission_guard true row.phase).mp eligible).2,
+    os, o, size, kept, success, by simpa [success] using reclaim, ?_, ?_⟩
+  · rw [before, pollReceipts, lookup]
+    simp [Except.map, Except.bind, Except.pure, Bind.bind, pure, success]
+  · apply through_close
+    apply run
+    rw [show pollEvent o = ⟨0, .ok⟩ by simp [pollEvent, success, control]]
+    exact .cons (.commit (f := Certificate.target) (i := 2) (a := .release payload)
+      rfl (.release (by decide))) .nil
+
+/-- A successor that must reproduce the next source reply has to distinguish
+    a stopped send that still lends its bytes from its settled state. This holds
+    for every representation of the information available to that successor. -/
+theorem handoff_distinguishes_settlement (issued : Issued l h)
+    (atHold : Shaped l held) (atReturn : Shaped l settled)
+    (found : matching held h = some row) (ph : row.phase = .receipt)
+    (done_ : row.result.done = true) (lent : row.result.released = false)
+    (ready : CanReturn settled h) (report : Heap → R) (reply : R → Control)
+    (faithful : ∀ w o, Shaped l w →
+      (lookupGo w h).map (observeWith program.step h) = .ok o →
+      reply (report w) = control o.returned) : report held ≠ report settled := by
+  have heldRead : (lookupGo held h).map (observeWith program.step h) =
+      .ok ⟨some row.result, .pending, none⟩ := by
+    rw [lookup_refines atHold issued]
+    exact congrArg Except.ok (stopped_pending found ph done_ lent)
+  obtain ⟨o, _, read, _, _, canReturn, _⟩ := compiled_release atReturn issued
+  have wait := faithful held _ atHold heldRead
+  have commit := faithful settled o atReturn read
+  intro same
+  rw [same] at wait
+  rw [wait, canReturn.mpr ready] at commit
+  cases commit
+
+#print axioms handoff_distinguishes_settlement
+#print axioms pending_prefix
+#print axioms first_return
+
 #print axioms release_poll
 #print axioms return_cut
 #print axioms exact_debit

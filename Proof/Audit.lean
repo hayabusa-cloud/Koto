@@ -194,6 +194,7 @@ private def required : List Name :=
   , ``Cutover.lost_reply
   , ``Cutover.recovery
   , ``Cutover.checked
+  , ``Cutover.take_drained
   , ``Cutover.checked_packets
   , ``Cutover.represent
   , ``Cutover.admission_release
