@@ -60,6 +60,7 @@ and traces require `elan` and the installed toolchain in
 | Check an image on its own | `koto check -json endpoint.kir` |
 | Compile endpoint source or a portable image for a host event loop | `koto target -o endpoint.wasm endpoint.koto`. Use a `.kir` file for a specific layout, or `-` to read either format from standard input. |
 | Compile a pure utility to native calls | `koto target -fuel 3 -o utility.go examples/roles.kir` |
+| Inspect the next callback in a utility supplied on standard input | `koto specialize -prefix -fuel 2 -o prefix.json - < examples/roles.kir`. [Read the result](examples/pure.md#callable-roles) |
 | Bind an existing WebAssembly module to a utility | `koto target -bind utility.wasm -o bindings.json program.kir`. [Example and replay](examples/pure.md#binding-an-existing-module) |
 | Check a WebSocket masking operation and save the proof | `koto refine -o mask.lean websocket examples/protocol/mask.go` |
 | Derive the minimum exclusions for a resource across issuer versions | `koto refine -layout ranges.json -o proof.lean issuer original.go revised.go` |

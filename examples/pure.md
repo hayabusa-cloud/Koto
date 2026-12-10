@@ -4,10 +4,12 @@ The [example](identity.kir) represents `Λα. fix (λself. λx:α. (λy:α. y) x
 
 ```bash
 GOWORK=off go run ./cmd/koto specialize -fuel 3 -o result.json examples/identity.kir
-GOWORK=off go run ./cmd/koto specialize -check -fuel 3 -o result.json examples/identity.kir
+GOWORK=off go run ./cmd/koto specialize -check -fuel 3 -o result.json - < examples/identity.kir
 ```
 
 The result is `{"calls_removed":2,"term":0}`. Term `0` reads the supplied value in the first environment slot. The original program also needs one source step to instantiate its type abstraction, so a step allowance of two is insufficient. An exhausted allowance leaves termination open. A consumer observing individual call events must retain the original program.
+
+The second command reads the same utility from standard input. When piping generated IR into `koto specialize`, keep the original bytes, including whitespace, for later proof replay.
 
 The companion `result.json.proof.lean` names the original program and proves the returned-value and cost statement for every already evaluated source value, including an open owned input. To replay with the pinned Lean project, build the proof library and run the companion against the saved input. The reader checks both the input bytes and their decoded syntax.
 

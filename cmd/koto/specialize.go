@@ -28,20 +28,22 @@ func specializePure(args []string) error {
 	timeout := flags.Duration("timeout", 2*time.Minute, "proof and rendering timeout")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Println("Usage: koto specialize [-check] [-prefix|-profile] [-fuel steps] -o result.json program.kir")
+			fmt.Println("Usage: koto specialize [-check] [-prefix|-profile] [-fuel steps] -o result.json program.kir | -")
+			fmt.Println("Use '-' to read a utility from standard input.")
 			flags.SetOutput(os.Stdout)
 			flags.PrintDefaults()
 			return nil
 		}
 		return err
 	}
-	if flags.NArg() != 1 || filepath.Ext(flags.Arg(0)) != ".kir" || filepath.Ext(*output) != ".json" || *timeout <= 0 {
-		return fmt.Errorf("specialize requires a pure .kir program, -o result.json and a positive timeout")
+	path := flags.Arg(0)
+	if flags.NArg() != 1 || (path != "-" && filepath.Ext(path) != ".kir") || filepath.Ext(*output) != ".json" || *timeout <= 0 {
+		return fmt.Errorf("specialize requires a .kir utility or '-', -o result.json and a positive timeout")
 	}
 	if *prefixOnly && *profile {
 		return fmt.Errorf("select either -prefix or -profile")
 	}
-	image, err := os.ReadFile(flags.Arg(0))
+	image, err := readInput(path)
 	if err != nil {
 		return err
 	}

@@ -30,7 +30,7 @@ func TestToolingWithoutToolchains(t *testing.T) {
 		err := cmd.Run()
 		return stdout.String(), stderr.String(), err
 	}
-	for _, command := range []string{"guide", "fmt", "doctor", "ir", "target", "relocate", "refine", "check", "compile", "verify", "trace"} {
+	for _, command := range []string{"guide", "fmt", "doctor", "ir", "target", "relocate", "refine", "specialize", "check", "compile", "verify", "trace"} {
 		for _, args := range [][]string{{"help", command}, {command, "--help"}} {
 			out, diagnostic, err := run("", args...)
 			if err != nil || diagnostic != "" || !strings.Contains(out, "Usage: koto "+command) {
@@ -132,6 +132,35 @@ func TestToolingWithoutToolchains(t *testing.T) {
 	}
 	if _, diagnostic, err := run("", "fmt", "-w", link); err == nil || !strings.Contains(diagnostic, "regular file") {
 		t.Fatalf("symlink replacement accepted: %v; %s", err, diagnostic)
+	}
+}
+
+func TestSpecializeStdin(t *testing.T) {
+	binary := cliBinary(t)
+	path := filepath.Join("..", "..", "examples", "roles.kir")
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := filepath.Join(t.TempDir(), "prefix.json")
+	run := func(input []byte, args ...string) (string, error) {
+		args = append([]string{"specialize", "-prefix", "-fuel", "2", "-o", result}, args...)
+		cmd := proofCommand(t, binary, args...)
+		cmd.Stdin = bytes.NewReader(input)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run(source, "-"); err != nil {
+		t.Fatalf("specialize from stdin: %v\n%s", err, out)
+	}
+	if out, err := run(nil, "-check", path); err != nil {
+		t.Fatalf("recheck from file: %v\n%s", err, out)
+	}
+	if out, err := run(append(bytes.Clone(source), ' '), "-check", "-"); err == nil || !strings.Contains(out, result+".proof.lean differs") {
+		t.Fatalf("recheck with changed whitespace: %v\n%s", err, out)
+	}
+	if out, err := run(source, "-check", "-"); err != nil {
+		t.Fatalf("recheck original bytes after rejection: %v\n%s", err, out)
 	}
 }
 

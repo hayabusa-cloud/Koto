@@ -375,7 +375,7 @@ Usage:
   koto trace -events trace.json [flags] source.koto
   koto link [flags] network.json
   koto infer 'expression'
-  koto specialize [-check] [-prefix|-profile] [-fuel steps] -o result.json program.kir
+  koto specialize [-check] [-prefix|-profile] [-fuel steps] -o result.json program.kir | -
   koto guide
   koto help [guide|fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|link]
 
