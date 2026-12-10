@@ -35,6 +35,13 @@ func readInput(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
+func readEndpoint(path string, data []byte) (lang.Endpoint, error) {
+	if path == "-" {
+		return lang.ReadEndpointStream(data)
+	}
+	return lang.ReadEndpoint(path, data)
+}
+
 func run(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("expected a command; run 'koto help' for usage")
@@ -166,12 +173,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	var endpoint lang.Endpoint
-	if sourcePath == "-" {
-		endpoint, err = lang.ReadEndpointStream(data)
-	} else {
-		endpoint, err = lang.ReadEndpoint(sourcePath, data)
-	}
+	endpoint, err := readEndpoint(sourcePath, data)
 	if err != nil {
 		return err
 	}
@@ -357,8 +359,8 @@ Usage:
   koto fmt [-check] -
   koto doctor [-json] [-timeout duration]
   koto ir [-check] -o endpoint.kir [flags] source.koto
-  koto target [-check] [-fuel steps] -o target.{go,hpp,cs,ts,wasm} program.kir
-  koto target [-check] [-fuel steps] -bind module.wasm -o bindings.json program.kir
+  koto target [-check] [-fuel steps] -o target.{go,hpp,cs,ts,wasm} source.koto | program.kir | -
+  koto target [-check] [-fuel steps] -bind module.wasm -o bindings.json utility.kir | -
   koto relocate [-check [-host-report target.go.json]] -o resume.json old.kir new.kir
   koto relocate [-check] -pc address -o change.lean old.kir new.kir
   koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go
@@ -381,7 +383,7 @@ Commands:
   fmt      Format source with comments preserved; no Lean installation required.
   doctor   Diagnose installed Go and pinned Lean/Lake without building proofs.
   ir       Export or recheck a portable endpoint graph and its independently replayable Lean proof.
-  target   Project a checked endpoint or a completed pure utility to a native target.
+  target   Project endpoint source, a checked graph, or a completed pure utility to a native target.
   relocate Derive a table of certified resume addresses or check one live address.
   refine   Extract a supported Go decision procedure and check its protocol or host contract.
   specialize  Certify a pure utility, derive its role calls, or inspect a role prefix.

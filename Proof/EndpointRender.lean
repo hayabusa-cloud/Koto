@@ -117,14 +117,24 @@ def render (ext : String) (code : Branch.Code) : Except String ByteArray := do
     toString r.yes ++ ", " ++ toString r.no ++ ",\n")
   return ((template.replace "ROWS" data).replace "COUNT" (toString rows.length)).toUTF8
 
-/-- A generated companion can reproduce each target directly with the pinned Lean. -/
-def replay (witness : ByteArray) (code : Branch.Code) (args : List String) : IO UInt32 := do
-  let [input, output] := args | throw <| IO.userError "supply input.kir and a target output path"
-  let checked ← EndpointImage.replay witness code [input]
-  if checked != 0 then return checked
+private def writeTarget (code : Branch.Code) (output : String) : IO UInt32 := do
   let ext := (System.FilePath.mk output).extension.getD ""
   let bytes ← IO.ofExcept (render ext code)
   IO.FS.writeBinFile output bytes
   return 0
+
+/-- Reproduce a target at the addresses specified by the checked input image. -/
+def replay (witness : ByteArray) (code : Branch.Code) (args : List String) : IO UInt32 := do
+  let [input, output] := args | throw <| IO.userError "supply input.kir and a target output path"
+  let checked ← EndpointImage.replay witness code [input]
+  if checked != 0 then return checked
+  writeTarget code output
+
+/-- Reproduce a target from the original source bytes and the graph proved in its companion. -/
+def replaySource (witness : ByteArray) (code : Branch.Code) (args : List String) : IO UInt32 := do
+  let [input, output] := args | throw <| IO.userError "supply endpoint source and a target output path"
+  unless (← IO.FS.readBinFile input) == witness do
+    throw <| IO.userError "source file differs from the proved endpoint source"
+  writeTarget code output
 
 end Koto.EndpointRender

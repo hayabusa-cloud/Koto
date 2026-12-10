@@ -3,8 +3,10 @@
 Koto supplies two Go commands. `koto` checks finite programs and embeds its Lean
 project, so it can locate proof inputs outside the checkout. `koto-validate`
 checks the source distribution selected by `-root`; that distribution must
-contain the documented sources, proofs, and examples. Host compilation requires
-the selected Go package and its dependencies.
+contain the documented sources, proofs, and examples. `koto compile` and
+`koto verify` also require the selected Go host package and its dependencies.
+For a game client, `koto target` takes the endpoint source or a portable graph
+and an output filename.
 
 See [installation](README.md#installation) for the `code.hybscloud.com` package catalog and application dependency setup.
 
@@ -56,7 +58,7 @@ and traces require `elan` and the installed toolchain in
 | Export a portable graph and its Lean proof | `koto ir -o endpoint.kir source.koto` |
 | Verify a saved graph and proof against the current source | `koto ir -check -o endpoint.kir source.koto` |
 | Check an image on its own | `koto check -json endpoint.kir` |
-| Project an image into a host-driven target | `koto target -o endpoint.wasm endpoint.kir` |
+| Compile endpoint source or a portable image for a host event loop | `koto target -o endpoint.wasm endpoint.koto`. Use a `.kir` file for a specific layout, or `-` to read either format from standard input. |
 | Compile a pure utility to native calls | `koto target -fuel 3 -o utility.go examples/roles.kir` |
 | Bind an existing WebAssembly module to a utility | `koto target -bind utility.wasm -o bindings.json program.kir`. [Example and replay](examples/pure.md#binding-an-existing-module) |
 | Check a WebSocket masking operation and save the proof | `koto refine -o mask.lean websocket examples/protocol/mask.go` |

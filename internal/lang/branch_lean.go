@@ -217,8 +217,11 @@ func ImageCertificate(e Endpoint, tree *Tree, out BranchResult, code []Instructi
 	return imageCertificate(e, tree, out, code, "Koto.EndpointImage.replay")
 }
 
-// TargetCertificate replays the same on-disk image before rendering a target.
+// TargetCertificate binds the renderer to the source bytes or supplied image.
 func TargetCertificate(e Endpoint, tree *Tree, out BranchResult, code []Instruction) string {
+	if e.Image == nil {
+		return imageCertificate(e, tree, out, code, "Koto.EndpointRender.replaySource")
+	}
 	return imageCertificate(e, tree, out, code, "Koto.EndpointRender.replay")
 }
 

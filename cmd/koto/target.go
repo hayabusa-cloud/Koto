@@ -27,22 +27,23 @@ func projectTarget(args []string) error {
 	timeout := flags.Duration("timeout", 2*time.Minute, "proof and rendering timeout")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Println("Usage: koto target [-check] [-fuel steps] -o file.{go,hpp,cs,ts,wasm} program.kir")
-			fmt.Println("       koto target [-check] [-fuel steps] -bind module.wasm -o bindings.json program.kir")
+			fmt.Println("Usage: koto target [-check] [-fuel steps] -o file.{go,hpp,cs,ts,wasm} source.koto | program.kir | -")
+			fmt.Println("       koto target [-check] [-fuel steps] -bind module.wasm -o bindings.json utility.kir | -")
 			flags.SetOutput(os.Stdout)
 			flags.PrintDefaults()
 			return nil
 		}
 		return err
 	}
-	if flags.NArg() != 1 || filepath.Ext(flags.Arg(0)) != ".kir" || *output == "" || *timeout <= 0 {
-		return fmt.Errorf("target requires one .kir input, -o with a target filename, and a positive timeout")
-	}
-	if *module != "" && (filepath.Ext(*module) != ".wasm" || filepath.Ext(*output) != ".json") {
-		return fmt.Errorf("-bind requires a .wasm module and a .json output")
-	}
 	path := flags.Arg(0)
-	image, err := os.ReadFile(path)
+	ext := filepath.Ext(path)
+	if flags.NArg() != 1 || (path != "-" && ext != ".koto" && ext != ".kir") || *output == "" || *timeout <= 0 {
+		return fmt.Errorf("target requires a .koto source, .kir image, or '-', -o with a target filename, and a positive timeout")
+	}
+	if *module != "" && (ext == ".koto" || filepath.Ext(*module) != ".wasm" || filepath.Ext(*output) != ".json") {
+		return fmt.Errorf("-bind requires a utility image, a .wasm module and a .json output")
+	}
+	input, err := readInput(path)
 	if err != nil {
 		return err
 	}
@@ -55,18 +56,18 @@ func projectTarget(args []string) error {
 		if readErr != nil {
 			return readErr
 		}
-		certificate, err = lang.UtilityBindingCertificate(image, wasm, *fuel)
+		certificate, err = lang.UtilityBindingCertificate(input, wasm, *fuel)
 		if err != nil {
 			return err
 		}
-		data, err = verify.RenderUtilityBindings(ctx, certificate, image, wasm)
+		data, err = verify.RenderUtilityBindings(ctx, certificate, input, wasm)
 		description = "the utility's import bindings"
 	} else {
-		certificate, description, err = projection(path, image, *fuel)
+		certificate, description, err = projection(path, input, *fuel)
 		if err != nil {
 			return err
 		}
-		data, err = verify.RenderTarget(ctx, certificate, image, filepath.Ext(*output))
+		data, err = verify.RenderTarget(ctx, certificate, input, filepath.Ext(*output))
 	}
 	if err != nil {
 		return err
@@ -82,12 +83,12 @@ func projectTarget(args []string) error {
 	return nil
 }
 
-func projection(path string, image []byte, fuel uint64) (string, string, error) {
-	if lang.IsUtilityImage(image) {
-		certificate, err := lang.UtilityTargetCertificate(image, fuel)
+func projection(path string, input []byte, fuel uint64) (string, string, error) {
+	if filepath.Ext(path) != ".koto" && lang.IsUtilityImage(input) {
+		certificate, err := lang.UtilityTargetCertificate(input, fuel)
 		return certificate, "the checked utility", err
 	}
-	endpoint, err := lang.ReadEndpoint(path, image)
+	endpoint, err := readEndpoint(path, input)
 	if err != nil {
 		return "", "", err
 	}
@@ -95,6 +96,7 @@ func projection(path string, image []byte, fuel uint64) (string, string, error) 
 	if err != nil {
 		return "", "", err
 	}
-	return lang.TargetCertificate(endpoint, tree, out, endpoint.Image),
-		fmt.Sprintf("%d checked instructions", len(endpoint.Image)), nil
+	graph := endpoint.PortableGraph(tree)
+	return lang.TargetCertificate(endpoint, tree, out, graph),
+		fmt.Sprintf("%d checked instructions", len(graph)), nil
 }

@@ -4,11 +4,14 @@
 package main_test
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"code.hybscloud.com/koto/internal/verify"
 )
 
 func TestPenaltyKickCLI(t *testing.T) {
@@ -33,6 +36,49 @@ func TestPenaltyKickCLI(t *testing.T) {
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("generated referee: %v\n%s", err, out)
+	}
+}
+
+func TestTargetSourceAndImage(t *testing.T) {
+	binary := cliBinary(t)
+	dir := t.TempDir()
+	// The unused vote lets IR export share the two continuations.
+	source := []byte("// 選手 🎮\nsession ?Bool.end; recv Bool as vote; close; return ();\n")
+	input := filepath.Join(dir, "vote.koto")
+	if err := os.WriteFile(input, source, 0600); err != nil {
+		t.Fatal(err)
+	}
+	read := func(path string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	run := func(stdin []byte, args ...string) {
+		t.Helper()
+		cmd := proofCommand(t, binary, args...)
+		cmd.Stdin = bytes.NewReader(stdin)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("koto %v: %v\n%s", args, err, out)
+		}
+	}
+	direct := filepath.Join(dir, "direct.ts")
+	portable := filepath.Join(dir, "vote.kir")
+	exported := filepath.Join(dir, "exported.ts")
+	run(nil, "target", "-o", direct, input)
+	run(source, "target", "-check", "-o", direct, "-")
+	run(nil, "ir", "-o", portable, input)
+	run(nil, "target", "-o", exported, portable)
+	run(read(portable), "target", "-check", "-o", exported, "-")
+	if !bytes.Equal(read(direct), read(exported)) {
+		t.Fatal("source projection changed the exported layout")
+	}
+	cert := string(read(direct + ".proof.lean"))
+	edited := bytes.Replace(source, []byte("選手"), []byte("審判"), 1)
+	if _, err := verify.RenderTarget(t.Context(), cert, edited, ".ts"); err == nil || !strings.Contains(err.Error(), "source file differs") {
+		t.Fatalf("replaying the saved source proof with an edited comment: %v", err)
 	}
 }
 

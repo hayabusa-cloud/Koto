@@ -7,11 +7,13 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **Español** | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Koto es un lenguaje de sistemas pensado para agentes de programación que crean juegos multijugador y mundos compartidos. Un agente puede escribir y comprobar el programa de un participante a partir de los mensajes que intercambia y los recursos que tiene a su cargo. Koto puede después enlazar a los participantes y compilar cada extremo a Go para una aplicación que use la pila de E/S de `code.hybscloud.com`.
+Koto es un lenguaje de programación de sistemas para mundos creados por sus usuarios y juegos multijugador. Un agente de programación describe los mensajes que intercambia cada participante y los recursos que tiene a su cargo. Koto comprueba si todos pueden completar juntos una ronda y compila el programa de cada participante para el entorno donde se ejecutará.
+
+La pila de `code.hybscloud.com` es el entorno de ejecución nativo de Koto en el servidor. El compilador genera código Go para el servidor, código C# o cabeceras C++17 para los clientes del juego y TypeScript o WebAssembly para el navegador.
 
 ## Un penalti entre dos jugadores
 
-El delantero elige hacia qué lado tirar y el portero decide hacia dónde lanzarse. El [árbitro](examples/penalty-kick/referee.koto) recibe ambas decisiones y concede un gol si los lados son distintos.
+El árbitro espera a que el delantero y el portero elijan un lado. Concede el gol si eligen lados distintos y comunica el resultado a ambos jugadores. [Programa del árbitro](examples/penalty-kick/referee.koto)
 
 ```text
 session ?Bool.?Bool.!Bool.!Bool.end;
@@ -24,17 +26,17 @@ close;
 return goal;
 ```
 
-En la declaración de la sesión, `?Bool` indica que se recibe un booleano y `!Bool` que se envía uno. En [esta jugada](examples/penalty-kick/round.json), el delantero tira a la izquierda (`true`) y el portero se lanza a la derecha (`false`). El árbitro envía `true` a ambos.
+La sesión se lee de izquierda a derecha. Cada `?Bool` recibe una elección y cada `!Bool` envía el resultado. La jugada indica con quién se comunica el árbitro. Koto deduce con quién habla cada jugador y comprueba los cuatro mensajes. [Definición de la jugada](examples/penalty-kick/round.json)
 
 ```sh
 koto link examples/penalty-kick/round.json
 ```
 
-Después de la instalación, prueba a [cambiar el lado al que se lanza el portero](examples/penalty-kick/README.md) para que pare el tiro.
+En esta jugada, el delantero tira a la izquierda (`true`) y el portero se lanza a la derecha (`false`). Ambos reciben `true`. Haz que el portero se lance a la izquierda para que pare el tiro. [Prueba los dos resultados](examples/penalty-kick/README.md)
 
 ## Instalación
 
-Instala Go 1.27 o posterior y [elan](https://lean-lang.org/install/). Desde la raíz del repositorio, instala la versión de Lean indicada en [lean-toolchain](lean-toolchain) y compila las dos herramientas. Para ejecutar `koto doctor`, incluye en `PATH` el directorio donde Go instala los binarios (`GOBIN` o, por defecto, `$(go env GOPATH)/bin`).
+Instala Go 1.27 o posterior y elan. Añade a `PATH` el directorio donde Go instala sus ejecutables (`GOBIN`, o `$(go env GOPATH)/bin` por defecto). Desde la raíz del repositorio, instala la versión de Lean que fija el proyecto y las dos herramientas de Koto. [Instalar elan](https://lean-lang.org/install/)
 
 ```sh
 elan toolchain install "$(cat lean-toolchain)"
@@ -43,13 +45,13 @@ koto guide
 koto doctor
 ```
 
-Para instalar una versión publicada, asigna a `version` el nombre de su etiqueta. Usa el archivo de código fuente completo de esa misma etiqueta para ejecutar el validador y los ejemplos multijugador.
+Para instalar las herramientas desde el módulo publicado, deja que Go seleccione la última versión. Ejecuta los ejemplos y el validador desde el árbol de código fuente correspondiente.
 
 ```sh
-go install "code.hybscloud.com/koto/cmd/koto@$version" "code.hybscloud.com/koto/cmd/koto-validate@$version"
+go install code.hybscloud.com/koto/cmd/koto@latest code.hybscloud.com/koto/cmd/koto-validate@latest
 ```
 
-El anfitrión del ejemplo de compilación funciona en memoria y solo utiliza la biblioteca estándar de Go. Si tu anfitrión realiza operaciones de red, añade los paquetes que utilice a su módulo de Go. Por ejemplo, `go get code.hybscloud.com/iox` incorpora las funciones que permiten interpretar el resultado de una operación no bloqueante. El código Go generado se ejecuta sin una biblioteca de Koto. [Catálogo de paquetes](https://code.hybscloud.com/) · [Guía de herramientas](tooling.md)
+Sigue las instrucciones de `koto guide` para instalar `code.hybscloud.com/urex` en el módulo Go del servidor. El ejemplo de envío de tramas TCP lo usa para la E/S de red. El intercambio que se muestra a continuación se ejecuta en memoria para que puedas probar el protocolo sin abrir un socket. [Envío de tramas TCP](examples/framed/README.md) · [Catálogo de paquetes](https://code.hybscloud.com/) · [Guía de herramientas](tooling.md)
 
 ## Comprobar un programa
 
@@ -81,7 +83,7 @@ Para ver qué comprueba la declaración de sesión, haz una copia del archivo y 
 
 ## Compilar y ejecutar el programa
 
-Para ejecutar el programa ya comprobado, proporciona una implementación en Go para cada operación. El [archivo de enlaces](examples/compiler/host.json) asocia las cuatro operaciones con los métodos del [anfitrión en memoria](examples/compiler/exchange/host.go). Compila el intercambio, verifica el archivo Go generado con el mismo código fuente y el mismo anfitrión y ejecuta el ejemplo.
+Para un servidor en Go, `koto compile` enlaza cada operación con un método concreto del anfitrión. El [archivo de enlaces](examples/compiler/host.json) asocia las cuatro operaciones con los métodos del [anfitrión en memoria](examples/compiler/exchange/host.go). Compila el intercambio, verifica el archivo Go generado con el mismo código fuente y el mismo anfitrión y ejecuta el ejemplo.
 
 ```sh
 koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
@@ -92,6 +94,12 @@ GOWORK=off go test -count=1 -run '^ExampleExchange$' -v ./examples/compiler/exch
 ```
 
 El ejemplo de Go comprueba el resultado `true [1 2 3 4]`. El valor devuelto es `true`. Los cuatro números registran, en orden, el envío, la recepción, el cierre de la sesión y la liberación del búfer. `compile` también escribe un certificado Lean y un archivo JSON con los datos de entrada. [Ejemplo ejecutable en Go](examples/compiler/exchange/exchange_test.go) · [Contrato entre compilador y anfitrión](compiler.md)
+
+Para un cliente web, compila el programa del delantero a WebAssembly. El cliente envía la dirección del tiro y entrega la respuesta del árbitro al programa generado. [Compilar el programa del delantero para cada cliente](examples/penalty-kick/README.md#compile-the-striker-for-a-client)
+
+```sh
+koto target -o /tmp/striker.wasm examples/penalty-kick/left.koto
+```
 
 ## Comprobar una traza de ejecución
 
@@ -128,7 +136,7 @@ Para las colas de capacidad limitada, `koto link -fifo` calcula la menor capacid
 
 El compilador comprueba secuencias finitas y bifurcaciones que dependen de un valor recibido. Lean comprueba que, ante las mismas respuestas, la representación formal del programa fuente y la máquina generada realizan las mismas operaciones y devuelven los mismos valores. El anfitrión aporta los eventos de E/S reales e identifica los recursos prestados. [Descripción del lenguaje](KOTO.md) · [Cálculo fundamental](kernel.md) · [Notación](notation.md) · [Pruebas e hipótesis](correspondence.md)
 
-`koto target` convierte una imagen verificada en código Go, C++17, C#, TypeScript o WebAssembly para el bucle de eventos del anfitrión. También puede traducir una función auxiliar cuya ejecución termina a llamadas directas a las funciones que aporta el anfitrión. [Formatos de destino](realization/endpoint-ir.md) · [Ejemplo de función auxiliar](examples/pure.md#native-calls)
+`koto target` también admite un grafo verificado con las direcciones de instrucción que hayas elegido. Para una función auxiliar cuya ejecución termina, puede generar llamadas directas a las funciones del anfitrión. [Formatos de destino](realization/endpoint-ir.md) · [Ejemplo de función auxiliar](examples/pure.md#native-calls)
 
 En un punto verificado, un extremo puede reanudar la ejecución en una versión revisada que conserve las operaciones pendientes, el valor de retorno y las obligaciones sobre los recursos. El anfitrión mantiene las operaciones de E/S en curso. Si se conoce la secuencia de eventos de cada flujo de ejecución, Koto también puede determinar hasta dónde debe avanzar cada uno antes de liberar un búfer compartido. [Sustitución en ejecución](realization/endpoint-ir.md#resume-in-another-layout) · [Orden de liberación](realization/retirement.md) · [Comprobación de acuses de recibo](realization/causality.md)
 

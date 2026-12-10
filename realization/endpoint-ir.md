@@ -51,14 +51,27 @@ The proof relies on the textual source parser and its encoding into the Lean sur
 
 ## Project to a host-driven target
 
-`koto target` renders an admitted image as Go (`.go`), C++17 (`.hpp`), C# (`.cs`), TypeScript (`.ts`) or a WebAssembly binary (`.wasm`). The driver owns the current address, starting at zero, and the complete host observation. The artifact exposes two functions over signed 32-bit integers.
+`koto target` accepts endpoint source or a portable image and emits Go (`.go`), C++17 (`.hpp`), C# (`.cs`), TypeScript (`.ts`) or WebAssembly (`.wasm`). A source selects the same compact graph as `koto ir`. An image keeps its supplied addresses. Use `-` to read either input from standard input.
+
+```sh
+koto target -o /tmp/referee.ts examples/penalty-kick/referee.koto
+koto target -check -o /tmp/referee.ts - < examples/penalty-kick/referee.koto
+lake build Proof
+lake env lean --run /tmp/referee.ts.proof.lean examples/penalty-kick/referee.koto /tmp/referee.go
+```
+
+A source companion checks the original source bytes before rendering the graph proved in the companion. An image companion checks the embedded source and the instruction rows in the supplied image. Both produce the same target when the graphs agree. To recheck the saved target and its companion with `-check`, supply the same kind of input. The source-to-term translation uses the Koto parser.
+
+The driver owns the current address, starting at zero, and the complete host observation. The artifact exposes two functions over signed 32-bit integers.
 
 | Call | Meaning |
 |---|---|
 | `KotoOffer(pc)` | Returns the pending action or final value. Tags 0, 1 and 2 return Unit, false and true. Tags 3, 4 and 5 send Unit, false and true. Tags 6 and 7 receive Unit and Bool. Tag 8 closes the session. Tag `9 + i` releases the resource declared at index `i`. |
 | `KotoNext(pc, committed, received)` | Zero commitment keeps the current address. On commitment, a nonzero received Boolean selects the true successor. A terminal row keeps its address. Either function returns `-1` for an invalid address. |
 
-Poll the offered operation once. Retain its progress and complete control or error payload. In the finite endpoint contract only an `ok` commitment advances the session and authority state. A terminal offer already contains the return value. The table has three cells per instruction. C# and TypeScript initialize an array at type or module load. Wasm keeps the table in private linear memory. C++ uses namespace `koto`, Go uses package `endpoint`, and C# uses class `KotoEndpoint`.
+Poll the offered operation once. Retain its progress and complete control or error payload. In the finite endpoint contract only an `ok` commitment advances the session and authority state. A terminal offer already contains the return value. The table has three cells per instruction. C# and TypeScript initialize an array at type or module load. Wasm keeps the table in private linear memory.
+
+The Go projection uses package `endpoint`. C# exposes static methods on `KotoEndpoint`, and the C++17 header defines functions in namespace `koto`. A browser client can import the JavaScript built from the TypeScript output or instantiate the WebAssembly binary directly. [One player compiled for each client](../examples/penalty-kick/README.md#compile-the-striker-for-a-client)
 
 ```sh
 koto target -o /tmp/echo.wasm examples/branching/echo.kir

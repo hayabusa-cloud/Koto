@@ -36,10 +36,7 @@ func endpointIR(ctx context.Context, input lang.Endpoint, inputPath, output stri
 	if err != nil {
 		return err
 	}
-	graph := endpoint.Image
-	if graph == nil {
-		graph = tree.Compact()
-	}
+	graph := endpoint.PortableGraph(tree)
 	if !check {
 		image = lang.EncodeImage(endpoint.Source, graph)
 	}

@@ -1,15 +1,16 @@
 # Koto Architecture
 
-Koto is the systems language and verification foundation for composable,
-direct execution. Its design connects a component's intended behavior to
-protocols, asynchronous I/O and physical resource lifetimes, with explicit
-progress, timing and cost obligations.
+Koto is a systems language for composable, direct execution. Its design explores
+which guarantees about a protocol and its resources follow from a participant’s
+local program and which depend on the host performing I/O. The contracts make
+progress, timing and cost obligations explicit.
 
 Mathematical specifications, Lean proofs, and Go tools are the primary
-artifacts. The default execution foundation is [code.hybscloud.com](https://code.hybscloud.com/),
-with `urex` supplying asynchronous I/O. Mechanical checking covers finite
-endpoint programs, a polymorphic recursive-function core, and selected host
-and protocol operations. [Proof scope and assumptions](correspondence.md)
+artifacts. The `code.hybscloud.com` stack is Koto’s native server runtime.
+Koto generates Go for this stack, with `urex` supplying asynchronous I/O.
+Mechanical checking covers finite endpoint programs, a polymorphic
+recursive-function core, and selected host and protocol operations.
+[Runtime stack](https://code.hybscloud.com/) · [Proof scope and assumptions](correspondence.md)
 
 ## Responsibilities
 
@@ -19,7 +20,12 @@ and protocol operations. [Proof scope and assumptions](correspondence.md)
 | Runtime packages | Concrete scheduling, I/O, buffers, completion routing, and protocol mechanisms |
 
 A Koto contract can describe a standalone I/O service or a protocol spanning
-multiple machines. Generated Go can call the runtime packages directly.
+multiple machines. A Go server can bind its endpoint to concrete runtime methods.
+Game clients embed their endpoints as C# source or C++17 headers. Browser
+clients use JavaScript built from the TypeScript output or load the WebAssembly
+module directly. The endpoint determines the next protocol action. Each host
+performs the I/O and reports the outcome.
+[Server binding](compiler.md#concrete-host-contract) · [Client targets](realization/endpoint-ir.md#project-to-a-host-driven-target)
 
 ## Design Objects
 

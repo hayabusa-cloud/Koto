@@ -99,6 +99,15 @@ func (e Endpoint) Graph(tree *Tree) []Instruction {
 	return tree.Lower()
 }
 
+// PortableGraph keeps supplied addresses or shares equal source continuations
+// when selecting a layout for export and host-driven targets.
+func (e Endpoint) PortableGraph(tree *Tree) []Instruction {
+	if e.Image != nil {
+		return e.Image
+	}
+	return tree.Compact()
+}
+
 func closedValue(arg any) (Value, bool) {
 	if arg == nil {
 		return Value{Type: Unit}, true

@@ -32,14 +32,25 @@ four rounds together, run `GOWORK=off go test -v ./examples/penalty-kick`.
 
 ## Run the referee in Go
 
-Export the referee to a checked endpoint image, then compile it to Go. The
-[test host](testdata/referee_test.go) supplies both choices, reads the two
-replies, and checks the close and final result for every shot and dive.
+Compile the referee directly from its source. The [test host](testdata/referee_test.go) supplies both choices, reads the two replies, and checks the close and final result for every shot and dive.
 
 ```sh
 out=$(mktemp -d)
-koto ir -o "$out/referee.kir" examples/penalty-kick/referee.koto
-koto target -o "$out/referee.go" "$out/referee.kir"
+koto target -o "$out/referee.go" examples/penalty-kick/referee.koto
 cp examples/penalty-kick/testdata/referee_test.go "$out/"
 GOWORK=off go test -v "$out/referee.go" "$out/referee_test.go"
 ```
+
+## Compile the striker for a client
+
+The [striker](left.koto) shoots left, waits for the referee’s verdict, and closes. Choose an output for the client that plays this role. Each command compiles the same player.
+
+```sh
+out=$(mktemp -d)
+koto target -o "$out/Striker.cs" examples/penalty-kick/left.koto
+koto target -o "$out/striker.hpp" examples/penalty-kick/left.koto
+koto target -o "$out/striker.ts" examples/penalty-kick/left.koto
+koto target -o "$out/striker.wasm" examples/penalty-kick/left.koto
+```
+
+The C# file exposes static methods on `KotoEndpoint`. In C++, include `striker.hpp` and call the functions in namespace `koto`. A browser client imports the JavaScript built from `striker.ts` or loads `striker.wasm` directly. In each client, `KotoOffer` tells the host when to send the shot. When the receive completes, the host passes the referee’s verdict to `KotoNext`. [Host calls](../../realization/endpoint-ir.md#project-to-a-host-driven-target)

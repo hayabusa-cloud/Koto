@@ -10,7 +10,7 @@ Check one participant at a time using the messages it can exchange and the resou
 
 ## Install Koto
 
-Use Go 1.27 or newer and put its binary directory on your `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). For a published release, set `version` to its tag and run `go install "code.hybscloud.com/koto/cmd/koto@$version"`. To install from a source distribution, run these commands at its root. [Installation](README.md#installation)
+Use Go 1.27 or newer and put its binary directory on your `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). For a published module, use `go install code.hybscloud.com/koto/cmd/koto@latest`. To install from a source distribution, run these commands at its root. [Installation](README.md#installation)
 
 ```sh
 GOWORK=off go install ./cmd/koto
@@ -21,7 +21,7 @@ Once installed, run `koto guide` from any project. In a new project, `koto guide
 
 ## Install the host runtime
 
-Use native Linux 6.18 or newer with io_uring enabled for live I/O. Choose an Atomix Go release that meets your host module's Go version and set `GOROOT` to its extracted `go` directory. In your host project, run the following commands. Skip `go mod init` if the project already has a module. [Compiler releases](https://github.com/hayabusa-cloud/go/releases)
+Koto’s native server runtime is the `code.hybscloud.com` stack. For live I/O on a Go backend, use native Linux 6.18 or newer with io_uring enabled. Choose an Atomix Go release that meets your server module’s Go version and set `GOROOT` to its extracted `go` directory. Run the following commands in the server project. Skip `go mod init` if the project already has a module. [Compiler releases](https://github.com/hayabusa-cloud/go/releases)
 
 ```sh
 export PATH="$GOROOT/bin:$PATH" GOTOOLCHAIN=local
@@ -30,7 +30,7 @@ go get code.hybscloud.com/urex
 go list -m code.hybscloud.com/urex code.hybscloud.com/uring
 ```
 
-The host owns the event loop and its completions. The framed-send example binds a Koto endpoint to that loop. [Framed send](examples/framed/README.md) · [Runtime packages](rules/runtime/packages.md)
+The server owns the event loop and its completions. The framed sender uses `koto compile` to bind an endpoint to concrete Go methods that call `urex`. [Framed send](examples/framed/README.md) · [Runtime packages](rules/runtime/packages.md)
 
 ## Check a first protocol
 
@@ -47,18 +47,19 @@ close;
 return goal;
 ```
 
-From that directory, use elan to install the pinned Lean version. Check the referee, compile its portable IR to Go, and build the result. Allow time for the first proof build. [Install elan](https://lean-lang.org/install/) · [Toolchain pin](lean-toolchain)
+From that directory, use elan to install the pinned Lean version. Check the referee, compile it to Go, and build the result. Allow time for the first proof build. [Install elan](https://lean-lang.org/install/) · [Toolchain pin](lean-toolchain)
 
 ```sh
 elan toolchain install leanprover/lean4:v4.35.0
 koto doctor
 koto check -timeout 30m referee.koto
-koto ir -timeout 30m -o referee.kir referee.koto
-koto target -timeout 30m -o referee.go referee.kir
+koto target -timeout 30m -o referee.go referee.koto
 go build referee.go
 ```
 
-When another tool produces the endpoint, pipe its output into `koto check -` to check it directly or `koto ir -o referee.kir -` to save its graph and Lean proof.
+For a game client, emit a C# source file (`.cs`) or a C++17 header (`.hpp`). For browsers, emit TypeScript (`.ts`) for the client’s JavaScript build or a WebAssembly module (`.wasm`) to load directly. The client supplies its transport and drives the endpoint. [Compile a player](examples/penalty-kick/README.md#compile-the-striker-for-a-client)
+
+When another tool produces the source, pipe it into `koto target -o referee.ts -` to generate TypeScript, or `koto ir -o referee.kir -` to save the graph and Lean proof.
 
 To play the full round from the source distribution, run `koto link -timeout 30m examples/penalty-kick/round.json`. The report shows four messages. A shot left and a dive right give all three participants `true`. [Try a save](examples/penalty-kick/README.md)
 

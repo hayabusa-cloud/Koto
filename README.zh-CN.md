@@ -7,11 +7,13 @@
 
 [English](README.md) | **简体中文** | [Español](README.es.md) | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Koto 是一种系统编程语言，面向开发多人游戏和共享虚拟世界的编程智能体。智能体可以只关注一个参与者收发的消息和持有的资源，编写并检查它的程序。随后，Koto 可以连接各个参与者，并将每个端点编译成 Go 代码，交给采用 `code.hybscloud.com` I/O 栈的宿主运行。
+Koto 是一门面向用户自建虚拟世界和多人游戏的系统编程语言。编程智能体描述每个参与者收发的消息和持有的资源。Koto 检查各方能否共同完成一轮互动，并为每个参与者的运行环境生成代码。
+
+Koto 的原生服务端运行时是 `code.hybscloud.com` 技术栈。编译器为服务端生成 Go 代码，为游戏客户端生成 C# 源码或 C++17 头文件，为浏览器生成 TypeScript 或 WebAssembly。
 
 ## 两个人踢一次点球
 
-射手选择射门方向，守门员选择扑救方向。[裁判](examples/penalty-kick/referee.koto)收到双方的选择后，如果方向不同，就判定进球。
+裁判等射手选好射门方向、守门员选好扑救方向。两人选的方向不同就算进球，无论进球还是扑出，裁判都会把结果告诉两名球员。[裁判程序](examples/penalty-kick/referee.koto)
 
 ```text
 session ?Bool.?Bool.!Bool.!Bool.end;
@@ -24,17 +26,17 @@ close;
 return goal;
 ```
 
-在会话声明中，`?Bool` 表示接收一个布尔值，`!Bool` 表示发送一个布尔值。[这一球](examples/penalty-kick/round.json)中，射手踢向左边（`true`），守门员扑向右边（`false`），所以裁判向双方都发送 `true`。
+会话声明从左往右读。每个 `?Bool` 接收一方选择的方向，每个 `!Bool` 把判罚结果发给一名球员。这一轮的配置写明了裁判与谁通信，Koto 据此推断两名球员各自的通信对象，并检查全部四条消息。[本轮配置](examples/penalty-kick/round.json)
 
 ```sh
 koto link examples/penalty-kick/round.json
 ```
 
-安装后可以试着[改变守门员的扑救方向](examples/penalty-kick/README.md)，看看扑出这一球时的结果。
+在这个例子中，射手踢向左边（`true`），守门员扑向右边（`false`），两名球员都收到 `true`。把守门员的扑救方向改为左边，就能看到球被扑出时的结果。[试试两种结果](examples/penalty-kick/README.md)
 
 ## 安装
 
-先安装 Go 1.27 或更高版本以及 [elan](https://lean-lang.org/install/)。在仓库根目录按 [lean-toolchain](lean-toolchain) 安装指定的 Lean 版本，再构建两个命令行工具。要运行 `koto doctor`，请将 Go 安装可执行文件的目录加入 `PATH`。这个目录由 `GOBIN` 指定，默认为 `$(go env GOPATH)/bin`。
+先安装 Go 1.27 或更高版本和 elan。将 Go 安装可执行文件的目录加入 `PATH`（由 `GOBIN` 指定，默认为 `$(go env GOPATH)/bin`）。接着在仓库根目录安装项目指定的 Lean 工具链和两个 Koto 命令行工具。[安装 elan](https://lean-lang.org/install/)
 
 ```sh
 elan toolchain install "$(cat lean-toolchain)"
@@ -43,13 +45,13 @@ koto guide
 koto doctor
 ```
 
-要安装已发布的版本，请将 `version` 设为相应的标签。运行验证工具和多人示例时，请使用同一标签的完整源码包。
+从已发布的模块安装时，可以让 Go 自动选择最新版本。请在对应版本的源码目录中运行示例和验证工具。
 
 ```sh
-go install "code.hybscloud.com/koto/cmd/koto@$version" "code.hybscloud.com/koto/cmd/koto-validate@$version"
+go install code.hybscloud.com/koto/cmd/koto@latest code.hybscloud.com/koto/cmd/koto-validate@latest
 ```
 
-编译示例中的宿主在内存中运行，只用到 Go 标准库。应用需要网络 I/O 时，将宿主用到的包添加到自己的 Go 模块即可。例如，`go get code.hybscloud.com/iox` 提供非阻塞 I/O 的结果类型和判定函数。生成的 Go 代码只依赖所选宿主使用的包。[运行时包目录](https://code.hybscloud.com/) · [工具指南](tooling.md)
+按照 `koto guide` 的说明，在 Go 服务端的模块中安装 `code.hybscloud.com/urex`。TCP 数据帧发送示例通过它完成网络 I/O。下面的示例在内存中运行，无需打开套接字就能试用这个协议。[TCP 数据帧发送示例](examples/framed/README.md) · [运行时包目录](https://code.hybscloud.com/) · [工具指南](tooling.md)
 
 ## 检查程序
 
@@ -81,7 +83,7 @@ checked examples/compiler/exchange.koto: 4 actions; 0 residual resources; sessio
 
 ## 编译并运行程序
 
-要运行检查通过的程序，需要为每个操作提供 Go 实现。示例的[绑定文件](examples/compiler/host.json)将四个操作映射到[内存宿主](examples/compiler/exchange/host.go)的方法。先编译程序，用同一份源码和宿主验证生成的 Go 文件，再运行示例。
+在 Go 服务端，`koto compile` 为每个操作绑定一个具体的宿主方法。示例的[绑定文件](examples/compiler/host.json)将四个操作映射到[内存宿主](examples/compiler/exchange/host.go)的方法。先编译程序，用同一份源码和宿主验证生成的 Go 文件，再运行示例。
 
 ```sh
 koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
@@ -92,6 +94,12 @@ GOWORK=off go test -count=1 -run '^ExampleExchange$' -v ./examples/compiler/exch
 ```
 
 Go 示例检查的结果是 `true [1 2 3 4]`。`true` 是返回值，四个数字依次记录发送、接收、关闭会话和释放缓冲区。`compile` 还会写出 Lean 证书，并用 JSON 记录编译输入。[可运行的 Go 示例](examples/compiler/exchange/exchange_test.go) · [编译器与宿主的约定](compiler.md)
+
+如果射手在浏览器中运行，可以把射手的程序编译成 WebAssembly 模块。客户端发送射门方向，再把裁判的答复交给生成的端点程序。[为不同客户端编译射手程序](examples/penalty-kick/README.md#compile-the-striker-for-a-client)
+
+```sh
+koto target -o /tmp/striker.wasm examples/penalty-kick/left.koto
+```
 
 ## 检查执行轨迹
 
@@ -128,7 +136,7 @@ rooms=1 participants=15 messages=28 handoffs=6 all_ready=false
 
 编译器支持有限的操作序列和根据接收值选择的分支。Lean 检查在收到相同应答时，编码后的源码与编译得到的状态机是否执行相同的操作并返回相同的值。实际 I/O 事件以及被借用资源的身份由宿主提供。[语言概览](KOTO.md) · [核心演算](kernel.md) · [记号](notation.md) · [证明与假设](correspondence.md)
 
-`koto target` 可以把通过检查的程序映像转换为 Go、C++17、C#、TypeScript 或 WebAssembly，由宿主的事件循环驱动。它也能把会终止的辅助函数编译为对宿主回调的直接调用。[可移植目标](realization/endpoint-ir.md) · [辅助函数示例](examples/pure.md#native-calls)
+`koto target` 也接受已指定指令地址并通过检查的控制流图。对于能够终止的辅助函数，它可以生成直接调用宿主函数的代码。[目标格式](realization/endpoint-ir.md) · [辅助函数示例](examples/pure.md#native-calls)
 
 在检查通过的位置，端点可以切换到能保留后续操作、返回值和资源义务的新版程序。已发出的 I/O 仍由原宿主管理。如果每条执行通道的事件序列已知，Koto 还能推导出各通道至少要执行到哪一步，才能释放共享缓冲区。[运行时替换](realization/endpoint-ir.md#resume-in-another-layout) · [释放顺序](realization/retirement.md) · [回执检查](realization/causality.md)
 

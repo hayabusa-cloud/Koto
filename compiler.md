@@ -2,10 +2,15 @@
 
 The compiler admits `F_seq`, the [checked finite sequencing fragment](correspondence.md),
 and `F_branch`, its [received-value and conditional extension](realization/branching.md).
-It emits a concrete Go state machine, a Lean certificate, and an evidence record.
-It uses only the Go standard library and the pinned Lean toolchain.
+`koto compile` emits a Go state machine, a Lean certificate, and an evidence
+record. The machine calls methods on a concrete host, such as a server using
+`code.hybscloud.com/urex`. The compiler tools themselves use the Go standard
+library and the pinned Lean toolchain.
 
-The compiler also accepts a [portable endpoint graph](realization/endpoint-ir.md). Its companion lets Lean replay the source-to-graph claim against the actual file.
+`koto target` emits endpoint code for a client or server event loop. Both
+commands accept endpoint source or a portable graph. A graph’s Lean companion
+can replay the source-to-graph claim against the saved file.
+[Target formats and host interface](realization/endpoint-ir.md#project-to-a-host-driven-target)
 
 ## Source Language
 

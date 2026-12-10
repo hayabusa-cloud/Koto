@@ -43,9 +43,12 @@ The [property sheet](metatheory/properties.md) states soundness, scoped complete
 ## Proofs and Realizations
 
 The [compiler](compiler.md) checks finite sequencing and
-[received-value branching](realization/branching.md), then emits direct Go
-with per-program Lean certificates. Both fragments have composition, resource
-framing, execution correspondence and conditional polling proofs.
+[received-value branching](realization/branching.md). Both fragments have
+composition, resource framing, execution correspondence and conditional polling
+proofs. `koto compile` emits Go that calls a concrete host directly. `koto target`
+compiles the checked endpoint for a host-driven event loop in any of the five
+target formats. Each command produces a Lean certificate for the program.
+[Endpoint targets](realization/endpoint-ir.md#project-to-a-host-driven-target)
 
 [Checked specialization](realization/specialization.md) resolves named local
 values and Boolean decisions into a finite tree, checks every source arm, and

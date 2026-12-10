@@ -7,11 +7,13 @@
 
 **English** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Koto is a systems language for coding agents building multiplayer games and shared worlds. An agent can write and check one participant using the messages it exchanges and the resources it owns. Koto can then link the participants and compile each endpoint to Go for a host built on the `code.hybscloud.com` I/O stack.
+Koto is a systems language for user-created worlds and multiplayer games. A coding agent describes the messages each participant exchanges and the resources it owns. Koto checks whether the participants can finish a round together and compiles each local program for its host.
+
+Koto’s native server runtime is the `code.hybscloud.com` stack. The compiler generates Go for that backend, C# source or C++17 headers for game clients, and TypeScript or WebAssembly for browsers.
 
 ## A two-player penalty kick
 
-The striker chooses where to shoot. The keeper chooses where to dive. The [referee](examples/penalty-kick/referee.koto) receives both choices and awards a goal when they differ.
+The referee waits for the striker and the keeper to choose a side. It awards a goal if their choices differ and sends the verdict to both players. [Referee source](examples/penalty-kick/referee.koto)
 
 ```text
 session ?Bool.?Bool.!Bool.!Bool.end;
@@ -24,17 +26,17 @@ close;
 return goal;
 ```
 
-In the session declaration, `?Bool` means receive a Boolean and `!Bool` means send one. In this [round](examples/penalty-kick/round.json), the striker shoots left (`true`) and the keeper dives right (`false`). The referee sends `true` to both players.
+Read the session from left to right. Each `?Bool` receives a choice and each `!Bool` sends the verdict. The round names the referee’s peers. Koto infers who each player talks to and checks all four messages. [Round definition](examples/penalty-kick/round.json)
 
 ```sh
 koto link examples/penalty-kick/round.json
 ```
 
-After installation, try the [same round with a different dive](examples/penalty-kick/README.md) to see a save.
+In the supplied round, the striker shoots left (`true`) and the keeper dives right (`false`). Both players receive `true`. Change the keeper’s dive to the left to see a save. [Try both outcomes](examples/penalty-kick/README.md)
 
 ## Installation
 
-Install Go 1.27 or newer and [elan](https://lean-lang.org/install/). From the repository root, install the Lean version in [lean-toolchain](lean-toolchain) and build both commands. For `koto doctor` to be on `PATH`, include the directory where Go installs binaries (`GOBIN`, or `$(go env GOPATH)/bin` by default).
+Install Go 1.27 or newer and elan. Put Go’s binary directory on `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). From the source tree, install the pinned Lean toolchain and both Koto commands. [Install elan](https://lean-lang.org/install/)
 
 ```sh
 elan toolchain install "$(cat lean-toolchain)"
@@ -43,13 +45,13 @@ koto guide
 koto doctor
 ```
 
-To install a published version, set `version` to its tag. Use the full source archive for that tag to run the validator and multiplayer examples.
+To install the tools from a published module, let Go select the latest version. Run the examples and the validator from the matching source tree.
 
 ```sh
-go install "code.hybscloud.com/koto/cmd/koto@$version" "code.hybscloud.com/koto/cmd/koto-validate@$version"
+go install code.hybscloud.com/koto/cmd/koto@latest code.hybscloud.com/koto/cmd/koto-validate@latest
 ```
 
-The host in the compilation example runs in memory and uses the Go standard library. For network I/O, add the packages your host uses to its Go module, for example `go get code.hybscloud.com/iox` for nonblocking outcomes. Generated Go needs only the dependencies of the chosen host. [Runtime package catalog](https://code.hybscloud.com/) · [Tooling guide](tooling.md)
+Follow `koto guide` to install `code.hybscloud.com/urex` in your Go server’s module. The framed TCP sender uses it for network I/O. The exchange below runs in memory so you can try the protocol without opening a socket. [Framed sender](examples/framed/README.md) · [Runtime packages](https://code.hybscloud.com/) · [Tooling guide](tooling.md)
 
 ## Check a program
 
@@ -81,7 +83,7 @@ To see what the session declaration checks, copy the file and change `send true;
 
 ## Compile a program
 
-To run the checked program, give each operation a Go implementation. The example’s [binding](examples/compiler/host.json) maps the four actions to methods on its [in-memory host](examples/compiler/exchange/host.go). Compile the exchange, verify the saved Go file against that source and host, then run the example.
+For a Go backend, `koto compile` binds each operation to a concrete host method. The example’s [binding](examples/compiler/host.json) maps the four actions to its [in-memory host](examples/compiler/exchange/host.go). Compile the exchange, verify the saved Go file against that source and host, then run the example.
 
 ```sh
 koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
@@ -92,6 +94,12 @@ GOWORK=off go test -count=1 -run '^ExampleExchange$' -v ./examples/compiler/exch
 ```
 
 The Go example checks `true [1 2 3 4]`. `true` is the returned value. The four numbers record send, receive, close, and release in that order. `compile` also writes a Lean certificate and a JSON record of its inputs. [Runnable Go example](examples/compiler/exchange/exchange_test.go) · [Compiler and host contract](compiler.md)
+
+For a browser client, compile the striker to a WebAssembly module. The client sends the shot and passes the referee’s reply back to the generated endpoint. [Build the striker for your client](examples/penalty-kick/README.md#compile-the-striker-for-a-client)
+
+```sh
+koto target -o /tmp/striker.wasm examples/penalty-kick/left.koto
+```
 
 ## Check an execution trace
 
@@ -128,7 +136,7 @@ For bounded queues, `koto link -fifo` finds the smallest common capacity that le
 
 The compiler checks finite sequences and branches on received values. Lean checks that the encoded source and the lowered machine agree on the actions and returned values for the same replies. The host supplies the actual I/O events and identifies the resources on loan. [Language overview](KOTO.md) · [Kernel](kernel.md) · [Notation](notation.md) · [Proofs and assumptions](correspondence.md)
 
-`koto target` projects a checked image to Go, C++17, C#, TypeScript, or WebAssembly for a host-owned event loop. It can also compile a terminating utility to direct calls to host callbacks. [Portable targets](realization/endpoint-ir.md) · [Utility example](examples/pure.md#native-calls)
+`koto target` also accepts a checked graph with a chosen instruction layout. For a terminating utility, it can emit direct calls to host functions. [Portable targets](realization/endpoint-ir.md) · [Utility example](examples/pure.md#native-calls)
 
 At a checked position, an endpoint can resume in a revised program that preserves its remaining actions, return value, and resource obligations. The host keeps any I/O already in flight. Given a fixed sequence of events on each execution lane, Koto can also derive how far each lane must advance before a shared buffer may be released. [Live replacement](realization/endpoint-ir.md#resume-in-another-layout) · [Release order](realization/retirement.md) · [Receipt checks](realization/causality.md)
 
