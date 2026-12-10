@@ -129,7 +129,7 @@ private def text (ext : String) (n : Nat) (calls : List Nat) : Except String Str
     let body := String.join (calls.zipIdx.map fun (r,i) =>
       "    auto " ++ value (i+1) ++ " = " ++ role r ++ "(std::move(" ++ value i ++ "));\n")
     return "#pragma once\n#include <utility>\n\nnamespace koto {\ntemplate<" ++ types ++
-      ">\ninline T KotoApply(" ++ args ++ ") {\n" ++ body ++ "    return " ++ value calls.length ++ ";\n}\n}\n"
+      ">\nstatic inline T KotoApply(" ++ args ++ ") {\n" ++ body ++ "    return " ++ value calls.length ++ ";\n}\n}\n"
   | _ => throw "select .go, .hpp, .cs, .ts or .wasm"
 
 namespace Wasm

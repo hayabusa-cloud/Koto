@@ -73,6 +73,8 @@ Poll the offered operation once. Retain its progress and complete control or err
 
 The Go projection uses package `endpoint`. C# exposes static methods on `KotoEndpoint`, and the C++17 header defines functions in namespace `koto`. A browser client can import the JavaScript built from the TypeScript output or instantiate the WebAssembly binary directly. [One player compiled for each client](../examples/penalty-kick/README.md#compile-the-striker-for-a-client)
 
+To link multiple C++ players or revisions into one executable, include each endpoint header in its own `.cpp` file and expose a host function for that player or revision. The generated functions and their table are local to the translation unit. Use the host function when callers need a shared function address.
+
 ```sh
 koto target -o /tmp/echo.wasm examples/branching/echo.kir
 koto target -check -o /tmp/echo.wasm examples/branching/echo.kir

@@ -39,13 +39,13 @@ private def cpp := r#"#pragma once
 #include <cstdint>
 
 namespace koto {
-inline constexpr std::int32_t cells[] = {
+static constexpr std::int32_t cells[] = {
 ROWS};
-inline constexpr std::int32_t KotoOffer(std::int32_t pc) noexcept {
+static constexpr std::int32_t KotoOffer(std::int32_t pc) noexcept {
     if (pc < 0 || pc >= COUNT) return -1;
     return cells[3 * pc];
 }
-inline constexpr std::int32_t KotoNext(std::int32_t pc, std::int32_t committed, std::int32_t received) noexcept {
+static constexpr std::int32_t KotoNext(std::int32_t pc, std::int32_t committed, std::int32_t received) noexcept {
     if (pc < 0 || pc >= COUNT) return -1;
     if (!committed) return pc;
     return cells[3 * pc + (received ? 1 : 2)];

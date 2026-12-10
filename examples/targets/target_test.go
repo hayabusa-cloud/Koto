@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,6 +109,19 @@ func runCSharp(t *testing.T, dir string) {
 	run(t, dir, "dotnet", "run", "--project", "probe.csproj")
 }
 
+func endpointCertificate(t *testing.T, path string, input []byte) string {
+	t.Helper()
+	e, err := lang.ReadEndpoint(path, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, out, err := e.Elaborate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lang.TargetCertificate(e, tree, out, e.PortableGraph(tree))
+}
+
 func TestNativeTargets(t *testing.T) {
 	selected := os.Getenv("KOTO_NATIVE_TARGETS")
 	if selected == "" {
@@ -116,6 +130,7 @@ func TestNativeTargets(t *testing.T) {
 		}
 		selected = "go"
 	}
+	extensions := strings.Split(selected, ",")
 	root := t.TempDir()
 	if err := os.CopyFS(root, koto.ProofFiles()); err != nil {
 		t.Fatal(err)
@@ -147,16 +162,8 @@ func TestNativeTargets(t *testing.T) {
 			dir := t.TempDir()
 			image := filepath.Join(dir, "input.kir")
 			write(t, dir, "input.kir", string(tc.image))
-			e, err := lang.ReadEndpoint(image, tc.image)
-			if err != nil {
-				t.Fatal(err)
-			}
-			tree, out, err := e.Elaborate()
-			if err != nil {
-				t.Fatal(err)
-			}
-			write(t, dir, "Target.lean", lang.TargetCertificate(e, tree, out, e.Image))
-			for _, ext := range strings.Split(selected, ",") {
+			write(t, dir, "Target.lean", endpointCertificate(t, image, tc.image))
+			for _, ext := range extensions {
 				t.Run(ext, func(t *testing.T) {
 					output := t.TempDir()
 					run(t, root, "lake", "env", "lean", "--run", filepath.Join(dir, "Target.lean"), image, filepath.Join(output, "endpoint."+ext))
@@ -165,5 +172,8 @@ func TestNativeTargets(t *testing.T) {
 			}
 		})
 	}
-	testUtilities(t, root, strings.Split(selected, ","))
+	testUtilities(t, root, extensions)
+	if slices.Contains(extensions, "hpp") {
+		t.Run("linked-cpp", func(t *testing.T) { testLinkedCPP(t, root) })
+	}
 }

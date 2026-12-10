@@ -103,6 +103,8 @@ the actual returned value to the next callback.
 | `.ts` | Exported `KotoApply<T>(value, role0, …)` |
 | `.wasm` | Exported `KotoApply(value)`. Supply the named imports `roles.role0`, `roles.role1`, and so on, each of type `externref → externref`. |
 
+In C++, include each distinct utility in its own `.cpp` file. Each file can call its own `koto::KotoApply` with the same host callback types and get the call order specified by that utility.
+
 With the pinned library built, replay `utility.go.proof.lean` using
 the original source and an output path ending in any supported suffix.
 The reader checks the supplied bytes, the abstract source type,
