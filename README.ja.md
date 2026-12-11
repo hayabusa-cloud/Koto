@@ -33,7 +33,7 @@ GOWORK=off go install ./cmd/koto ./cmd/koto-validate
 
 何度も書き直すときは、シェルで `export LAKE_ARTIFACT_CACHE=true` を実行すると、Lake がコンパイル済みの証明ライブラリを再利用できます。各版の証明書は、その都度 Lean が検査します。
 
-Go サーバーをネットワークに接続するには、サーバーの Go モジュールに `code.hybscloud.com/urex` を追加します。io_uring を使うこのランタイムには Atomix Go と Linux 6.18 以降が必要です。[ホスト用ランタイムの導入](AGENTS.md#install-the-host-runtime) · [Go の I/O パッケージ一覧](https://code.hybscloud.com/)
+Go サーバーをネットワークに接続するには、サーバーの Go モジュールに `code.hybscloud.com/urex` を追加します。io_uring を使うこのランタイムは標準の Go で動作します。最大限の性能を求める場合は Atomix Go も選択できます。Linux 6.18 以降が必要です。[ホスト用ランタイムの導入](AGENTS.md#install-the-host-runtime) · [Go の I/O パッケージ一覧](https://code.hybscloud.com/)
 
 ## 2 人で行う PK
 

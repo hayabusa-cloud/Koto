@@ -33,7 +33,7 @@ GOWORK=off go install ./cmd/koto ./cmd/koto-validate
 
 反复修改端点时，可以在当前终端执行 `export LAKE_ARTIFACT_CACHE=true`，让 Lake 复用已编译的证明库。每改一稿，Lean 都会检查这一稿的证书。
 
-要让 Go 服务端接入网络，可在服务端的 Go 模块中加入 `code.hybscloud.com/urex`。它的 io_uring 运行时使用 Atomix Go，需要 Linux 6.18 或更高版本。[安装宿主运行时](AGENTS.md#install-the-host-runtime) · [Go I/O 软件包](https://code.hybscloud.com/)
+要让 Go 服务端接入网络，可在服务端的 Go 模块中加入 `code.hybscloud.com/urex`。它的 io_uring 运行时可使用标准 Go；如需追求最高性能，也可选用 Atomix Go。宿主系统需要 Linux 6.18 或更高版本。[安装宿主运行时](AGENTS.md#install-the-host-runtime) · [Go I/O 软件包](https://code.hybscloud.com/)
 
 ## 两个人踢一次点球
 

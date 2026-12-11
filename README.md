@@ -33,7 +33,7 @@ GOWORK=off go install ./cmd/koto ./cmd/koto-validate
 
 If you check several drafts, `export LAKE_ARTIFACT_CACHE=true` lets Lake reuse the compiled proof library between runs. Lean checks the certificate for each draft.
 
-For a live Go server, add `code.hybscloud.com/urex` to the server’s module. Its io_uring runtime uses Atomix Go on Linux 6.18 or newer. [Install the host runtime](AGENTS.md#install-the-host-runtime) · [Go I/O packages](https://code.hybscloud.com/)
+For a live Go server, add `code.hybscloud.com/urex` to the server’s module. Its io_uring runtime works with standard Go; Atomix Go is optional if you want maximum performance. Linux 6.18 or newer is required. [Install the host runtime](AGENTS.md#install-the-host-runtime) · [Go I/O packages](https://code.hybscloud.com/)
 
 ## A two-player penalty kick
 

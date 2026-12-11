@@ -33,7 +33,7 @@ GOWORK=off go install ./cmd/koto ./cmd/koto-validate
 
 Si vas a comprobar varias versiones de un programa, ejecuta `export LAKE_ARTIFACT_CACHE=true` en la terminal. Lake podrá reutilizar la biblioteca de pruebas ya compilada. Lean comprobará el certificado de cada versión.
 
-Para conectar un servidor Go a la red, añade `code.hybscloud.com/urex` al módulo del servidor. Su entorno de ejecución usa io_uring y requiere Atomix Go y Linux 6.18 o posterior. [Instalar el entorno de ejecución](AGENTS.md#install-the-host-runtime) · [Paquetes de E/S para Go](https://code.hybscloud.com/)
+Para conectar un servidor Go a la red, añade `code.hybscloud.com/urex` al módulo del servidor. Su entorno de ejecución io_uring funciona con Go estándar; Atomix Go es opcional si buscas el máximo rendimiento. Se requiere Linux 6.18 o posterior. [Instalar el entorno de ejecución](AGENTS.md#install-the-host-runtime) · [Paquetes de E/S para Go](https://code.hybscloud.com/)
 
 ## Un penalti entre dos jugadores
 
