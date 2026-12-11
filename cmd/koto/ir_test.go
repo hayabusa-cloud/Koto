@@ -15,6 +15,13 @@ import (
 )
 
 func TestPenaltyKickCLI(t *testing.T) {
+	// Simulate a caller that normally leaves build products in Lake's cache.
+	// Use a private cache unless the caller already opted into cache writes.
+	if os.Getenv("LAKE_ARTIFACT_CACHE") != "true" {
+		t.Setenv("LAKE_CACHE_DIR", t.TempDir())
+	}
+	t.Setenv("LAKE_ARTIFACT_CACHE", "true")
+	t.Setenv("LAKE_RESTORE_ARTIFACTS", "false")
 	binary := cliBinary(t)
 	example := filepath.Join("..", "..", "examples", "penalty-kick")
 	dir := t.TempDir()

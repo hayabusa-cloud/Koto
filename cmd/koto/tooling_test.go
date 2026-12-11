@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"code.hybscloud.com/koto/internal/acceptance"
 	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/verify"
 )
@@ -42,8 +43,19 @@ func TestToolingWithoutToolchains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out, diagnostic, err := run("", "guide"); err != nil || diagnostic != "" || out != string(guide) {
+	rendered, diagnostic, err := run("", "guide")
+	if err != nil || diagnostic != "" || rendered != string(guide) {
 		t.Fatalf("packaged guide differs from AGENTS.md: %v; %s", err, diagnostic)
+	}
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "AGENTS.md"), []byte(rendered), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "README.md"), []byte("[Project instructions](AGENTS.md)\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := acceptance.Static(project); err != nil {
+		t.Fatalf("guide saved in a new project: %v", err)
 	}
 	source := "// sample\nsession none;return();"
 	want := "// sample\nsession none;\nreturn ();\n"

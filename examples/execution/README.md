@@ -1,41 +1,24 @@
-# Source Release After Request Completion
+# When a buffer can be released
 
-In the [copied completion example](copied.json), two reads receive token 7 in succession. The custodian changes workers after admitting the second read. The first completion was already in the polling slab. Delivering it to the new worker leaves the second read's buffer on loan. Its own terminal completion lets the release proceed. Replay the example against [the one-buffer endpoint](release.koto).
+The endpoint owns one buffer, `payload`, and wants to release it. A request that borrowed the buffer can still be using it after a result arrives or a cancellation completes. This example checks exactly which completion lets the release proceed. [Endpoint](release.koto) · [Input events](release.json)
+
+With Go 1.27 or newer and the pinned Lean toolchain installed, run the trace from the repository root.
+
+```sh
+GOWORK=off go run ./cmd/koto trace -events examples/execution/release.json examples/execution/release.koto
+```
+
+Request 7 borrows `payload`. The cancellation has its own request, 8. Even after request 8 completes, a completion marked `more` leaves request 7 live. The first attempt to release the buffer reports `wouldBlock`. Request 7’s terminal completion arrives before the second attempt, which succeeds. Removing that completion makes Koto reject the release because the borrower is still live.
+
+The report ends with `position: 1`, `source_done: true`, `requests_drained: true`, and `retired_resources: ["payload"]`. There are no live requests, residual resources, or open session. With `max_noncommitting: 1`, Lean checks `polls: 2`, `noncommitting_polls: 1`, `attempt_bound: "2"`, `remaining_credit: 1`, and `remaining_attempt_bound: "0"`. Setting the limit to zero rules out the first, waiting poll. A host completion adds no retry credit. [Polling contract](../../realization/progress.md)
+
+Now consider two successive reads that use token 7. The I/O owner changes workers after admitting the second read. A completion for the first read was already in the polling slab. When the new worker processes it, the second read still holds the buffer until its own terminal completion. Replay that sequence against the same endpoint. [Copied completion trace](copied.json)
 
 ```sh
 GOWORK=off go run ./cmd/koto trace -events examples/execution/copied.json examples/execution/release.koto
 ```
 
-With Go 1.27+ and the pinned Lean toolchain installed, run from the repository root:
-
-```bash
-GOWORK=off go run ./cmd/koto trace \
-  -events examples/execution/release.json examples/execution/release.koto
-```
-
-The [source](release.koto) releases one buffer and returns Unit. The
-[reported trace](release.json) admits a borrower, delivers its result, requests
-cancellation, and completes a distinct cancellation-control request. A `more`
-completion leaves the borrower live. The source release waits until the
-borrower's terminal event, then commits.
-
-The checked report has `position: 1`, `source_done: true`,
-`requests_drained: true`, no live requests or residual resources/session,
-and `retired_resources: ["payload"]`. Removing the borrower's final CQE makes
-the successful release fail with a live-request diagnostic. Completing the
-control request is insufficient.
-
-The trace also declares `max_noncommitting: 1`. Lean checks `polls: 2`,
-`noncommitting_polls: 1`, and the polling report's `attempt_bound: "2"`,
-`remaining_credit: 1`, and `remaining_attempt_bound: "0"`. Changing the limit
-to zero rejects the waiting poll. Host completions do not replenish credit.
-The [polling contract](../../realization/progress.md) states the conditional
-completion theorem and its limits.
-
-This is supplied model input, not a captured kernel run. See the
-[execution contract](../../realization/execution.md) for the JSON format,
-checked theorems, and required capture assumptions. The
-[standalone acceptance gate](../../validation.md) checks this example freshly.
+These examples supply model events. Applying the result to a live I/O run requires evidence that the host reported the corresponding events. The standalone validator replays the examples. [Execution contract](../../realization/execution.md) · [Validation](../../validation.md)
 
 ## Handing off the last retry
 

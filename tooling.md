@@ -104,8 +104,10 @@ evidence must be regenerated even when meaning is preserved.
 
 ## Machine-Readable Results
 
-For `F_seq`, `check -json` prints one `koto/check/1` object only after a fresh Lean build,
-axiom audit, and certificate check. It contains the source path and SHA-256,
+For `F_seq`, `check -json` builds the proof library and its axiom audit in a fresh
+workspace. Lake can reuse compiled modules from its local artifact cache. Lean
+checks the certificate for the current input before Koto prints a `koto/check/1`
+object. The object contains the source path and SHA-256,
 action count, constant result, distinct `required_bindings` in first-use order,
 exact `residual`, proof input/certificate identities, checked claims, and
 assumptions. Invalid source or failed proof checking produces no JSON success

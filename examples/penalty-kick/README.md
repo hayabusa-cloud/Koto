@@ -1,24 +1,15 @@
 # One penalty kick
 
-The striker shoots left or right. The keeper chooses a side to defend. The
-[referee](referee.koto) receives both choices, awards a goal when they differ,
-and sends the decision to each player. A player sends `true` for left or
-`false` for right. The referee replies `true` for a goal or `false` for a save.
+The striker and keeper each choose a side. For each player, `true` means left and `false` means right. The referee receives both choices and sends a verdict to each player. In a verdict, `true` means a goal and `false` means a save. [Referee](referee.koto) · [Left player](left.koto) · [Right player](right.koto)
 
-From the repository root, check the referee on its own and then link one round.
+From the repository root, check the referee’s session on its own. Then link the round to see which player receives each verdict.
 
 ```sh
-koto check examples/penalty-kick/referee.koto
-koto link examples/penalty-kick/round.json
+koto check -timeout 30m examples/penalty-kick/referee.koto
+koto link -timeout 30m examples/penalty-kick/round.json
 ```
 
-The [round](round.json) assigns the [left choice](left.koto) to the striker
-and the [right choice](right.koto) to the keeper. The referee's peer list,
-`["striker", null, "striker", null]`, says to read the striker's choice first
-and reply to the striker first. Each player sends one choice and receives one
-verdict, so the referee's second receive and second send must involve the keeper.
-The report lists `inferred_actions` as `[2, 4]` for the referee and `[1, 2]`
-for each player.
+In this round the striker shoots left and the keeper dives right. The referee’s peer list, `["striker", null, "striker", null]`, names the striker for the first receive and the first reply. Each player sends and receives once, so the keeper takes the remaining two positions. In the link report, `inferred_actions` is `[2, 4]` for the referee and `[1, 2]` for each player. [Round definition](round.json)
 
 | From | To | Value | Meaning |
 | --- | --- | --- | --- |
@@ -27,42 +18,40 @@ for each player.
 | referee | striker | `true` | Goal |
 | referee | keeper | `true` | Goal |
 
-Copy `round.json` beside the original, change the keeper's source in the copy
-to `left.koto`, and link the copy.
-Both choices now come from separate instances of the same program. The keeper
-saves the kick, and all three participants return `false`. To exercise all
-four rounds together, run `GOWORK=off go test -v ./examples/penalty-kick`.
+For a save, make a copy of `round.json` in the same directory, set the keeper’s `source` to `left.koto`, and link the copy. Both players now run their own instance of the left-choice program. Both receive `false`, and all three participants return `false`. To play all four shot-and-dive combinations, run `GOWORK=off go test -v ./examples/penalty-kick` from the repository root.
 
-To see why the round names the striker twice, try clearing one entry at a time
-in a copy of the original peer list. Replacing the first `"striker"` with
-`null` lets either player supply the first choice. Replacing the third entry
-instead lets either player receive the first reply. Link each version to see
-both candidate names at action 1 or action 3. [How Koto infers peers](../../realization/linking.md#which-peers-follow-from-the-declarations)
+Try clearing one of the two named peers in a copy of the original round. With the first entry set to `null`, either player could supply the first choice. With only the third entry cleared, either player could receive the first reply. Koto names both candidates and identifies the ambiguous action as 1 or 3, respectively. [How Koto infers peers](../../realization/linking.md#which-peers-follow-from-the-declarations)
 
 ## Run the referee in Go
 
-Compile the referee directly from its source. The [test host](testdata/referee_test.go) supplies both choices, reads the two replies, and checks the close and final result for every shot and dive.
+Export the referee’s graph and compile it into a Go package. The test host supplies both choices, reads the two replies, and checks that the referee closes and returns the expected verdict for all four combinations of shot and dive. [Go test host](testdata/referee_test.go)
 
 ```sh
 out=$(mktemp -d)
-koto target -o "$out/referee.go" examples/penalty-kick/referee.koto
+koto ir -o "$out/referee.kir" examples/penalty-kick/referee.koto
+koto target -o "$out/referee.go" "$out/referee.kir"
 cp examples/penalty-kick/testdata/referee_test.go "$out/"
 GOWORK=off go test -v "$out/referee.go" "$out/referee_test.go"
 ```
 
 ## Compile the striker for a client
 
-The [striker](left.koto) shoots left, waits for the referee’s verdict, and closes. Choose an output for the client that plays this role. Each command compiles the same player.
+The striker shoots left, waits for the referee’s verdict, and closes. Export its graph once. Each of the four client targets below reads that same file. In your own project you can also name `striker.kir` in the round and see both players’ replies before choosing a client target. [Striker source](left.koto) · [Build both sides of a round](../../README.md#work-with-a-coding-agent)
 
 ```sh
 out=$(mktemp -d)
-koto target -o "$out/Striker.cs" examples/penalty-kick/left.koto
-koto target -o "$out/striker.hpp" examples/penalty-kick/left.koto
-koto target -o "$out/striker.ts" examples/penalty-kick/left.koto
-koto target -o "$out/striker.wasm" examples/penalty-kick/left.koto
+koto ir -o "$out/striker.kir" examples/penalty-kick/left.koto
+koto target -o "$out/Striker.cs" "$out/striker.kir"
+koto target -o "$out/striker.hpp" "$out/striker.kir"
+koto target -o "$out/striker.ts" "$out/striker.kir"
+koto target -o "$out/striker.wasm" "$out/striker.kir"
 ```
 
-The C# file exposes static methods on `KotoEndpoint`. In C++, include `striker.hpp` and call the functions in namespace `koto`. A browser client imports the JavaScript built from `striker.ts` or loads `striker.wasm` directly. In each client, `KotoOffer` tells the host when to send the shot. When the receive completes, the host passes the referee’s verdict to `KotoNext`. [Host calls](../../realization/endpoint-ir.md#project-to-a-host-driven-target)
+The C# file exposes static methods on `KotoEndpoint`. In C++, include `striker.hpp` and call the functions in namespace `koto`. A browser client imports the JavaScript built from `striker.ts` or loads `striker.wasm` directly. In each client, `KotoOffer` tells the host when to send the shot. When the receive completes, the host passes the referee’s verdict to `KotoNext`. To verify the saved browser module and its proof against the graph, run the following in the same shell. [Host calls](../../realization/endpoint-ir.md#project-to-a-host-driven-target)
+
+```sh
+koto target -check -o "$out/striker.wasm" "$out/striker.kir"
+```
 
 ## Change a player during a round
 

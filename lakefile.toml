@@ -1,6 +1,8 @@
 name = "koto"
 version = "0.1.0"
 defaultTargets = ["Proof", "Proof.Audit"]
+# Standalone certificates import compiled modules from the local build directory.
+restoreAllArtifacts = true
 
 [leanOptions]
 warningAsError = true

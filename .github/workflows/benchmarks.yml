@@ -1,0 +1,64 @@
+name: Benchmarks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOWORK: 'off'
+  GOTOOLCHAIN: local
+  GOPROXY: 'off'
+  GOMAXPROCS: '1'
+
+jobs:
+  exchange:
+    name: Generated and handwritten Go
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          check-latest: true
+          cache: false
+      - name: Check instructions, relocations, and allocations
+        run: go test -count=1 -run '^(TestDirectCodeLayout|TestNoAllocation)$' -v ./examples/compiler/exchange
+      - name: Measure one four-action exchange
+        run: |
+          {
+            echo "Commit $GITHUB_SHA"
+            go version
+            uname -srmo
+            go test -run '^$' -bench '^Benchmark(Generated|Direct)$' -benchmem \
+              -benchtime=250ms -count=10 -cpu=1 ./examples/compiler/exchange
+          } | tee "$RUNNER_TEMP/exchange.txt"
+          {
+            echo '### Four actions on the in-memory Go host'
+            echo '```text'
+            cat "$RUNNER_TEMP/exchange.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Save benchmark samples
+        uses: actions/upload-artifact@v7
+        with:
+          name: exchange-benchmarks
+          path: ${{ runner.temp }}/exchange.txt
+          if-no-files-found: error
+          retention-days: 30

@@ -16,20 +16,13 @@ For one framed sender, Lean follows the accepted receipt across worker handoffs 
 
 ## Running acceptance
 
-On pushes and pull requests to `main`, GitHub Actions vets and race-tests the
-compiler and multiplayer host on the latest Go 1.27 patch and the current
-stable release. Both check the proofs with the pinned Lean toolchain and
-replay compiler output. They check the penalty kick's Boolean scoring rule in
-Lean and run all four shot and dive combinations through the generated Go
-referee. [Penalty kick](examples/penalty-kick/README.md)
+GitHub Actions checks pushes and pull requests to `main`, tags beginning with `v`, and manual runs. The Go 1.27 and stable Go jobs vet and race-test the compiler and multiplayer host, check the pinned Lean proofs, and run all four shot and dive combinations through the generated Go referee. [Penalty kick](examples/penalty-kick/README.md) · [CI workflow](.github/workflows/ci.yml)
 
-The Go 1.27 job runs 32 lobby rooms over pipes. The stable job runs the
-same rooms over loopback TCP and exercises all five target
-backends. Each job checks the recorded calls against the inferred protocol
-after a lost acknowledgment and a worker handoff. A separate job checks that
-the proof audit accepts the original library and rejects unapproved axioms and
-missing theorems. See the
-[CI workflow](.github/workflows/ci.yml).
+The Go 1.27 job runs 32 lobby rooms over pipes. The stable job runs the same rooms over loopback TCP and executes all five targets. It installs TypeScript and requires the generated endpoints to pass strict type checking. Both jobs replay recorded calls against the inferred protocol after a lost acknowledgment and a worker handoff.
+
+The native runtime job uses the Atomix Go toolchain selected by the framed example’s urex release. It runs the generated and handwritten senders on a Linux 6.18+ io_uring socket and replays 32 rooms over bounded session queues. A separate job checks the receipt proof against the same urex sources and publishes `framed-receipt-proof`. Tag and manual runs download that artifact on a fresh runner and replay it with the pinned Lean kernels. [Framed sender and replay instructions](examples/framed/README.md#check-the-receipt-proof)
+
+On branch pushes and pull requests, the proof audit checks that the library passes and that an unapproved axiom or a missing theorem fails. Tags and manual runs exercise the same controls through the full standalone validator, including the TCP lobby.
 
 The native target probes execute every address in a Boolean branching
 endpoint and a Unit endpoint, including pending replies, both received bits,
@@ -110,6 +103,17 @@ certificate build. [Running role changes](examples/lobby/revision.sh)
 
 ```sh
 KOTO_PROOF_TIMEOUT=30m sh examples/lobby/revision.sh sess
+```
+
+## Go statement coverage
+
+Open a CI run to read the coverage table for each Go version. Each table reports two percentages, one for the root module and one for the nested lobby module. The race tests instrument all packages in their module, so a lobby test also counts the code it exercises in the player or referee package. The proof audit and framed runtime have their own checks. [CI runs](https://github.com/hayabusa-cloud/Koto/actions/workflows/ci.yml)
+
+Download and unpack the run’s `go-coverage-1.27.x` or `go-coverage-stable` artifact. From the corresponding Koto source tree, inspect either profile by function. Use the absolute path to the unpacked files so the lobby command can change directories.
+
+```sh
+go tool cover -func=/path/to/koto.cover
+go -C examples/lobby tool cover -func=/path/to/lobby.cover
 ```
 
 ## A Pending Exception
@@ -211,8 +215,9 @@ fail Lean checking. An absent
 pinned Lean toolchain fails acceptance. Go workspace, automatic toolchain
 selection, proxy downloads, user GOENV, and caller GOFLAGS are disabled in
 child checks; version-control stamping is explicitly disabled because the copy
-has no repository metadata. Installed Go build caches may be reused; project proof caches
-are excluded. The temporary copy is removed when the command finishes.
+has no repository metadata. The validator omits the checkout’s `.lake` directory.
+Go and Lake can reuse their local build artifacts. Each endpoint check runs Lean
+on its own certificate. The validator removes the temporary copy when it finishes.
 
 `PASS static` confirms only formatting and documentation checks. Full success
 ends with `PASS standalone acceptance: ...`. A failure stops the gate. For a

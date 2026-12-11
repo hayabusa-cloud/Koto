@@ -1,39 +1,21 @@
 # Multiplayer ready check
 
-Eight players vote on whether to start. Six table agents each combine two
-votes, pass their result toward a referee and relay the final decision back
-to their children. All fifteen participants return the same Boolean. One
-room requires fourteen upward ballots and fourteen downward decisions.
-[Unanimous lobby](unanimous.json) · [One player away](split.json) · [One player away with inferred peers](inferred.json)
+Eight players vote on whether to start a game. Six tables collect votes in pairs and pass them up to a referee. The decision then travels back down the same tree. All fifteen participants return the same Boolean after fourteen votes go up and fourteen replies come back. [Unanimous room](unanimous.json) · [One player away](split.json) · [Room with inferred peers](inferred.json)
 
-The four endpoint programs are the [ready player](ready/role.koto),
-[away player](away/role.koto), [table](table/role.koto) and
-[referee](referee/role.koto). Each machine comes from the ordinary Koto
-compiler. Each owns a ballot buffer until the end of its session. The
-referee computes `let ready = left && right;` once and uses the value for
-both replies and its return. Each table sends `left && right` upstream
-before receiving the final decision. By default the application creates one
-`net.Pipe` per edge, runs the participants concurrently and uses one byte per
-Boolean. The host uses `tempo.Both` to track the session frontier and ballot
-lifetime. It checks both with `cove` before exchanging a ballot or releasing
-the buffer. The application vendors the build sources and licenses of its
-pinned runtime packages. [Host](wire/port.go) · [Module versions](go.mod)
+Four endpoint programs make up the room. A ready player votes `true` and an away player votes `false`. Each table sends `left && right` upstream and waits for the final decision. The referee computes `let ready = left && right;` once, sends that value to both children, and returns it. Koto compiles each program to a Go machine. [Ready player](ready/role.koto) · [Away player](away/role.koto) · [Table](table/role.koto) · [Referee](referee/role.koto)
+
+The default host runs the participants concurrently over one `net.Pipe` per edge and sends one byte per Boolean. Each participant owns a ballot buffer until its session closes. The host uses `tempo.Both` to track session progress and ballot lifetime, and `cove` to check both before exchanging a ballot or releasing the buffer. The application vendors its runtime packages and their licenses. [Host](wire/port.go) · [Module versions](go.mod)
 
 ## Run
 
-From the Koto repository root, with the pinned Lean toolchain and Go 1.27+
-installed, run the following commands.
+With Go 1.27 or newer and the pinned Lean toolchain installed, run both commands from the Koto repository root.
 
 ```bash
 GOWORK=off go run ./cmd/koto link examples/lobby/inferred.json > /tmp/koto-lobby-split.json
 GOWORK=off go -C examples/lobby run -mod=vendor . -network inferred.json -expect /tmp/koto-lobby-split.json -rooms 32
 ```
 
-The second command compares the peer, direction and Boolean value of each participant's frames, plus its
-return against the checked prediction. The expected summary is
-`rooms=32 participants=480 messages=896 handoffs=192 all_ready=false`.
-Use `unanimous.json` in both commands to exercise the positive result. With
-`-handoff=false`, the same frames and returns must appear with zero handoffs.
+The first command predicts the room’s messages and results. The second runs 32 rooms, checks the peer, direction, and Boolean of every participant’s frames and compares each return value with that prediction. The run ends with `rooms=32 participants=480 messages=896 handoffs=192 all_ready=false`. Use `unanimous.json` in both commands to see everyone vote to start. With `-handoff=false`, the same messages and results must appear with zero handoffs.
 
 The inferred manifest names children at the referee and tables. The six
 tables omit their parent slots and the eight players omit their entire

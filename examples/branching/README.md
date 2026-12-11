@@ -1,11 +1,8 @@
-# A Received-Value Protocol
+# Echo a Boolean
 
-[echo.koto](echo.koto) receives a Boolean, sends that value, closes its local
-session, releases its payload authority, and returns the received value.
-The [host](host.go) is a deterministic action-contract example. It supplies no
-network, kernel-completion or physical buffer-lifetime claim.
+The endpoint receives a Boolean, sends the same value back, closes its session, releases its buffer, and returns the value it received. Its Go host supplies replies in memory, so you can exercise either branch on demand. The execution trace supplies the I/O events used to check the buffer loan. [Echo source](echo.koto) · [Go host](host.go) · [Trace](trace.json)
 
-From the repository root, with the pinned Lean toolchain installed:
+From the repository root, use the pinned Lean toolchain to check the endpoint, compile it for the example host, and replay the recorded replies.
 
 ```bash
 GOWORK=off go run ./cmd/koto check -json examples/branching/echo.koto
@@ -20,27 +17,11 @@ GOWORK=off go run ./cmd/koto trace \
   -events examples/branching/trace.json examples/branching/echo.koto
 ```
 
-The [generated machine](echo_koto.go) retains the selected path in its program
-counter. Its [certificate](echo_koto.go.proof.lean) checks the parsed source's
-specialization, both receive branches, the recovered control graph, surface-run
-correspondence and exact returned values.
-The [evidence record](echo_koto.go.json) identifies its inputs and premises.
+The generated Go machine remembers the chosen branch in its program counter. Its Lean certificate checks that specializing the parsed source yields a graph with the same actions and return for either Boolean reply. The evidence record identifies the inputs and assumptions. [Generated Go](echo_koto.go) · [Certificate](echo_koto.go.proof.lean) · [Evidence record](echo_koto.go.json)
 
-The tests compare every poll with [an independent direct implementation](direct.go),
-including both Boolean values, a noncommitting receive with nonzero progress
-and an invalid placeholder value, and repeated polling after return. They also
-check zero allocations for the exercised generated and direct paths. This does
-not establish identical machine code or general performance equivalence.
+The tests compare each poll with a handwritten implementation. They cover a completed receive of each Boolean, a pending receive with nonzero progress and an invalid placeholder, and another poll after return. The allocation test measures zero heap allocations for both paths. The four-action exchange has a separate test that compares compiled instructions. [Handwritten echo](direct.go) · [Object-code comparison](../compiler/README.md#reproduce-cost-checks)
 
-See [finite branching](../../realization/branching.md) for the semantics,
-4096-node specialization budget, trust boundary and remaining proof scope.
-The [trace](trace.json) first reports a pending receive with a true placeholder,
-then successfully receives false. The source echoes and returns false. A
-result, cancellation request and nonterminal completion retain the buffer
-loan; only the target's terminal completion permits release. The report uses
-`koto/execution/2` and distinguishes the graph position, returned value, live
-requests and conditional polling budget. Captured values and completion
-terminality remain host evidence obligations.
+In the example trace, a pending receive carries a `true` placeholder. The next poll actually receives `false`, so the endpoint echoes and returns `false`. The buffer stays on loan through the reported result, the cancellation request, and a nonterminal completion. The target request’s terminal completion permits release. The `koto/execution/2` report records the graph position, return value, live requests, and conditional polling budget. The host supplies the values and identifies terminal completions. Specialization allows up to 4,096 distinct residual nodes. [Trace](trace.json) · [Semantics and proof scope](../../realization/branching.md)
 
 ## Portable image
 

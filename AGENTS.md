@@ -4,20 +4,20 @@ Techinical Perference: [code.hybscloud.com](https://code.hybscloud.com)
 
 Check one participant at a time using the messages it can exchange and the resources it owns. Link the checked endpoints to see how the participants play a round together.
 
-- Write messages in session order and account for each owned resource. An endpoint that closes its session may still owe the caller a buffer release. [Checked exchange](examples/compiler/exchange.koto)
-- Let the host drive I/O. When a poll would block, keep the current instruction and its resources for the next attempt. [Host-driven execution](realization/endpoint-ir.md)
-- To check a claim of zero overhead, run the generated endpoint and its handwritten Go equivalent on the same host and polling schedule. [Reproduce the cost comparison](examples/compiler/README.md#reproduce-cost-checks)
+- Write messages in session order and account for each owned resource. An endpoint that closes its session may still owe the caller a buffer release.
+- Let the host drive I/O. When a poll would block, keep the current instruction and its resources for the next attempt.
+- To check a claim of zero overhead, run the generated endpoint and its handwritten Go equivalent on the same host and polling schedule. The Koto sources include that comparison in `examples/compiler/exchange/`.
 
 ## Install Koto
 
-Use Go 1.27 or newer. Add the directory where `go install` puts executables to your `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). For a published module, use `go install code.hybscloud.com/koto/cmd/koto@latest`. To install from a source distribution, run these commands at its root. [Installation](README.md#installation)
+Use Go 1.27 or newer. Add the directory where `go install` puts executables to your `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). For a published module, use `go install code.hybscloud.com/koto/cmd/koto@latest`. To install from a source distribution, run these commands at its root.
 
 ```sh
 GOWORK=off go install ./cmd/koto
 koto guide
 ```
 
-Once installed, run `koto guide` from any project. In a new project, `koto guide > AGENTS.md` gives its coding agents this workflow. An existing project guide can point to the command. Documentation links refer to the matching Koto distribution.
+Once installed, run `koto guide` from any project. In an empty project, `koto guide > AGENTS.md` gives its coding agents this workflow. An existing project guide can point to the command.
 
 ## Check a first protocol
 
@@ -34,7 +34,7 @@ close;
 return goal;
 ```
 
-Use elan to install the matching Lean toolchain. From the same directory, check the referee and save its portable instruction graph. The first check also builds the proofs it needs. [Install elan](https://lean-lang.org/install/) · [Toolchain pin](lean-toolchain)
+Install the matching Lean toolchain with elan. To reuse the compiled proof library while editing, run `export LAKE_ARTIFACT_CACHE=true` in your shell. Then check `referee.koto` and save its portable instruction graph. [Install elan](https://lean-lang.org/install/)
 
 ```sh
 elan toolchain install leanprover/lean4:v4.35.0
@@ -74,7 +74,7 @@ Save the round as `round.json` beside the three programs. It links the referee�
 koto link -timeout 30m round.json
 ```
 
-The `messages` array records a left shot (`true`), a right dive (`false`), and two goal replies (`true`). All three roles in `participants` return `true`. For a save, change only the keeper’s `source` to `left.koto` and run `koto link round.json` again. The players now choose the same side, and all three roles return `false`. [Scoring test for all four choices](examples/penalty-kick/round_test.go)
+The `messages` array records a left shot (`true`), a right dive (`false`), and two goal replies (`true`). All three roles in `participants` return `true`. For a save, change only the keeper’s `source` to `left.koto` and run `koto link round.json` again. The players now choose the same side, and all three roles return `false`.
 
 ## Compile the referee and striker
 
@@ -86,9 +86,9 @@ go build referee.go
 koto target -o striker.wasm left.koto
 ```
 
-Choose `.cs` or `.hpp` for a game client, or `.ts` for a browser’s JavaScript build. A coding agent can also pipe source into `koto target -o striker.ts -` or save a graph and proof with `koto ir -o player.kir -`. [Client targets and host calls](examples/penalty-kick/README.md#compile-the-striker-for-a-client)
+Choose `.cs` or `.hpp` for a game client, or `.ts` for a browser’s JavaScript build. A coding agent can also pipe source into `koto target -o striker.ts -` or save a graph and proof with `koto ir -o player.kir -`.
 
-For a live update, build the client from the same `.kir` image you give the linker. In the penalty kick, the keeper’s progress can establish that a goal is already waiting for the striker. The host can then switch the striker before it reads the reply. [Run the WebAssembly round](examples/penalty-kick/README.md#switch-with-a-queued-verdict)
+For a live update, build the client from the same `.kir` image you give the linker. The practice striker always returns `true`. Once the keeper receives its verdict, the waiting striker’s reply is already queued. If the referee reports a goal, the host can switch strikers before that reply is read. For a save or an undisclosed verdict, the original striker finishes the kick. From the Koto source tree, run all three cases with `node examples/penalty-kick/queued-verdict.mjs`.
 
 ## Install the host runtime
 
@@ -105,8 +105,10 @@ go get code.hybscloud.com/urex
 go list -m code.hybscloud.com/urex code.hybscloud.com/uring
 ```
 
-The server owns the event loop and its completions. The framed sender uses `koto compile` to bind an endpoint to concrete Go methods that call `urex`. [Framed send](examples/framed/README.md) · [Runtime packages](rules/runtime/packages.md)
+The server owns the event loop and its completions. In the Koto source tree, `examples/framed/` shows how `koto compile` binds an endpoint to concrete Go methods that call `urex`.
 
 ## Bootstrap
 
-Before changing Koto itself, follow the [contributor reading order and editing guidance](INDEX.md#contributing-to-koto). For compiler or calculus changes, run `GOWORK=off go test ./...` and `lake build Proof.Audit`. [Standalone validation](validation.md)
+A compiler installed from a published module lists its version on the `mod` line of `go version -m "$(command -v koto)"`. Use the corresponding source tag for the examples and reference manuals. [Koto repository](https://github.com/hayabusa-cloud/Koto)
+
+Before changing Koto itself, follow the contributor reading order in the checkout’s `INDEX.md`. For compiler or calculus changes, run `GOWORK=off go test ./...` and `lake build Proof.Audit`. The standalone checks are described in `validation.md`.

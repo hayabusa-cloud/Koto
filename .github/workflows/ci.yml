@@ -3,12 +3,17 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -21,7 +26,6 @@ env:
   GOFLAGS: -buildvcs=false
   KOTO_REQUIRE_LEAN: '1'
   LAKE_ARTIFACT_CACHE: 'true'
-  LAKE_RESTORE_ARTIFACTS: 'true'
 
 jobs:
   go:
@@ -35,13 +39,15 @@ jobs:
         include:
           - go-version: '1.27.x'
             transport: pipe
+            targets: go
           - go-version: 'stable'
             transport: tcp
+            targets: go,hpp,cs,ts,wasm
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go-version }}
           check-latest: true
@@ -50,7 +56,7 @@ jobs:
         run: |
           go version
           go run ./cmd/koto-validate -static
-      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+      - uses: leanprover/lean-action@v1
         with:
           auto-config: 'false'
           use-github-cache: 'false'
@@ -63,25 +69,41 @@ jobs:
             examples/execution/{retry-policy,handoff}.lean examples/penalty-kick/inequality.lean; do
             lake env lean -DwarningAsError=true "$example"
           done
-      - name: Vet and race-test the compiler
-        run: |
-          go vet ./...
-          # The proof-audit job runs this test with its own fresh proof build.
-          go test -race -count=1 -skip '^TestWholeLibraryAudit$' ./...
-      - name: Vet and race-test the multiplayer host
-        working-directory: examples/lobby
-        run: |
-          go vet -mod=vendor ./...
-          go test -mod=vendor -race -count=1 ./...
-      - name: Execute the C++, C#, TypeScript, and WebAssembly targets
+      - name: Set up client target checks
         if: matrix.go-version == 'stable'
-        env:
-          KOTO_NATIVE_TARGETS: hpp,cs,ts,wasm
         run: |
           c++ --version
           dotnet --version
           node --version
-          go test -count=1 ./examples/targets
+          npm install --prefix "$RUNNER_TEMP/koto-ts" --no-save --ignore-scripts typescript@7
+          "$RUNNER_TEMP/koto-ts/node_modules/.bin/tsc" --version
+          echo "$RUNNER_TEMP/koto-ts/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Vet and race-test the compiler and targets
+        env:
+          KOTO_NATIVE_TARGETS: ${{ matrix.targets }}
+        run: |
+          go vet ./...
+          # The proof-audit job runs this test with its own fresh proof build.
+          go test -race -count=1 -coverpkg=./... -coverprofile="$RUNNER_TEMP/koto.cover" -skip '^TestWholeLibraryAudit$' ./...
+      - name: Vet and race-test the multiplayer host
+        working-directory: examples/lobby
+        run: |
+          go vet -mod=vendor ./...
+          go test -mod=vendor -race -count=1 -coverpkg=./... -coverprofile="$RUNNER_TEMP/lobby.cover" ./...
+      - name: Report Go statement coverage
+        run: |
+          root=$(go tool cover -func="$RUNNER_TEMP/koto.cover" | awk 'END {print $NF}')
+          lobby=$(go -C examples/lobby tool cover -func="$RUNNER_TEMP/lobby.cover" | awk 'END {print $NF}')
+          printf '| Go module | Statement coverage |\n| --- | ---: |\n| Koto | %s |\n| Lobby | %s |\n' "$root" "$lobby" >> "$GITHUB_STEP_SUMMARY"
+      - name: Save coverage profiles
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-coverage-${{ matrix.go-version }}
+          path: |
+            ${{ runner.temp }}/koto.cover
+            ${{ runner.temp }}/lobby.cover
+          if-no-files-found: error
+          retention-days: 7
       - name: Replay a multiplayer run against the inferred protocol
         env:
           LOBBY_TRANSPORT: ${{ matrix.transport }}
@@ -96,23 +118,137 @@ jobs:
   proof-audit:
     name: Proof audit controls
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && 40 || 10 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           check-latest: true
           cache: false
-      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+      - uses: leanprover/lean-action@v1
         with:
           auto-config: 'false'
           use-github-cache: 'false'
           use-mathlib-cache: 'false'
       - name: Check accepted proofs and audit failures
+        if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
         run: |
           go version
           lean --version
           go test -race -count=1 -run '^TestWholeLibraryAudit$' ./internal/verify
+      - name: Validate the complete source distribution
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        run: |
+          go version
+          lean --version
+          go run ./cmd/koto-validate -lobby=tcp -timeout 30m
+
+  runtime:
+    name: ${{ matrix.check == 'runtime' && 'Framed I/O and session queues' || 'Framed receipt proof' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [runtime, receipt]
+    env:
+      KOTO_PROOF_TIMEOUT: 8m
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - uses: leanprover/lean-action@v1
+        with:
+          auto-config: 'false'
+          use-github-cache: 'false'
+          use-mathlib-cache: 'false'
+      - name: Install the framed example's runtime and Atomix toolchain
+        working-directory: examples/framed
+        env:
+          GOPROXY: https://proxy.golang.org
+        run: |
+          go mod download
+          tag=$(go list -m -f '{{.Version}}' code.hybscloud.com/urex)
+          echo "Using urex $tag"
+          mkdir "$RUNNER_TEMP/urex"
+          curl -fsSL "https://github.com/hayabusa-cloud/urex/archive/refs/tags/$tag.tar.gz" |
+            tar -xz -C "$RUNNER_TEMP/urex" --strip-components=1
+          bash "$RUNNER_TEMP/urex/.github/setup-go.sh" 1.27.x
+      - name: Build Koto for the native runtime
+        run: |
+          go version
+          lean --version
+          mkdir "$RUNNER_TEMP/koto-bin"
+          go build -o "$RUNNER_TEMP/koto-bin/koto" ./cmd/koto
+          echo "$RUNNER_TEMP/koto-bin" >> "$GITHUB_PATH"
+      - name: Exercise live TCP receipts
+        if: matrix.check == 'runtime'
+        run: |
+          uname -srmo
+          IFS=. read -r major minor _ <<< "$(uname -r)"
+          if (( major < 6 || (major == 6 && minor < 18) )); then
+            echo 'The framed sender requires Linux 6.18 or later.' >&2
+            exit 1
+          fi
+          sudo prlimit --pid "$$" --memlock=unlimited:unlimited
+          go -C examples/framed test -race -count=1 -timeout 120s -v .
+      - name: Replay a room over bounded session queues
+        if: matrix.check == 'runtime'
+        run: |
+          network=examples/lobby/inferred.json
+          koto link -timeout "$KOTO_PROOF_TIMEOUT" "$network" > "$RUNNER_TEMP/room.json"
+          go -C examples/lobby run -tags=koto_sess -mod=vendor . -network inferred.json \
+            -expect "$RUNNER_TEMP/room.json" -transport sess -rooms 32 -handoff=true -lose-reply \
+            -record-calls "$RUNNER_TEMP/sess-calls.json"
+          koto link -timeout "$KOTO_PROOF_TIMEOUT" -calls "$RUNNER_TEMP/sess-calls.json" "$network" > /dev/null
+      - name: Check the framed receipt proof
+        if: matrix.check == 'receipt'
+        run: |
+          mkdir "$RUNNER_TEMP/receipt"
+          TMPDIR="$RUNNER_TEMP/receipt" sh examples/framed/proof.sh "$RUNNER_TEMP/urex"
+          cp "$RUNNER_TEMP"/receipt/*/Receipt.export "$RUNNER_TEMP/Receipt.export"
+      - name: Save the receipt proof for independent replay
+        if: matrix.check == 'receipt'
+        uses: actions/upload-artifact@v7
+        with:
+          name: framed-receipt-proof
+          path: ${{ runner.temp }}/Receipt.export
+          if-no-files-found: error
+          retention-days: 7
+
+  receipt-replay:
+    name: Independent framed receipt replay
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@v1
+        with:
+          auto-config: 'false'
+          use-github-cache: 'false'
+          use-mathlib-cache: 'false'
+      - name: Download the release proof
+        uses: actions/download-artifact@v8
+        with:
+          name: framed-receipt-proof
+          path: ${{ runner.temp }}/receipt-replay
+      - name: Replay the downloaded export with the pinned kernels
+        working-directory: ${{ runner.temp }}/receipt-replay
+        run: |
+          if ! command -v bwrap > /dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y bubblewrap
+          fi
+          elan run "$(cat "$GITHUB_WORKSPACE/lean-toolchain")" lake check --from-export Receipt.export --paranoid
