@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -182,6 +183,9 @@ func replay(ctx context.Context, certificate string, image, secondInput []byte, 
 		cmd.Stdin = strings.NewReader(input)
 		output, err := cmd.CombinedOutput()
 		if err != nil {
+			if cause := ctx.Err(); cause != nil && !errors.Is(err, cause) {
+				err = fmt.Errorf("%w (%w)", cause, err)
+			}
 			return fmt.Errorf("Lean validation: %w\n%s", err, output)
 		}
 		if bytes.Contains(output, []byte("sorryAx")) {
