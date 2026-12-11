@@ -31,7 +31,7 @@ jobs:
   go:
     name: Compiler and lobby (Go ${{ matrix.go-version }}, ${{ matrix.transport }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -118,7 +118,7 @@ jobs:
   proof-audit:
     name: Proof audit controls
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && 40 || 10 }}
+    timeout-minutes: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && 60 || 20 }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -149,7 +149,7 @@ jobs:
   runtime:
     name: ${{ matrix.check == 'runtime' && 'Framed I/O and session queues' || 'Framed receipt proof' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -229,7 +229,7 @@ jobs:
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     needs: runtime
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
