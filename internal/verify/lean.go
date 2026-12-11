@@ -183,10 +183,7 @@ func replay(ctx context.Context, certificate string, image, secondInput []byte, 
 		cmd.Stdin = strings.NewReader(input)
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			if cause := ctx.Err(); cause != nil && !errors.Is(err, cause) {
-				err = fmt.Errorf("%w (%w)", cause, err)
-			}
-			return fmt.Errorf("Lean validation: %w\n%s", err, output)
+			return fmt.Errorf("Lean validation: %w\n%s", preserveContextError(ctx, err), output)
 		}
 		if bytes.Contains(output, []byte("sorryAx")) {
 			return fmt.Errorf("Lean validation admitted sorryAx")
@@ -230,6 +227,13 @@ func replay(ctx context.Context, certificate string, image, secondInput []byte, 
 	return evidence, nil
 }
 
+func preserveContextError(ctx context.Context, err error) error {
+	if cause := ctx.Err(); cause != nil && !errors.Is(err, cause) {
+		return fmt.Errorf("%w (%w)", cause, err)
+	}
+	return err
+}
+
 // InspectToolchain runs only version queries for the installed, embedded pin.
 // Success is tool availability, not acceptance of the proof library.
 func InspectToolchain(ctx context.Context) (string, error) {
@@ -247,7 +251,7 @@ func InspectToolchain(ctx context.Context) (string, error) {
 		cmd.Env = leanEnvironment()
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			return "", fmt.Errorf("inspect pinned %s: %w\n%s", tool, err, output)
+			return "", fmt.Errorf("inspect pinned %s: %w\n%s", tool, preserveContextError(ctx, err), output)
 		}
 		versions = append(versions, strings.TrimSpace(string(output)))
 	}
@@ -258,7 +262,7 @@ func installedToolchain(ctx context.Context, selector string) error {
 	cmd := process.Command(ctx, "elan", "toolchain", "list")
 	installed, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("inspect installed Lean toolchains: %w", err)
+		return fmt.Errorf("inspect installed Lean toolchains: %w", preserveContextError(ctx, err))
 	}
 	for line := range strings.SplitSeq(string(installed), "\n") {
 		fields := strings.Fields(line)

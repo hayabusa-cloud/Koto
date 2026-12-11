@@ -66,7 +66,8 @@ jobs:
           lean --version
           lake build Proof.Audit
           for example in examples/{suspension,environment,indices}.lean \
-            examples/execution/{retry-policy,handoff}.lean examples/penalty-kick/inequality.lean; do
+            examples/utility-costs.lean examples/execution/{retry-policy,handoff}.lean \
+            examples/penalty-kick/inequality.lean; do
             lake env lean -DwarningAsError=true "$example"
           done
       - name: Set up client target checks

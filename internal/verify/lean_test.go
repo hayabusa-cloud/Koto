@@ -5,7 +5,9 @@ package verify_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"code.hybscloud.com/koto"
 	"code.hybscloud.com/koto/internal/lang"
@@ -68,6 +71,46 @@ func requireLean(t *testing.T) {
 			t.Fatal("pinned Lean toolchain is required")
 		}
 		t.Skip("pinned Lean toolchain is unavailable; set KOTO_REQUIRE_LEAN=1 to require it")
+	}
+}
+
+func TestInspectToolchainDiscoveryPreservesDeadline(t *testing.T) {
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	elan := filepath.Join(dir, "elan")
+	script := "#!/bin/sh\n: > \"$KOTO_TEST_ELAN_READY\"\nexec /usr/bin/sleep 30\n"
+	if err := os.WriteFile(elan, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("KOTO_TEST_ELAN_READY", ready)
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := verify.InspectToolchain(ctx)
+		done <- err
+	}()
+	for {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		} else if !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("fake elan did not start before the deadline")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	err := <-done
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("toolchain discovery did not preserve the deadline: %v", err)
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		t.Fatalf("toolchain discovery did not preserve the process error: %v", err)
 	}
 }
 
