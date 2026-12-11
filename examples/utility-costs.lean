@@ -91,6 +91,73 @@ theorem partial_calls :
   obtain ⟨_,other,_⟩ := cmp (evaluate_sound (show evaluate 2 (unitCall direct.raw) = some (1,.unit) by decide)).1
   exact no_call other
 
+/-- Replies from a host that always completes the requested action. Progress and receive
+    values may vary at every poll, including along a shared continuation. -/
+def readyReplies (host : Nat → Nat × Bool) : Nat → List Branch.Reply
+  | 0 => []
+  | n + 1 => ⟨⟨(host 0).1, .ok⟩, (host 0).2⟩ :: readyReplies (fun i => host (i+1)) n
+
+private theorem served_path (typed : Branch.Typed p s out) (host : Nat → Nat × Bool) :
+    ∃ n v, Branch.Run ⟨p, s⟩ (readyReplies host n) ⟨.pure v, out.state⟩ ∧
+      v.type = out.type := by
+  induction typed generalizing host with
+  | pure => exact ⟨0, _, .nil, rfl⟩
+  | seq valid _ ih =>
+    obtain ⟨n, v, run, ty⟩ := ih (fun i => host (i+1))
+    exact ⟨n+1, v, .cons (.commit valid) run, ty⟩
+  | @receive s mid yes out no valid _ _ left right =>
+    obtain ⟨n, v, run, ty⟩ : ∃ n v,
+        Branch.Run ⟨if (host 0).2 then yes else no, mid⟩
+          (readyReplies (fun i => host (i+1)) n) ⟨.pure v, out.state⟩ ∧ v.type = out.type := by
+      split
+      · exact left _
+      · exact right _
+    exact ⟨n+1, v, .cons (.receive valid) run, ty⟩
+
+/-- Compare Unit returns on every immediately serving host. The graph must match
+    the typed endpoint at its entry, and every row must occur on a source path. -/
+def MatchesUnitReturn (p : Branch.Program) (code : Branch.Code) (e : Term)
+    (initial residual : Sequence.State) : Prop :=
+  Branch.check p initial = some ⟨.unit, residual⟩ ∧ Branch.matchCode code 0 p = true ∧
+  EndpointImage.covers code p = true ∧
+  ∀ host, (∃ n pc, Branch.MachineRun code ⟨0, initial⟩ (readyReplies host n) ⟨pc, residual⟩ ∧
+    code[pc]? = some (.ret .unit)) ↔ ∃ k, SourceRun k e .unit
+
+/-- The graph check rejects a matching entry followed by an unreachable return. -/
+example (e : Term) (initial residual : Sequence.State) :
+    ¬ MatchesUnitReturn (.pure .unit) [.ret .unit, .ret .unit] e initial residual := by
+  rintro ⟨_, _, covered, _⟩
+  cases covered
+
+/-- A finite endpoint can preserve this observation exactly for the closed Unit
+    calls that return. The converse construction needs a source return witness. -/
+theorem finite_image_iff (e : {e : Term // Typed [] e .unit}) {initial : Sequence.State} (wf : initial.WF) :
+    (∃ p code residual, MatchesUnitReturn p code e.val initial residual) ↔
+      ∃ k, SourceRun k e.val .unit := by
+  constructor
+  · rintro ⟨p, code, residual, checked, image, _, reflects⟩
+    let host := fun _ : Nat => (0, false)
+    obtain ⟨n, v, run, type⟩ := served_path (Branch.check_iff.mp checked).2 host
+    obtain ⟨pc, moves, ret⟩ := run.machine_run (Branch.matchCode_sound image)
+    obtain rfl : v = .unit := by cases v <;> first | rfl | cases type
+    cases ret with
+    | pure fetch => exact (reflects host).mp ⟨n, pc, moves, fetch⟩
+  · intro returns_
+    refine ⟨.pure .unit, [.ret .unit], initial, Branch.check_iff.mpr ⟨wf, .pure⟩, rfl, rfl, ?_⟩
+    intro host
+    exact ⟨fun _ => returns_, fun _ => ⟨0, 0, .nil, rfl⟩⟩
+
+theorem loop_has_no_finite_image (initial : Sequence.State) (wf : initial.WF) :
+    Typed [] (unitCall looping) .unit ∧
+      ¬ ∃ p code residual, MatchesUnitReturn p code (unitCall looping) initial residual := by
+  have typed : Typed [] (unitCall looping) .unit := .app (.inst looping_typed Ty.unit) .unit
+  refine ⟨typed, fun image => ?_⟩
+  obtain ⟨_, returns_⟩ := (finite_image_iff ⟨_, typed⟩ wf).mp image
+  exact no_call returns_
+
+#koto_audit finite_image_iff
+#koto_audit loop_has_no_finite_image
+
 #koto_audit comparison
 #koto_audit self_application
 #koto_audit break_even
