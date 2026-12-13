@@ -202,11 +202,15 @@ func replay(ctx context.Context, certificate string, image, secondInput []byte, 
 		cmd := process.Command(ctx, "elan", append([]string{"run", evidence.Toolchain, "lake"}, args...)...)
 		cmd.Dir, cmd.Env = dir, env
 		cmd.Stdin = strings.NewReader(input)
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("Lean validation: %w\n%s", preserveContextError(ctx, err), output)
+		// A reader reports a rejected input on stderr after printing the
+		// certificate's axiom dependencies on stdout. Lead with the failure.
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			detail := strings.TrimSpace(stderr.String() + "\n" + stdout.String())
+			return fmt.Errorf("Lean validation: %w\n%s", preserveContextError(ctx, err), detail)
 		}
-		if bytes.Contains(output, []byte("sorryAx")) {
+		if bytes.Contains(stdout.Bytes(), []byte("sorryAx")) || bytes.Contains(stderr.Bytes(), []byte("sorryAx")) {
 			return fmt.Errorf("Lean validation admitted sorryAx")
 		}
 		return nil

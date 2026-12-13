@@ -872,6 +872,8 @@ private def required : List Name :=
   , ``Link.CallWindow.binding_unique
   , ``Link.CallWindow.accepts_iff
   , ``Link.CallHistory.retries_keep_entry
+  , ``Link.CallHistory.projectCalls_iff
+  , ``Link.CallHistory.first_difference
   , ``Link.CallHistory.check_iff
   , ``Link.CallHistory.readRooms_iff
   , ``Link.Buffered.of_synchronous

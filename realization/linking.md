@@ -46,6 +46,14 @@ Lean binds the kth completed call of a role to the kth linked occurrence involvi
 
 The file has format `koto/calls/1` and a nonempty `rooms` array. A room lists its roles in manifest order. A role supplies `role`, `source_sha256`, `result` and `polls`. Each poll supplies natural-number `enter` and `leave` marks, a request and a reply. A Boolean send request is `["send","table",true]`; its successful reply is `["ok",null]`. The matching receive uses `["recv","player","Bool"]` and `["ok",true]`. Other requests are `["close"]` and `["release","buffer",0]`, where the last field is the source resource ID and the kind can also be `"fd"`. Unit uses JSON `null`. The control replies are `["wouldBlock"]` and `["errMore"]`. Each role needs one active instruction and a faithful record of its calls. Marks must be comparable across the roles of that room.
 
+Suppose `tx` sends two identical votes to `rx`. Its first send blocks once and then succeeds. If the third poll sends the wrong vote, replay reports the second call.
+
+```text
+room 0: tx: call 2: expected send true to rx, got send false to rx
+```
+
+Rooms start at zero. Within a role, count each successful reply starting at one, including close and release. Replay identifies the first differing call for that role. `end of calls` on either side marks a missing or extra call. If the calls agree but the result differs, replay shows the expected and recorded returns.
+
 The JSON result includes the digest of the exact file checked. With `-emit-lean`, the saved certificate can check another history against the same manifest and sources. [Reader and file theorem](../Proof/CallHistory.lean) · [Occurrence binding](../Proof/CallWindow.lean) · [Capture and replay](../examples/lobby/README.md#checking-a-recorded-room)
 
 ## Which other schedules can run?

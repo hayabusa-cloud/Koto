@@ -75,16 +75,82 @@ theorem retries_keep_entry {q : Request} (h : Retries q before waits after_)
   | cons same serial control rest ih =>
     rcases control with h | h <;> simpa [collect, same, serial, h, guard] using ih
 
+private def nextAction (start : Endpoint) : Option Action :=
+  match start.program with
+  | .seq a _ => some a
+  | .receive .. => some (.recv .bool)
+  | .pure _ => none
+
 def replayCalls (start : Endpoint) : List Call → Option Endpoint
   | [] => some start
   | c :: cs => do
-    let action ← match start.program with
-      | .seq a _ => some a
-      | .receive .. => some (.recv .bool)
-      | .pure _ => none
+    let action ← nextAction start
     guard (c.action = action)
     let next ← tick start c.port
     replayCalls next cs
+
+/-- Ports supply the wire values. Source actions distinguish close from
+    release and identify the particular resource that changes hands. -/
+def Call.label (c : Call) := (c.action, c.port)
+
+def projectCalls (start : Endpoint) : List Port → Option (List (Action × Port))
+  | [] => some []
+  | p :: ps => do
+    let a ← nextAction start
+    let next ← tick start p
+    return (a, p) :: (← projectCalls next ps)
+
+private theorem project_replay {s f : Endpoint} {ps : List Port}
+    (run : replayPorts s ps = some f) :
+    ∃ expected, projectCalls s ps = some expected ∧ ∀ cs : List Call,
+      cs.map Call.label = expected ↔ cs.map Call.port = ps ∧ replayCalls s cs = some f := by
+  induction ps generalizing s with
+  | nil =>
+    simp [replayPorts] at run
+    refine ⟨[], rfl, ?_⟩
+    intro cs
+    cases cs <;> simp [replayCalls, run]
+  | cons p ps ih =>
+    obtain ⟨next, step, rest⟩ := Option.bind_eq_some_iff.mp run
+    obtain ⟨a, act⟩ : ∃ a, nextAction s = some a := by
+      cases h : s.program <;> simp [nextAction, h]
+      simp [tick, h] at step
+    obtain ⟨labels, projected, exactTail⟩ := ih rest
+    refine ⟨(a, p) :: labels, by simp [projectCalls, act, step, projected], ?_⟩
+    intro cs
+    cases cs with
+    | nil => simp
+    | cons c cs =>
+      by_cases hp : c.port = p <;> by_cases ha : c.action = a <;>
+        simp [Call.label, replayCalls, act, step, guard, hp, ha, exactTail, Option.bind_eq_some_iff]
+
+/-- Each role in a linked run has an expected call sequence independent
+    of the recording. Equality checks both its ports and its actions. -/
+theorem projectCalls_iff {s f : Network n} {word : List Event} (run : Run s word f) (r : Fin n) :
+    ∃ expected, projectCalls (s r) (ports r word) = some expected ∧ ∀ cs : List Call,
+      cs.map Call.label = expected ↔
+        cs.map Call.port = ports r word ∧ replayCalls (s r) cs = some (f r) :=
+  project_replay ((follow_ports ..).symm.trans (((compose_iff ..).mp run).2 r))
+
+def commonLength [DecidableEq α] : List α → List α → Nat
+  | x :: xs, y :: ys => if x = y then commonLength xs ys + 1 else 0
+  | _, _ => 0
+
+/-- Equal calls at distinct positions still count separately. Exhaustion
+    of just one list is itself a disagreement at the next position. -/
+theorem first_difference [DecidableEq α] {xs ys : List α} (diff : xs ≠ ys) :
+    let k := commonLength xs ys
+    xs.take k = ys.take k ∧ xs[k]? ≠ ys[k]? := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp_all [commonLength]
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp [commonLength]
+    | cons y ys =>
+      by_cases h : x = y
+      · subst y
+        simpa [commonLength] using ih (ys := ys) (by simpa using diff)
+      · simp [commonLength, h]
 
 structure Record where
   result : Value
@@ -171,14 +237,34 @@ def readRoom (ids : List (String × String)) (raw : Json) : Except String (Array
 
 private def recordAt (rows : Array Record) (r : Nat) := rows[r]?.getD ⟨.unit, []⟩
 
+private def showValue : Value → String
+  | .unit => "null"
+  | .bool b => toString b
+
+private def showCall (names : List String) : Option (Action × Port) → String
+  | none => "end of calls"
+  | some (.close, _) => "close"
+  | some (.release ⟨.buffer, i⟩, _) => s!"release buffer {i}"
+  | some (.release ⟨.fd, i⟩, _) => s!"release fd {i}"
+  | some (_, .send peer v) => s!"send {showValue v} to {names[peer]?.getD "?"}"
+  | some (_, .recv peer v) => s!"receive {showValue v} from {names[peer]?.getD "?"}"
+  | some (_, .localAction) => "invalid local action"
+
 private def mismatch {n : Nat} (s f : Network n) (word : List Event)
     (ids : List (String × String)) (rows : Array Record) : String := Id.run do
   let log := recordAt rows
+  let names := ids.map Prod.fst
   for r in List.finRange n do
-    let calls := (log r).calls
-    if calls.map Call.port != ports r word || replayCalls (s r) calls != some (f r) ||
-        (f r).program != .pure (log r).result then
-      return s!"{(ids[r.val]?).map Prod.fst |>.getD ""}: calls or return differ from the source projection"
+    let name := names[r.val]?.getD "?"
+    let some expected := projectCalls (s r) (ports r word)
+      | return s!"{name}: source projection failed"
+    let actual := (log r).calls.map Call.label
+    if expected != actual then
+      let k := commonLength expected actual
+      return s!"{name}: call {k+1}: expected {showCall names expected[k]?}, got {showCall names actual[k]?}"
+    let .pure v := (f r).program | return s!"{name}: source did not return"
+    if v != (log r).result then
+      return s!"{name}: expected return {showValue v}, got {showValue (log r).result}"
   let event := fun i : Fin word.length => word[i]
   let clock := CallWindow.recover event (windows log)
   for i in List.finRange word.length do
