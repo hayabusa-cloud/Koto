@@ -4,13 +4,7 @@ Use these tables alongside the [source notation](../notation.md) when mapping a 
 
 ## How to read a target mapping
 
-The tables give the sort and level of each symbol used for a target profile,
-host manifest, Go signature, extracted host operation, inverse mapping, checked
-emission or specification-closure claim. The mapping must preserve `J_K`.
-For session-indexed IR, erasure binds the exact typing derivation and the
-compiled argument or frame for that derivation. The proactor rules use this
-evidence when they dispose of a submitted operation. New abbreviations must
-satisfy `admit_notation` below.
+The tables give the sort and level of each symbol used for a target profile, host manifest, Go signature, extracted host operation, inverse mapping, checked emission or specification-closure claim. The mapping must preserve `J_K`. For session-indexed IR, erasure binds the exact typing derivation and the compiled argument or frame for that derivation. The proactor rules use this evidence when they dispose of a submitted operation. New abbreviations must satisfy `admit_notation` below.
 
 ## 10  Target Mapping Notation
 
@@ -43,14 +37,9 @@ outcomeJoin_{Π,W_J} : Target_K
   × (Target_K × ⟦τ_a⟧_T × Bool × Ctrl[HostError]) : Meta_K
 ```
 
-A target must preserve the source behavior under the stated observations.
-Document the correspondence between the source code, its specification, the
-tests, and the emitted artifacts so that a reader can check that claim.
+A target must preserve the source behavior under the stated observations. Document the correspondence between the source code, its specification, the tests, and the emitted artifacts so that a reader can check that claim.
 
-`⇓submit` is the target-level proactor submission relation defined exactly by
-the `AP-SUBMIT-*` rules in `../realization/proactor.md`. Its two `Target_K`
-components are the target loop state before and after submission; it adds no
-source judgment or kernel plane.
+`⇓submit` is the target-level proactor submission relation defined exactly by the `AP-SUBMIT-*` rules in `../realization/proactor.md`. Its two `Target_K` components are the target loop state before and after submission; it adds no source judgment or kernel plane.
 
 Target-profile, host-manifest, and specification-closure notation is typed:
 
@@ -261,36 +250,13 @@ level(emit_Ω)=Target_K
 level(validHostManifest,checkedEmission,⊢_Go,closure_certificate_K)=Proof_K
 ```
 
-`GoSignature.parameters` contains normalized typechecked parameter types, so
-the last parameter of a variadic signature is an unnamed slice type. Receiver
-type-parameter names may be blank; ordinary function type-parameter names may
-not. Every receiver position retains the constraint implied by its base
-declaration, including a position whose binder is blank. `baseDefinedType(U)`
-resolves the finite receiver-alias chain, removes a named-type instantiation to
-its origin, and returns the receiver base definition. `receiverAliases(U)` is
-exactly the set of alias nodes traversed by that resolution and excludes the
-returned base definition. Hence a receiver spelling admits neither a generic
-alias nor an alias denoting an instantiated generic type. `receiverBinderShape`
-checks the receiver's actual bracketed identifier list separately from ordinary
-parameter/result type formation, so a blank receiver parameter is legal only
-in that receiver list and never becomes a usable binder.
+`GoSignature.parameters` contains normalized typechecked parameter types, so the last parameter of a variadic signature is an unnamed slice type. Receiver type-parameter names may be blank; ordinary function type-parameter names may not. Every receiver position retains the constraint implied by its base declaration, including a position whose binder is blank. `baseDefinedType(U)` resolves the finite receiver-alias chain, removes a named-type instantiation to its origin, and returns the receiver base definition. `receiverAliases(U)` is exactly the set of alias nodes traversed by that resolution and excludes the returned base definition. Hence a receiver spelling admits neither a generic alias nor an alias denoting an instantiated generic type. `receiverBinderShape` checks the receiver's actual bracketed identifier list separately from ordinary parameter/result type formation, so a blank receiver parameter is legal only in that receiver list and never becomes a usable binder.
 
-For a fixed profile `Ω` and host manifest `𝓗`, `compilerDomain(Ω,𝓗)`
-contains the pairs of Koto terms and typing derivations eligible for
-emission. A Go program belongs to `recognizedGo(Ω,𝓗)` when it meets the
-profile's typing and host requirements and has a unique inverse image in
-Koto. [Round trip](../realization/abstraction.md#x3--roundtrip)
+For a fixed profile `Ω` and host manifest `𝓗`, `compilerDomain(Ω,𝓗)` contains the pairs of Koto terms and typing derivations eligible for emission. A Go program belongs to `recognizedGo(Ω,𝓗)` when it meets the profile's typing and host requirements and has a unique inverse image in Koto. [Round trip](../realization/abstraction.md#x3--roundtrip)
 
-The manifest must supply the signatures the IR requires (`validHostManifest`).
-For an emission to satisfy `checkedEmission_Ω`, the Go program must use
-exactly those host operations (`emittedHostUses = requiredHostUses`) and
-type-check under the same manifest (`𝓗 ⊢_Go^Ω g ok`). The emission rules
-define the partial function `emit_Ω`. The kernel gives the obligations for
-the whole profile in `closure_certificate_K(𝓗,Ω)`.
-[Host manifest](../realization/compilation.md#vi0--checked-host-manifest) · [Specification closure](../kernel.md#5--specification-closure)
+The manifest must supply the signatures the IR requires (`validHostManifest`). For an emission to satisfy `checkedEmission_Ω`, the Go program must use exactly those host operations (`emittedHostUses = requiredHostUses`) and type-check under the same manifest (`𝓗 ⊢_Go^Ω g ok`). The emission rules define the partial function `emit_Ω`. The kernel gives the obligations for the whole profile in `closure_certificate_K(𝓗,Ω)`. [Host manifest](../realization/compilation.md#vi0--checked-host-manifest) · [Specification closure](../kernel.md#5--specification-closure)
 
-The following signatures distinguish target code from the evidence required
-to emit handlers, policies, and session operations.
+The following signatures distinguish target code from the evidence required to emit handlers, policies, and session operations.
 
 ```text
 directKontHandler_Ω(D_m,h)  Proof_K eligibility for the restricted direct
@@ -404,26 +370,11 @@ ExecRealization_Ω(D_m,d) : Target_K
   =⟨D_m,DispatcherInterpretation_Ω(D_m,d),ExecIR_Ω⟩
 ```
 
-`C-ELAB` checks where each partial target form applies. It preserves the
-effects of a handler clause, the use of its affine continuation at exit, and
-the session transitions. `SessionInterpreter_Ω` records the target
-interpreter for the given session derivation.
+`C-ELAB` checks where each partial target form applies. It preserves the effects of a handler clause, the use of its affine continuation at exit, and the session transitions. `SessionInterpreter_Ω` records the target interpreter for the given session derivation.
 
-**Erasing a session annotation.** Each of the three `Session*IR_D` forms
-carries the source derivation `D` and its session transition `ψ`. To erase
-them, the compiler must use that very derivation and the manifest it will
-use for emission. For an operation, it checks the action and its argument.
-For example, `Send` carries the compiled payload and `Recv` carries `()`.
-The action accounts for `ψ`. A suspension also accounts for the session
-transitions of its saved frames. For a bind frame, the compiler checks
-that the frame comes from `D` and has transition `ψ`. The exact conditions
-are given by `checkedSessionErase` above.
+**Erasing a session annotation.** Each of the three `Session*IR_D` forms carries the source derivation `D` and its session transition `ψ`. To erase them, the compiler must use that very derivation and the manifest it will use for emission. For an operation, it checks the action and its argument. For example, `Send` carries the compiled payload and `Recv` carries `()`. The action accounts for `ψ`. A suspension also accounts for the session transitions of its saved frames. For a bind frame, the compiler checks that the frame comes from `D` and has transition `ψ`. The exact conditions are given by `checkedSessionErase` above.
 
-**Dispatching a suspended operation.** Start with the suspensions the
-computation can first reach (`Reach₀`). Include every suspension reachable
-after resuming one of them with a value of the required type. `Reach(D_m)`
-is the least set closed this way. For each request in that set, the
-dispatcher contract specifies what its result permits.
+**Dispatching a suspended operation.** Start with the suspensions the computation can first reach (`Reach₀`). Include every suspension reachable after resuming one of them with a value of the required type. `Reach(D_m)` is the least set closed this way. For each request in that set, the dispatcher contract specifies what its result permits.
 
 | Result | What the dispatcher must establish |
 |---|---|
@@ -431,11 +382,7 @@ dispatcher contract specifies what its result permits.
 | `wouldBlock` | Keep the suspension available for retry, with the same request, continuation, resources, and session transitions. |
 | `errMore` | Resume once. The action must leave the session state unchanged, and runner evidence must show that the route is still live. |
 
-The dispatcher must cover the computation's effect row. A reachable
-`fail(e)` requires a separate justification. `Reach₀`, `op`, `request`,
-`resumeImage`, `nextSusp`, `Reach`, and `dispatchDomain` belong to
-`Meta_K`. The closure condition `reachClosed` belongs to `Proof_K`. The
-remaining records describe proof obligations or target code.
+The dispatcher must cover the computation's effect row. A reachable `fail(e)` requires a separate justification. `Reach₀`, `op`, `request`, `resumeImage`, `nextSusp`, `Reach`, and `dispatchDomain` belong to `Meta_K`. The closure condition `reachClosed` belongs to `Proof_K`. The remaining records describe proof obligations or target code.
 
 The target mapping starts from the full source judgment.
 
@@ -443,37 +390,16 @@ The target mapping starts from the full source judgment.
 Γ | Θ ⊢ e @ r : T | Δ ▷ Θ' ; χ ; Σ ; Μ ; Φ ; Π
 ```
 
-`target_map_OK(e,target)` holds exactly when the target implements the
-behavior of this judgment. It must preserve the type `T`, effects `Δ`,
-ownership from `Θ` to `Θ'`, context `χ`, sessions `Σ`, observations `Obs`,
-and policy `Π`. Record realization evidence in `Μ`. Discharge each temporal
-obligation in `Φ` or carry it forward. Account explicitly for every coercion,
-ownership transfer, scheduling assumption, use of runner memory, and claim
-that an operation has finished.
+`target_map_OK(e,target)` holds exactly when the target implements the behavior of this judgment. It must preserve the type `T`, effects `Δ`, ownership from `Θ` to `Θ'`, context `χ`, sessions `Σ`, observations `Obs`, and policy `Π`. Record realization evidence in `Μ`. Discharge each temporal obligation in `Φ` or carry it forward. Account explicitly for every coercion, ownership transfer, scheduling assumption, use of runner memory, and claim that an operation has finished.
 
-Target and lift subscripts belong to `Target_K`. Read them as mappings that
-preserve or reflect a source judgment. For example,
-`submitDiscard_{Ω,𝓗}(s,x;Φ,Π)` requires either an identity discard or a named
-session-abort witness. [Proactor rules](../realization/proactor.md)
+Target and lift subscripts belong to `Target_K`. Read them as mappings that preserve or reflect a source judgment. For example, `submitDiscard_{Ω,𝓗}(s,x;Φ,Π)` requires either an identity discard or a named session-abort witness. [Proactor rules](../realization/proactor.md)
 
 ## 11  Forbidden Notation
 
-`admit_notation(s)` holds exactly when the author gives the sort, level,
-and expansion of `s` in the existing kernel planes, and the abbreviation
-is conservative over `K_core`. Expanding it must preserve the distinctions
-among those planes and expose every coercion, ownership transfer, scheduling
-assumption, use of runner memory, and terminality assumption.
+`admit_notation(s)` holds exactly when the author gives the sort, level, and expansion of `s` in the existing kernel planes, and the abbreviation is conservative over `K_core`. Expanding it must preserve the distinctions among those planes and expose every coercion, ownership transfer, scheduling assumption, use of runner memory, and terminality assumption.
 
-`Outcome` is a projection of an endpoint observation. Timeout and
-cancellation acquire an endpoint interpretation through the declared control
-mapping.
+`Outcome` is a projection of an endpoint observation. Timeout and cancellation acquire an endpoint interpretation through the declared control mapping.
 
-Keep runner memory (`Μ`), context (`χ`), effects (`Δ`), ownership (`Θ`),
-sessions (`Σ`), fairness (`Φ`) and policy (`Π`) in their declared roles.
-In particular, a fairness assumption supplies no delivered observation.
-Handler reduction must state the policy it uses. A CPS translation needs a
-correspondence argument. It cannot be assumed definitionally equal to its
-source. `deepFix` is a meta-level operation. The source
-calculus governs the interpretation of target code.
+Keep runner memory (`Μ`), context (`χ`), effects (`Δ`), ownership (`Θ`), sessions (`Σ`), fairness (`Φ`) and policy (`Π`) in their declared roles. In particular, a fairness assumption supplies no delivered observation. Handler reduction must state the policy it uses. A CPS translation needs a correspondence argument. It cannot be assumed definitionally equal to its source. `deepFix` is a meta-level operation. The source calculus governs the interpretation of target code.
 
 Use unexpanded shorthand only in commentary or as target syntax.

@@ -1,0 +1,9 @@
+{
+  "format": "koto/link/1",
+  "roles": [
+    {"name": "Board", "source": "board.koto", "peers": ["Trio", "Pair", "Trio", "Trio", "Pair"]},
+    {"name": "Pair", "source": "pair.koto", "peers": ["Board", "Clock", "Board"]},
+    {"name": "Clock", "source": "clock.koto", "peers": ["Trio", "Pair"]},
+    {"name": "Trio", "source": "trio.koto", "peers": ["Board", "Board", "Board", "Clock"]}
+  ]
+}

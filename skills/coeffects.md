@@ -10,8 +10,7 @@ Identify the context the operation can read and the usage of its focus. Check th
 
 ## Background
 
-Effects (kont) model what a computation requests from the environment.
-Coeffects (cove) model what context a computation requires to be well-posed.
+Effects (kont) model what a computation requests from the environment. Coeffects (cove) model what context a computation requires to be well-posed.
 
 | Carrier | Package | Purpose |
 |---------|---------|---------|
@@ -24,10 +23,7 @@ Coeffects (cove) model what context a computation requires to be well-posed.
 
 ### 1. Identify Contextual Requirements
 
-Use `Req[Config]` for a predicate on configuration, or `Req[Capabilities]`
-for a predicate on the capabilities available to the caller. To inspect a
-suspended computation, use `SuspensionView[τ_c,τ_a;Δ]`. Its `Δ` records
-the operations the continuation may still perform.
+Use `Req[Config]` for a predicate on configuration, or `Req[Capabilities]` for a predicate on the capabilities available to the caller. To inspect a suspended computation, use `SuspensionView[τ_c,τ_a;Δ]`. Its `Δ` records the operations the continuation may still perform.
 
 ### 2. Formalize in Koto
 
@@ -47,10 +43,7 @@ use(View[τ_c,τ_a]) = use(τ_a)
 un(τ_c)
 ```
 
-Ambient context is duplicable; focused authority is not. When `τ_a` is affine
-or linear, `View`, `Checked`, and `Guarded` carriers remain in `Θ`. Observe them
-nondestructively only through a declared `borrowχ`; consuming eliminators must
-return or transfer the focus exactly once.
+Ambient context is duplicable; focused authority is not. When `τ_a` is affine or linear, `View`, `Checked`, and `Guarded` carriers remain in `Θ`. Observe them nondestructively only through a declared `borrowχ`; consuming eliminators must return or transfer the focus exactly once.
 
 ### 3. Verify Comonad Laws
 
@@ -68,12 +61,7 @@ extend (extend v f) g = extend v (λw. g (extend w f))
 needExpr(c, reqAll(χ₁,…,χₙ)) ↦ ∧ᵢ needExpr(c, χᵢ)
 ```
 
-For pure, total predicates at a fixed context, adding a true requirement
-leaves the Boolean answer unchanged, and adding a false one makes the
-answer false. Swapping two requirements gives the same answer. In `cove`,
-`ExprAll` tests its operands from left to right and stops at the first false
-one. Swapping them can therefore change which predicates run.
-[Reduction rules](../reduction.md#iii11--coeffects-comonads-and-commands)
+For pure, total predicates at a fixed context, adding a true requirement leaves the Boolean answer unchanged, and adding a false one makes the answer false. Swapping two requirements gives the same answer. In `cove`, `ExprAll` tests its operands from left to right and stops at the first false one. Swapping them can therefore change which predicates run. [Reduction rules](../reduction.md#iii11--coeffects-comonads-and-commands)
 
 ### 5. Compose with Effects
 
@@ -84,11 +72,9 @@ When both effects and coeffects are present:
 Obs[P,E] = P × Ctrl[E]
 ```
 
-where `Δ` is the effect row, `Θ` is the linear resource frontier, and `χ` is
-the coeffect/context evidence.
+where `Δ` is the effect row, `Θ` is the linear resource frontier, and `χ` is the coeffect/context evidence.
 
-The effect handler discharges `Δ`; the coeffect evidence `χ` is supplied at
-the observation boundary.
+The effect handler discharges `Δ`; the coeffect evidence `χ` is supplied at the observation boundary.
 
 ### 6. Map to cove Carriers
 
@@ -106,19 +92,11 @@ Coeffect terms map to `cove` carriers:
 
 ### 7. Persist Reusable Output
 
-Persist reusable coeffect terms in
-`{target-root}/{target-scope}/lift/{concept}.md` only when the target project
-supplies a documentation root and the term has future target or framework
-value.
-Use derivation notes citing `../typing/coeffects.md`,
-`../reduction.md`, and `../realization/coeffects.md`. Update
-`{target-root}/{target-scope}/lift/INDEX.md` in that target-owned root.
+Persist reusable coeffect terms in `{target-root}/{target-scope}/lift/{concept}.md` only when the target project supplies a documentation root and the term has future target or framework value. Use derivation notes citing `../typing/coeffects.md`, `../reduction.md`, and `../realization/coeffects.md`. Update `{target-root}/{target-scope}/lift/INDEX.md` in that target-owned root.
 
 ## Constraints
 
 - Must keep `Δ` effect demand distinct from `χ` coeffect/context evidence.
-- Must require `ambientForm_{Ξ,Γ}(τ_c)` for contextual carriers and preserve
-  `use(View[τ_c,τ_a])=use(τ_a)` through every eliminator.
+- Must require `ambientForm_{Ξ,Γ}(τ_c)` for contextual carriers and preserve `use(View[τ_c,τ_a])=use(τ_a)` through every eliminator.
 - Must not collapse `Μ` runner observation memory into `Req`, `View`, or `Cmd`.
-- Must cite the local coeffect/runtime rules when persisting reusable coeffect
-  terms.
+- Must cite the local coeffect/runtime rules when persisting reusable coeffect terms.

@@ -44,24 +44,36 @@ func ReadEndpointStream(data []byte) (Endpoint, error) {
 }
 
 func readEndpointImage(path string, data []byte) (Endpoint, error) {
+	source, rows, err := imageParts(path, data)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	return decodeFinite(path, source, rows)
+}
+
+func imageParts(path string, data []byte) (string, []any, error) {
 	// encoding/json would replace malformed source bytes with U+FFFD.
 	if !utf8.Valid(data) {
-		return Endpoint{}, fmt.Errorf("%s: invalid UTF-8 in endpoint image", path)
+		return "", nil, fmt.Errorf("%s: invalid UTF-8 in endpoint image", path)
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
 	var form []any
 	if err := d.Decode(&form); err != nil {
-		return Endpoint{}, fmt.Errorf("%s: invalid IR: %w", path, err)
+		return "", nil, fmt.Errorf("%s: invalid IR: %w", path, err)
 	}
 	if d.Decode(new(any)) != io.EOF || len(form) != 3 || form[0] != imageFormat {
-		return Endpoint{}, fmt.Errorf("%s: expected one %s image", path, imageFormat)
+		return "", nil, fmt.Errorf("%s: expected one %s image", path, imageFormat)
 	}
 	source, ok := form[1].(string)
 	rows, graph := form[2].([]any)
 	if !ok || !graph || len(rows) == 0 || len(rows) > MaxBranchNodes {
-		return Endpoint{}, fmt.Errorf("%s: expected source text and 1 to %d instructions", path, MaxBranchNodes)
+		return "", nil, fmt.Errorf("%s: expected source text and 1 to %d instructions", path, MaxBranchNodes)
 	}
+	return source, rows, nil
+}
+
+func decodeFinite(path, source string, rows []any) (Endpoint, error) {
 	p, err := Parse(path, strings.NewReader(source))
 	if err != nil {
 		return Endpoint{}, err

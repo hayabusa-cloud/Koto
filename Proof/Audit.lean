@@ -7,6 +7,86 @@ namespace Koto.Audit
 
 private def required : List Name :=
   [ ``Sequence.Action.advance_iff
+  , ``Role.reentry
+  , ``Role.invariant
+  , ``Role.word_exact
+  , ``Role.turn_contract
+  , ``Role.poll_count
+  , ``Role.step
+  , ``Role.simulation
+  , ``Role.preserves
+  , ``Role.Change.common
+  , ``Role.Change.future
+  , ``Role.Change.safe
+  , ``Role.Change.refused
+  , ``Role.Change.domain
+  , ``Role.History.pending
+  , ``Role.History.suffix
+  , ``Role.History.exact_prefix
+  , ``Role.History.source_cut
+  , ``Role.History.necessary
+  , ``Role.Live.replay
+  , ``Role.Live.commits
+  , ``Role.Network.execute_append
+  , ``Role.Network.recurring
+  , ``Role.Network.projected
+  , ``Role.Network.live
+  , ``Role.Network.live_of_run
+  , ``Role.FIFO.schedule_iff
+  , ``Role.FIFO.repeat_run
+  , ``Role.FIFO.capacity_iff
+  , ``Role.FIFO.first_turn
+  , ``Role.FIFO.horizon_iff
+  , ``Role.FIFO.extend
+  , ``Role.FIFO.live
+  , ``Role.FIFO.prefix_reflects
+  , ``Role.FIFO.complete
+  , ``Role.FIFO.committed_polls
+  , ``Role.FIFO.resize
+  , ``Role.FIFO.last_turn
+  , ``Role.FIFO.resize_iff
+  , ``Role.Pool.certify
+  , ``Role.Pool.reachable_iff
+  , ``Role.Pool.horizon_iff
+  , ``Role.Pool.grant_iff
+  , ``Role.Pool.checkPolicy_iff
+  , ``Role.Pool.Index.justified
+  , ``Role.Pool.Justified.map
+  , ``Role.Pool.Justified.clip
+  , ``Role.Pool.greatest
+  , ``Role.Pool.policy_iff
+  , ``Role.Pool.obstruction
+  , ``Role.Pool.minimum
+  , ``Role.Pool.insufficient
+  , ``Role.Pool.forget_policy
+  , ``Role.Pool.erase_policy
+  , ``Role.Pool.erase_depth
+  , ``Role.Pool.maximal
+  , ``Role.Pool.commit
+  , ``Role.Pool.begin_run
+  , ``Role.Pool.realize
+  , ``Role.Pool.handoff
+  , ``Role.Pool.live
+  , ``Role.Pool.Local.mem_depths
+  , ``Role.Pool.Local.erase_test
+  , ``Role.Pool.Local.dispatch_eq
+  , ``Role.Pool.Local.run_eq
+  , ``Role.Pool.Local.pollBit_eq
+  , ``Role.Pool.Local.poll_exact
+  , ``Role.Pool.Local.play_exact
+  , ``Role.Pool.Local.burst_iff
+  , ``Role.Pool.Local.separate
+  , ``Role.Pool.Probe.allows_iff
+  , ``Role.Pool.Probe.sufficient
+  , ``Role.Pool.Probe.distinguish
+  , ``Role.Pool.Probe.controller
+  , ``Role.Pool.Probe.interval
+  , ``Role.Pool.Shared.allows_iff
+  , ``Role.Pool.Shared.interpolate
+  , ``Role.Pool.Shared.controller
+  , ``Role.Pool.Shared.interval
+  , ``Role.Pool.Shared.blocked
+  , ``Role.Pool.Shared.excludes
   , ``Exclusion.source_exact
   , ``Exclusion.composition
   , ``Exclusion.interface_exact
@@ -408,6 +488,20 @@ private def required : List Name :=
   , ``SessionTrace.continuation_equivalence
   , ``SessionTrace.independent_iff
   , ``SessionPeer.pair_progress
+  , ``GlobalSession.Projects.unique
+  , ``GlobalSession.Projects.guarded
+  , ``GlobalSession.complete
+  , ``GlobalSession.agree_iff
+  , ``GlobalSession.check_iff
+  , ``GlobalSession.project_iff
+  , ``GlobalSession.projectable_iff
+  , ``GlobalSession.dual_twice
+  , ``GlobalSession.binary
+  , ``GlobalSession.peer_dual
+  , ``GlobalSession.pair_progress
+  , ``GlobalSession.match_endpoints
+  , ``GlobalSession.hidden_recurrence
+  , ``GlobalSession.passive_receiver
   , ``SessionPeer.peer_exact
   , ``SessionPeer.peer_runs
   , ``SessionPeer.closed_peer
@@ -451,6 +545,87 @@ private def required : List Name :=
   , ``Link.QueuedReplacement.Contexts.realizes
   , ``Link.QueuedReplacement.Contexts.separating_rooms
   , ``Link.QueuedReplacement.Contexts.contextual_iff
+  , ``Link.Buffered.RoleGuard.extends_inbox
+  , ``Link.Buffered.RoleGuard.reconstruct
+  , ``Link.Buffered.RoleGuard.greatest
+  , ``Link.Buffered.RoleGuard.full_exists
+  , ``Link.Buffered.RoleGuard.complete
+  , ``Link.Buffered.RoleGuard.boxes
+  , ``Link.Buffered.RoleGuard.current
+  , ``Link.Buffered.RoleGuard.realized
+  , ``Link.Buffered.RolePublishers.enough
+  , ``Link.Buffered.RolePublishers.minimum
+  , ``Link.Buffered.RoleGuard.compile_iff
+  , ``Link.Buffered.RoleGuard.exact
+  , ``Link.Buffered.RoleGuard.compose
+  , ``Link.Buffered.RoleGuard.essential
+  , ``Link.Buffered.RoleGuard.direct_value
+  , ``Link.Buffered.RoleGuard.zero_overhead
+  , ``Link.Buffered.RoleGuard.install
+  , ``Link.Buffered.RoleGuard.resize_iff
+  , ``Link.Buffered.RoleGuard.placement_iff
+  , ``Link.QueuedReplacement.unfold_iff
+  , ``Link.Buffered.LeastCut.fits_min
+  , ``Link.Buffered.LeastCut.meet
+  , ``Link.Buffered.LeastCut.least
+  , ``Link.Buffered.LeastCut.uniform
+  , ``Link.Buffered.LeastCut.uniform_iff
+  , ``Link.Buffered.RoleFormula.witnesses
+  , ``Link.Buffered.RoleFormula.at_least
+  , ``Link.Buffered.RoleFormula.exact
+  , ``Link.Buffered.RoleFormula.comparison
+  , ``Link.Buffered.RoleFormula.guard_iff
+  , ``Link.Buffered.RoleBranches.length
+  , ``Link.Buffered.RoleBranches.deterministic
+  , ``Link.Buffered.RoleBranches.zero_overhead
+  , ``Link.Buffered.RoleBranches.pass_iff
+  , ``Link.Buffered.RolePairs.wins_iff
+  , ``Link.Buffered.RolePairs.linear
+  , ``Link.Buffered.RolePairs.optimal
+  , ``Link.Buffered.RolePairs.exponential
+  , ``ReportKernel.representable
+  , ``ReportKernel.decoder
+  , ``ReportKernel.possible_iff
+  , ``ReportKernel.build
+  , ``ReportKernel.least_iff
+  , ``ReportKernel.compose
+  , ``ReportKernel.trial_iff
+  , ``ReportKernel.admitsLeast_iff
+  , ``ReportKernel.Examples.correlated
+  , ``ReportKernel.Examples.retaining
+  , ``ReportKernel.Examples.pairwise
+  , ``ReportSpace.local_iff
+  , ``ReportSpace.synthesize
+  , ``ReportSpace.filled_of_points
+  , ``ReportSpace.toward_of_points
+  , ``ReportSpace.points_iff
+  , ``ReportSpace.universal_iff
+  , ``ReportSpace.checkSpace_iff
+  , ``ReportTable.principal
+  , ``ReportTable.least
+  , ``ReportTable.split_iff
+  , ``ReportTable.zero_overhead
+  , ``ReportExchange.cell_iff
+  , ``ReportExchange.isolate_run
+  , ``ReportExchange.isolate_depth
+  , ``ReportExchange.select
+  , ``ReportExchange.determines
+  , ``ReportExchange.all_tests
+  , ``ReportExchange.supports_iff
+  , ``ReportExchange.bounded
+  , ``ReportExchange.horizon
+  , ``ReportExchange.compose
+  , ``ReportExchange.label_iff
+  , ``ReportExchange.least
+  , ``ReportExchange.zero_overhead
+  , ``ReportExchange.direct
+  , ``ReportExchange.check_iff
+  , ``ReportMenus.profile_iff
+  , ``ReportMenus.sufficient_iff
+  , ``ReportMenus.supports
+  , ``ReportMenus.least
+  , ``ReportMenus.realize
+  , ``ReportMenus.image_iff
   , ``EndpointBehavior.normal_iff_tests
   , ``EndpointBehavior.typed_of_equal
   , ``EndpointBehavior.physical_iff
@@ -735,6 +910,38 @@ private def required : List Name :=
   , ``Link.Buffered.Resize.Reports.necessary_rows
   , ``Link.Buffered.Resize.Reports.reports_needed
   , ``Wiring.forced
+  , ``Discovery.feasible
+  , ``Discovery.forced
+  , ``Discovery.stable
+  , ``Discovery.ambiguous
+  , ``Discovery.unstable
+  , ``Discovery.contained
+  , ``Discovery.forced_iff
+  , ``Discovery.append_iff
+  , ``Discovery.least
+  , ``Discovery.sample_boundary
+  , ``Discovery.representative
+  , ``Discovery.stable_iff
+  , ``Discovery.stale
+  , ``Discovery.step_valid
+  , ``Discovery.replay_valid
+  , ``Discovery.through_changes
+  , ``Discovery.interleave
+  , ``Discovery.finished
+  , ``Discovery.Batch.extremes
+  , ``Discovery.Batch.protect
+  , ``Discovery.Batch.lower
+  , ``Discovery.Batch.replay_iff
+  , ``Discovery.Batch.install
+  , ``Discovery.Batch.minimum
+  , ``Discovery.Batch.commit
+  , ``Discovery.Batch.inOrder_iff
+  , ``Discovery.Batch.atEachPrefix
+  , ``Discovery.Batch.enabled_order
+  , ``Discovery.Batch.enabled_iff
+  , ``Discovery.Batch.enabled_second
+  , ``Discovery.Batch.enabled_empty_iff
+  , ``Discovery.HandoffInput.check_iff
   , ``Sequence.check_iff
   , ``Sequence.Step.preserves_typing
   , ``Sequence.Step.noncommitting

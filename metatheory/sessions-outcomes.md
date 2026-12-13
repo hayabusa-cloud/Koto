@@ -2,25 +2,15 @@
 
 ## Session progress and endpoint control
 
-Duality and projection determine the actions expected at each role. Lifting
-a session to a transformer must preserve duality at each frontier. Stopping
-a policy continuation requires `sessCap(k) = id_Σ`. Resuming it preserves
-`sessCap(k)`. All arms of a policy must admit a common session result through
-`branchJoinΣ`. A terminal session disposition must be named.
+Duality and projection determine the actions expected at each role. Lifting a session to a transformer must preserve duality at each frontier. Stopping a policy continuation requires `sessCap(k) = id_Σ`. Resuming it preserves `sessCap(k)`. All arms of a policy must admit a common session result through `branchJoinΣ`. A terminal session disposition must be named.
 
-An endpoint observation pairs a payload with control,
-`Obs[P,E] = P × Ctrl[E]`. A source join that preserves payloads requires an
-`OutcomeJoinWitness_Π`. The ordering, propagation, host mapping, backoff and
-copy rules below must preserve semantic behavior and keep `ok`, `wouldBlock`
-and `errMore` distinct.
+An endpoint observation pairs a payload with control, `Obs[P,E] = P × Ctrl[E]`. A source join that preserves payloads requires an `OutcomeJoinWitness_Π`. The ordering, propagation, host mapping, backoff and copy rules below must preserve semantic behavior and keep `ok`, `wouldBlock` and `errMore` distinct.
 
 ## VII  SESSION DUALITY & PROJECTION
 
 ### VII.1  Duality and Local Well-Formedness
 
-`V` contains the session variables in scope. Payload formation uses the
-ambient value-type context: `formed(τ)` abbreviates `Ξ;Γ ⊢ τ valtype`.
-Adding a session variable to `V` does not add a value-type variable to `Ξ`.
+`V` contains the session variables in scope. Payload formation uses the ambient value-type context: `formed(τ)` abbreviates `Ξ;Γ ⊢ τ valtype`. Adding a session variable to `V` does not add a value-type variable to `Ξ`.
 
 ```text
 dual(!τ.S)=?τ.dual(S) (DL-SEND)
@@ -45,14 +35,9 @@ session(Σ) iff finite(dom(Σ)) ∧ ∀r∈dom(Σ).WF_S(Σ(r))
 head_μ(μα.S)=head_μ(S[μα.S/α])     head_μ(S)=S otherwise
 ```
 
-`S-WF-REC` checks every nested binder in its inherited scope. Each binder's
-guard must occur inside its own body, before the corresponding free
-recurrence; a communication before that binder does not guard its body.
-Shadowed occurrences belong to the nearest binder.
+`S-WF-REC` checks every nested binder in its inherited scope. Each binder's guard must occur inside its own body, before the corresponding free recurrence; a communication before that binder does not guard its body. Shadowed occurrences belong to the nearest binder.
 
-The `DL-*` equations recurse on scoped bodies `V ⊢ₛ S`; closed endpoint
-claims require `WF_S(S)`. Duality is involutive modulo guarded unfolding:
-`WF_S(S) ⇒ dual(dual(S)) ≡_μ S`. `head_μ` is used only on `WF_S` inputs.
+The `DL-*` equations recurse on scoped bodies `V ⊢ₛ S`; closed endpoint claims require `WF_S(S)`. Duality is involutive modulo guarded unfolding: `WF_S(S) ⇒ dual(dual(S)) ≡_μ S`. `head_μ` is used only on `WF_S` inputs.
 
 ### VII.2  Endpoint Projection  proj(G, r)
 
@@ -90,8 +75,7 @@ WF_projectable(G) iff finiteSyntax(G) ∧ ·⊢ₚG
   ∧ ∀r∈roles(G).WF_S(proj(G,r)) (EP-WF)
 ```
 
-Projection is a partial meta-function. `⊥` rejects a choreography; it is not a
-session type admitted by `WF_S` and never becomes endpoint control.
+Projection is a partial meta-function. `⊥` rejects a choreography; it is not a session type admitted by `WF_S` and never becomes endpoint control.
 
 ### VII.3  Session-Transformer Lift
 
@@ -112,22 +96,11 @@ branchJoinΣ({Σᵢ}ᵢ∈I,Σ') iff
     ∧ lookup(Σ',r)≠⊥
 ```
 
-`sessionFlow(D,op,v,Θ,Θ')` holds exactly when `D` derives `J^Σ(a)`
-with `action(D) = (op,v)` and residual `Θ'`, delegation accounts for each
-occurrence of `R[κ]` once, and `opStep(op,v,Θ',Θ')` holds. For `Send[T]`,
-the resource leaves the role in the payload `v`. For `Recv[T]`, it enters
-`Result(op)` and awaits binding by `bindResult`.
+`sessionFlow(D,op,v,Θ,Θ')` holds exactly when `D` derives `J^Σ(a)` with `action(D) = (op,v)` and residual `Θ'`, delegation accounts for each occurrence of `R[κ]` once, and `opStep(op,v,Θ',Θ')` holds. For `Send[T]`, the resource leaves the role in the payload `v`. For `Recv[T]`, it enters `Result(op)` and awaits binding by `bindResult`.
 
-`Σ₀⇒Σ₁` is proof relevant even when endpoints match. Only `id_Σ` may be
-omitted; `close` removes its role.
+`Σ₀⇒Σ₁` is proof relevant even when endpoints match. Only `id_Σ` may be omitted; `close` removes its role.
 
-A session derivation describes how its role responds to each admissible input.
-To observe a closed instance, supply a closing assignment γ and a typed
-initial world ω. At a receive or offer the continuation gets the actual
-payload or label. A local computation can also return, take an internal step,
-or expose a request to its handler. The source reduction and the named
-environment determine those steps. Record each committed session action at
-role r, including the communicated value, before projecting it to a type.
+A session derivation describes how its role responds to each admissible input. To observe a closed instance, supply a closing assignment γ and a typed initial world ω. At a receive or offer the continuation gets the actual payload or label. A local computation can also return, take an internal step, or expose a request to its handler. The source reduction and the named environment determine those steps. Record each committed session action at role r, including the communicated value, before projecting it to a type.
 
 ```text
 R_r(D,γ,ω; u,a,ω')     finite execution returning a in ω' after word u
@@ -142,19 +115,9 @@ I_r(bind m (λx.e),γ,ω; z) ⇔ I_r(m,γ,ω; z)
     ∧ I_r(e,γ[x↦a],ω₁; z')
 ```
 
-Here the term in a trace judgment stands for its derivation. The intermediate
-world carries the ownership, session state, contextual evidence and other
-declared assumptions at the cut. Binding a resource uses `bindResult`.
-`LIFT-STRICT` iterates this rule. A conditional follows its evaluated
-guard. An offer prefixes the selected branch with the peer's actual label.
-An unrestricted closure returns a value immediately. A session-neutral
-computation can suspend or diverge. Its identity frontier records the lack
-of session movement. A successful empty word requires a return derivation.
-Pending operations and named terminal dispositions retain their own evidence.
+Here the term in a trace judgment stands for its derivation. The intermediate world carries the ownership, session state, contextual evidence and other declared assumptions at the cut. Binding a resource uses `bindResult`. `LIFT-STRICT` iterates this rule. A conditional follows its evaluated guard. An offer prefixes the selected branch with the peer's actual label. An unrestricted closure returns a value immediately. A session-neutral computation can suspend or diverge. Its identity frontier records the lack of session movement. A successful empty word requires a return derivation. Pending operations and named terminal dispositions retain their own evidence.
 
-The projected language contains the finite returning and productive infinite
-observations of that instance. Erase payload values only after they have
-selected every dependent continuation.
+The projected language contains the finite returning and productive infinite observations of that instance. Erase payload values only after they have selected every dependent continuation.
 
 ```text
 SessionAction_K ::= !τ | ?τ | ⊕l | ⊕r | &l | &r | close
@@ -177,37 +140,17 @@ frontierDual(Σ,r,Σ',r') ⇔
   ∨ (r∉dom(Σ) ∧ r'∉dom(Σ'))
 ```
 
-For guarded recursion, unfold the typed body with its arguments and continue
-at the actual answer. A productive execution witnesses each infinite
-projection. For an already exact, positive language equation `F_tr` in which
-every recursive occurrence lies under an action, its greatest fixed point
-is `gfix(F_tr)=⋃{L | L⊆F_tr(L)}`. Using that equation for a source program
-requires both inclusions with the execution observations above.
+For guarded recursion, unfold the typed body with its arguments and continue at the actual answer. A productive execution witnesses each infinite projection. For an already exact, positive language equation `F_tr` in which every recursive occurrence lies under an action, its greatest fixed point is `gfix(F_tr)=⋃{L | L⊆F_tr(L)}`. Using that equation for a source program requires both inclusions with the execution observations above.
 
 #### Pairing two session derivations
 
-_Composing_ two roles checks what can happen together. Start at every paired
-closing assignment and world permitted by their shared contract. Compare
-residuals after each jointly reachable prefix, retaining actual payloads,
-delegated authority and FIFO order where the transport witness has queues.
-At the logical session boundary the checks are as follows.
+_Composing_ two roles checks what can happen together. Start at every paired closing assignment and world permitted by their shared contract. Compare residuals after each jointly reachable prefix, retaining actual payloads, delegated authority and FIFO order where the transport witness has queues. At the logical session boundary the checks are as follows.
 
-- Each enabled output must have a matching input of the same kind, value or
-  label at the peer. Follow each such match and check its successor pair.
-  A receiving branch which the sender never selects needs no joint step.
-- At a stable pair, either both roles return at their declared exit frontiers
-  or they admit a complementary session step. A logical close consumes each
-  endpoint once. A role at `end` still owes its close.
-- Internal choices and answers to independent non-session requests must
-  preserve the relation for every case the contract permits.
-  Administrative work may precede a match. A waiting,
-  diverging or exceptional execution must satisfy its declared outcome and
-  progress assumptions in Π and Φ. Any asynchronous implementation must
-  justify how its ordered sends, deliveries and close realize these logical
-  matches. Retries alone commit no session action.
+- Each enabled output must have a matching input of the same kind, value or label at the peer. Follow each such match and check its successor pair. A receiving branch which the sender never selects needs no joint step.
+- At a stable pair, either both roles return at their declared exit frontiers or they admit a complementary session step. A logical close consumes each endpoint once. A role at `end` still owes its close.
+- Internal choices and answers to independent non-session requests must preserve the relation for every case the contract permits. Administrative work may precede a match. A waiting, diverging or exceptional execution must satisfy its declared outcome and progress assumptions in Π and Φ. Any asynchronous implementation must justify how its ordered sends, deliveries and close realize these logical matches. Retries alone commit no session action.
 
-Call the largest residual relation satisfying these clauses _peerCompatible_.
-For the same admissible pairs of closed instances define
+Call the largest residual relation satisfying these clauses _peerCompatible_. For the same admissible pairs of closed instances define
 
 ```text
 compatibleTransformer_{r,r'}(D,D') ⇔
@@ -220,36 +163,15 @@ dualTransformer_{r,r'}(D,D') ⇔
 where ψ=transformer(D) and ψ'=transformer(D')
 ```
 
-An application may additionally require exact projected languages or a
-relation on returned values. For example, a sender that always selects left
-can pair with a peer that offers both labels. A server that promises to
-echo the received label must also establish that its reply equals its input.
-Factoring the echo through a Boolean return gives the same two traces as
-placing the reply in each offer branch. Independent concatenation would
-invent two more.
+An application may additionally require exact projected languages or a relation on returned values. For example, a sender that always selects left can pair with a peer that offers both labels. A server that promises to echo the received label must also establish that its reply equals its input. Factoring the echo through a Boolean return gives the same two traces as placing the reply in each offer branch. Independent concatenation would invent two more.
 
-For finite binary choices and Boolean messages, a typed peer for a
-prescribed word can be constructed from the declared entry and exit.
-An input arm outside that word still has to reach the same exit. Every
-finite protocol can run to close, so a closed peer can exercise every
-successful local path. A live exit can rule out an otherwise legal path.
-The resulting test for equivalence compares the path and return value
-on exactly the words for which a peer exists. [Checked fragment](../correspondence.md#which-conversations-can-a-typed-peer-observe)
+For finite binary choices and Boolean messages, a typed peer for a prescribed word can be constructed from the declared entry and exit. An input arm outside that word still has to reach the same exit. Every finite protocol can run to close, so a closed peer can exercise every successful local path. A live exit can rule out an otherwise legal path. The resulting test for equivalence compares the path and return value on exactly the words for which a peer exists. [Checked fragment](../correspondence.md#which-conversations-can-a-typed-peer-observe)
 
-When a component will be followed by another component, the peer may
-continue through the cut. Its observable words can then include paths that
-no peer could exercise while stopping there. In the finite binary fragment,
-two implementations are interchangeable in every typed continuation exactly
-when they have the same local word and returned value pairs. To test this,
-finish the residual protocol and return the original answer. Comparing that
-one continuation against all closing peers suffices. The entry and residual
-determine the cut in the complete word. [Composition theorem](../Proof/SessionComposition.lean)
+When a component will be followed by another component, the peer may continue through the cut. Its observable words can then include paths that no peer could exercise while stopping there. In the finite binary fragment, two implementations are interchangeable in every typed continuation exactly when they have the same local word and returned value pairs. To test this, finish the residual protocol and return the original answer. Comparing that one continuation against all closing peers suffices. The entry and residual determine the cut in the complete word. [Composition theorem](../Proof/SessionComposition.lean)
 
 #### Lifting the source typing rules
 
-In a sequence, the session state produced by one term must be the state
-expected by the next. The composed transformer runs from the first input to
-the last output.
+In a sequence, the session state produced by one term must be the state expected by the next. The composed transformer runs from the first input to the last output.
 
 ```text
 ψᵢ:Σᵢ₋₁⇒Σᵢ (1≤i≤n)     out(ψᵢ)=in(ψᵢ₊₁) (1≤i<n)
@@ -257,54 +179,17 @@ the last output.
 (ψ₁;…;ψₙ):Σ₀⇒Σₙ
 ```
 
-- **Branches (`LIFT-BRANCH`).** All branches start at the same session
-  state. Their outputs must admit a common result `branchJoinΣ({Σᵢ'},Σ')`.
-- **Pure terms (`LIFT-PURE`).** Values, pure contextual primitives, and
-  operations outside `SessionOps` preserve the session state (`id_Σ`).
-- **Session actions (`LIFT-SESSION`).** Only the session rules in §II.5
-  type an operation in `SessionOps`. Its administrative `perform` is
-  ineligible for `T-PERFORM` and `T-EXPR-EFFECT`. Reification retains the
-  action's proof index. For `Offer`, it produces a certified `ExprBind`
-  with a `branchJoinΣ` witness.
-- **Closures (`LIFT-CLOSURE`).** Storing an unrestricted closure requires
-  `sessionFree(Δ)`. An affine continuation with a nonidentity session
-  transformer carries `sessCap(k)=Σᵢ⇒Σₒ` and cannot be stored. Constructing
-  a recursive function value preserves the current session state.
-- **Staging (`LIFT-STAGE`).** Both `reify` and `reflect` preserve `ψ`.
-  Each nonidentity frame carries `frameCap(φ)=Θᵢ⇒Θₒ` and
-  `sessCap(φ)=Σᵢ⇒Σₒ` and cannot be stored. A named policy's staged body
-  and captured frames retain `ψ`. Its delimiter records the identity
-  `id_{out(ψ)}` because installing it performs no session action.
-- **Handlers (`LIFT-HANDLE`).** The trace premise `D_h` derives the
-  interpreted body. For a return use the return clause. At a matching
-  operation type the operation clause with the single claim given by
-  `T-CAPTURE` at that cut. Its actions occur in clause order, including
-  any before the resume. A shallow resume runs the saved body. A deep
-  resume reinstalls the handler around it. An unmatched request retains
-  the handler on its reply continuation and remains visible to outer
-  handlers. The [handler reductions](../reduction.md) determine these
-  cases. Recursive uses retain their guardedness premises. A clause
-  resumes once, exits by `handlerExit` with `cap(k)=·⇒·` and
-  `sessCap(k)=id_Σ`, or supplies a named terminal
-  `sessionAbort(d;Σ,Θ,Φ,Π;Θ')`. Clause outputs satisfy `branchJoinΣ`.
-- **Policies (`LIFT-POLICY`).** The premise `D_p` checks the whole named policy
-  after substituting `k`. A stopping arm may use only the identity-tail
-  `handlerExit` just described. A retry arm consumes `k` once and preserves
-  `sessCap(k)`. The return and operation clauses share an input and must
-  satisfy `branchJoinΣ` at the output. In the staged policy the body frames
-  and the derivation retain `transformer(D)`. Its `PolicyDelimiter_D`
-  records `policyBoundarySess(D)=id_{out(transformer(D))}`.
+- **Branches (`LIFT-BRANCH`).** All branches start at the same session state. Their outputs must admit a common result `branchJoinΣ({Σᵢ'},Σ')`.
+- **Pure terms (`LIFT-PURE`).** Values, pure contextual primitives, and operations outside `SessionOps` preserve the session state (`id_Σ`).
+- **Session actions (`LIFT-SESSION`).** Only the session rules in §II.5 type an operation in `SessionOps`. Its administrative `perform` is ineligible for `T-PERFORM` and `T-EXPR-EFFECT`. Reification retains the action's proof index. For `Offer`, it produces a certified `ExprBind` with a `branchJoinΣ` witness.
+- **Closures (`LIFT-CLOSURE`).** Storing an unrestricted closure requires `sessionFree(Δ)`. An affine continuation with a nonidentity session transformer carries `sessCap(k)=Σᵢ⇒Σₒ` and cannot be stored. Constructing a recursive function value preserves the current session state.
+- **Staging (`LIFT-STAGE`).** Both `reify` and `reflect` preserve `ψ`. Each nonidentity frame carries `frameCap(φ)=Θᵢ⇒Θₒ` and `sessCap(φ)=Σᵢ⇒Σₒ` and cannot be stored. A named policy's staged body and captured frames retain `ψ`. Its delimiter records the identity `id_{out(ψ)}` because installing it performs no session action.
+- **Handlers (`LIFT-HANDLE`).** The trace premise `D_h` derives the interpreted body. For a return use the return clause. At a matching operation type the operation clause with the single claim given by `T-CAPTURE` at that cut. Its actions occur in clause order, including any before the resume. A shallow resume runs the saved body. A deep resume reinstalls the handler around it. An unmatched request retains the handler on its reply continuation and remains visible to outer handlers. The [handler reductions](../reduction.md) determine these cases. Recursive uses retain their guardedness premises. A clause resumes once, exits by `handlerExit` with `cap(k)=·⇒·` and `sessCap(k)=id_Σ`, or supplies a named terminal `sessionAbort(d;Σ,Θ,Φ,Π;Θ')`. Clause outputs satisfy `branchJoinΣ`.
+- **Policies (`LIFT-POLICY`).** The premise `D_p` checks the whole named policy after substituting `k`. A stopping arm may use only the identity-tail `handlerExit` just described. A retry arm consumes `k` once and preserves `sessCap(k)`. The return and operation clauses share an input and must satisfy `branchJoinΣ` at the output. In the staged policy the body frames and the derivation retain `transformer(D)`. Its `PolicyDelimiter_D` records `policyBoundarySess(D)=id_{out(transformer(D))}`.
 
-For example, suppose a clause selects left, resumes once, and the saved
-code selects right. The peer sees left then right, even if both selections
-return to the same session state. For fixed pre-resume actions that return
-to the captured state, the [protocol criterion](../Proof/ProtocolOrbit.lean)
-decides when a suffix after the saved code can reproduce every legal finite
-peer trace and its final state.
+For example, suppose a clause selects left, resumes once, and the saved code selects right. The peer sees left then right, even if both selections return to the same session state. For fixed pre-resume actions that return to the captured state, the [protocol criterion](../Proof/ProtocolOrbit.lean) decides when a suffix after the saved code can reproduce every legal finite peer trace and its final state.
 
-For a recursive call, check the body with the typed argument `x:σ`.
-`LIFT-FIX` requires either guarded session recursion or a finite recursion
-bound, and the unfolded body must have the claimed transformer.
+For a recursive call, check the body with the typed argument `x:σ`. `LIFT-FIX` requires either guarded session recursion or a finite recursion bound, and the unfolded body must have the claimed transformer.
 
 ```text
 sessionFixAdmissible(fix(λf.λx:σ.e),ψ:Σ₀⇒Σ₁) iff
@@ -312,8 +197,7 @@ sessionFixAdmissible(fix(λf.λx:σ.e),ψ:Σ₀⇒Σ₁) iff
   ∧ bodyTransformer(e[f↦fix(λf.λx:σ.e)])=ψ
 ```
 
-Exceptional session termination is proof relevant and cannot be inferred from
-`fail(e)` or affine discard:
+Exceptional session termination is proof relevant and cannot be inferred from `fail(e)` or affine discard:
 
 ```text
 terminalSessionDisposition(d,Σ) iff
@@ -334,14 +218,7 @@ SessionAbortWitness(d;Σ,Θ,Φ,Π;Θ') ≠ ∅
 sessionAbort(d;Σ,Θ,Φ,Π;Θ')
 ```
 
-Each member of `TerminalSessionDispositionWitness_K(d,Σ)` has exactly the
-role-indexed proof family defined in `../notation/meta.md`: its domain is
-`dom(Σ)`, each role proof has use count one and output `absent`, distinct role
-proofs have disjoint session authority, and the aggregate output is empty.
-This adds no `aborted` constructor to `S` or `Ctrl[E]`. Target lowering under
-the same explicit manifest additionally requires `abortWitness_{Ω,𝓗}(d,x)`
-for the concrete terminal host failure. A failure with neither unchanged `Σ`
-nor this witness is not a session exit.
+Each member of `TerminalSessionDispositionWitness_K(d,Σ)` has exactly the role-indexed proof family defined in `../notation/meta.md`: its domain is `dom(Σ)`, each role proof has use count one and output `absent`, distinct role proofs have disjoint session authority, and the aggregate output is empty. This adds no `aborted` constructor to `S` or `Ctrl[E]`. Target lowering under the same explicit manifest additionally requires `abortWitness_{Ω,𝓗}(d,x)` for the concrete terminal host failure. A failure with neither unchanged `Σ` nor this witness is not a session exit.
 
 Typed session elaboration is proof relevant:
 
@@ -361,11 +238,7 @@ elabΣ_D(offer {l→e₁;r→e₂}) =
 Dynamics(a,D)=Dynamics(elabΣ_D(a)).                 (SESSION-ELAB)
 ```
 
-Only the session derivation introduces the proof index on `perform^ψ`.
-`T-PERFORM` supplies no such index. Both `Suspend^ψ` and `pending^ψ` carry it.
-The target may erase it after recording the action's session step,
-`actionSessCap(s) = ψ`, and the whole suspension's transition,
-`suspSessCap(s) = ψ;sessCap(k)`.
+Only the session derivation introduces the proof index on `perform^ψ`. `T-PERFORM` supplies no such index. Both `Suspend^ψ` and `pending^ψ` carry it. The target may erase it after recording the action's session step, `actionSessCap(s) = ψ`, and the whole suspension's transition, `suspSessCap(s) = ψ;sessCap(k)`.
 
 ```text
 Γ|Θ⊢ExprEffect^ψ(op,v):Expr[τ₂]|{op}▷Θ';Σ₀⇒Σ₁
@@ -383,8 +256,7 @@ OfferExpr_D = ExprBind(ExprEffect^ψₒ(sess::Offer,()),
 Γ|Θ⊢OfferExpr_D@r:Expr[τ]|Δ▷Θ';ψ:Σ₀⇒Σ₁
 ```
 
-Reflection and Offer require their proof indices; control or storage cannot
-hide session advancement.
+Reflection and Offer require their proof indices; control or storage cannot hide session advancement.
 
 ---
 
@@ -398,14 +270,9 @@ Ctrl[E]   = { ok, wouldBlock, errMore } ∪ { fail(e) | e ∈ E }
 step : X → I → T(Obs[P,E] × X)
 ```
 
-Given a runner or protocol state `X` and a request for an observation `I`,
-a step produces both an observation and a successor state through the effect
-interface `T`. The observation records quantitative progress in the monoid
-`P` and qualitative control in `Ctrl[E]`. A Go `(count, error)` result
-exposes these two components.
+Given a runner or protocol state `X` and a request for an observation `I`, a step produces both an observation and a successor state through the effect interface `T`. The observation records quantitative progress in the monoid `P` and qualitative control in `Ctrl[E]`. A Go `(count, error)` result exposes these two components.
 
-When only control flow matters, take the control component and apply
-`π_cf`. All failures then have the same classification.
+When only control flow matters, take the control component and apply `π_cf`. All failures then have the same classification.
 
 ```text
 Ctrl_cf  = { ok, wouldBlock, errMore, fail_cf }
@@ -425,10 +292,7 @@ fail_cf = [fail(e)]π_cf
   errMore ⊑_cf fail_cf
 ```
 
-The choice of policy determines whether `wouldBlock` and `errMore` have a
-relative order. To reason about which failure occurred, keep the payload in
-`Ctrl[E]`. When `(E, ⊑ₑ, ⊔ₑ)` is a join-semilattice, the lifted order
-satisfies `fail(e₁) ⊑ fail(e₂) iff e₁ ⊑ₑ e₂`.
+The choice of policy determines whether `wouldBlock` and `errMore` have a relative order. To reason about which failure occurred, keep the payload in `Ctrl[E]`. When `(E, ⊑ₑ, ⊔ₑ)` is a join-semilattice, the lifted order satisfies `fail(e₁) ⊑ fail(e₂) iff e₁ ⊑ₑ e₂`.
 
 ### VIII.2  Quotient Join  ⊔_cf^Π
 
@@ -502,9 +366,7 @@ e∈E ∧ o_nf∈{ok,wouldBlock,errMore}
   ⇒ o_nf ⊔ₒ^Π fail(e) = fail(e)                  (O-FAIL)
 ```
 
-`⊔_cf^Π` is total. Generic `⊔ₒ^Π` requires `W_E`; source `⊔ₒ` uses the
-type-indexed instance `W_J` without identifying Object_K with either Meta_K
-join.
+`⊔_cf^Π` is total. Generic `⊔ₒ^Π` requires `W_E`; source `⊔ₒ` uses the type-indexed instance `W_J` without identifying Object_K with either Meta_K join.
 
 For the source rule, `W_J : OutcomeJoinWitness_Π[τ_e]` names the payload algebra selected by the policy declaration. At a closed type its carrier is `Val_K(τ_e)`. For an open type the declaration supplies the algebra at each admitted closing type substitution. Reduction and compilation use the same selection. Two algebras on Boolean errors, for example conjunction and disjunction, can both satisfy the algebraic laws and give different answers.
 
@@ -519,10 +381,7 @@ Under a common strict policy the second obligation relates the two least payload
 
 ### VIII.3  Predicate Lattice
 
-Each predicate selects a set of endpoint controls. Inclusion orders these
-sets, with the empty set at the bottom. For example, `errMore` satisfies
-both `isProgress` and `isSemantic`. A blocked operation satisfies only
-the second of those two predicates.
+Each predicate selects a set of endpoint controls. Inclusion orders these sets, with the empty set at the bottom. For example, `errMore` satisfies both `isProgress` and `isSemantic`. A blocked operation satisfies only the second of those two predicates.
 
 | Control | `isWouldBlock` | `isMore` | `isSemantic` | `isNonFailure` | `isProgress` |
 |---|---|---|---|---|---|
@@ -531,8 +390,7 @@ the second of those two predicates.
 | `errMore` | No | Yes | Yes | Yes | Yes |
 | `fail(e)` | No | No | No | No | No |
 
-At a Go boundary, apply this table after `fromError_Ω` has selected one
-control from the raw error. [Go outcome mapping](../realization/compilation.md#vi8--endpoint-control-compilation)
+At a Go boundary, apply this table after `fromError_Ω` has selected one control from the raw error. [Go outcome mapping](../realization/compilation.md#vi8--endpoint-control-compilation)
 
 ```text
 isWouldBlock(o) = (o = wouldBlock)                        (P-WB)
@@ -554,9 +412,7 @@ Obs-level live-frontier laws:
   localObs(e,r)=(p,errMore) ⟹ ¬terminalOk(e,r)           (P-MORE-NONTERM)
 ```
 
-For a read that reports `(0, errMore)`, `isProgress` is true and the byte
-count is zero. The control describes a live operation with a successor.
-Read the payload `p` to find out how many bytes this observation delivered.
+For a read that reports `(0, errMore)`, `isProgress` is true and the byte count is zero. The control describes a live operation with a successor. Read the payload `p` to find out how many bytes this observation delivered.
 
 ### VIII.4  Endpoint-Control Propagation
 
@@ -616,9 +472,7 @@ isWriteOp(op) = op ∈ {CopyWrite, CopyWriterTo, CopyReaderFrom,
 isReadOp(op)  = op ∈ {CopyRead, TeeReaderRead}
 ```
 
-For an unrestricted accumulator type `τ_a`, the three policies have the
-following clauses. The yield callback has type `y : Unit⇒[Δ_y]Eff[Unit]`
-and the backoff callback has type `b : Unit⇒[Δ_b]Eff[Unit]`.
+For an unrestricted accumulator type `τ_a`, the three policies have the following clauses. The yield callback has type `y : Unit⇒[Δ_y]Eff[Unit]` and the backoff callback has type `b : Unit⇒[Δ_b]Eff[Unit]`.
 
 ```text
   policyClauses(ReturnPolicy_{τ_e}) =
@@ -637,20 +491,9 @@ and the backoff callback has type `b : Unit⇒[Δ_b]Eff[Unit]`.
     ; return x                → pure (inl x) }                 (POL-DEEP-BACKOFF)
 ```
 
-A clause that stops may discharge its unused affine continuation through
-`handlerExit` only when `sessCap(k) = id_Σ`. A retry clause calls `k ()`
-once on `wouldBlock` and retains its saved session transition. On
-`errMore`, it returns the live frontier. `LIFT-POLICY` checks that the
-branches agree on their resulting session state through `branchJoinΣ`.
+A clause that stops may discharge its unused affine continuation through `handlerExit` only when `sessCap(k) = id_Σ`. A retry clause calls `k ()` once on `wouldBlock` and retains its saved session transition. On `errMore`, it returns the live frontier. `LIFT-POLICY` checks that the branches agree on their resulting session state through `branchJoinΣ`.
 
-`T-POLICY-RETURN`, `T-POLICY-YIELD`, and `T-POLICY-BACKOFF` are the only
-typing rules for these forms. Applying a policy to `m` installs its clauses
-through its own reduction rules. The two retry policies use guarded
-recursion in those rules. `DEEP-FIX` applies only to a generic source
-`handle`, and generic direct and staged handlers exclude `ioxControlOp`.
-The rules keep computations out of `Γ`, expose callback effects in `Δ_y`
-or `Δ_b`, and require explicit scheduling assumptions. Any proof that a
-retry makes progress or is fair must supply its premises in `Φ`.
+`T-POLICY-RETURN`, `T-POLICY-YIELD`, and `T-POLICY-BACKOFF` are the only typing rules for these forms. Applying a policy to `m` installs its clauses through its own reduction rules. The two retry policies use guarded recursion in those rules. `DEEP-FIX` applies only to a generic source `handle`, and generic direct and staged handlers exclude `ioxControlOp`. The rules keep computations out of `Γ`, expose callback effects in `Δ_y` or `Δ_b`, and require explicit scheduling assumptions. Any proof that a retry makes progress or is fair must supply its premises in `Φ`.
 
 ### VIII.7  Backoff Coalgebra
 
@@ -675,9 +518,7 @@ max  = 100ms                            (DefaultBackoffMax)
 jitter(d₀) = d₀ + d₀ × (prng() % 256 - 128) / 1024
 ```
 
-Unfolding the coalgebra `(S, next)` gives a stream of sleep durations.
-The base delay grows with the block number up to `max`. Jitter varies
-the individual durations within the bounds below.
+Unfolding the coalgebra `(S, next)` gives a stream of sleep durations. The base delay grows with the block number up to `max`. Jitter varies the individual durations within the bounds below.
 
 ```text
   unfold : S → Stream[Duration]
@@ -801,37 +642,15 @@ copyEngine_{P_io,Ω}(dst,src) =
   copyEngine_{P_io}(dst,src,seekCap_Ω(src))
 ```
 
-`read_Ω`, `write_Ω`, and `seekCurrent_Ω` preserve the exact host count or
-offset; `seekCurrent_Ω` is current-relative. The read/write result bounds are
-host-interface contract premises in `Ω`, not invented endpoint failures.
-`fromCopyError_Ω` performs identity-sensitive classification on the raw error
-slot. The wrapped-error bridge `fromError_Ω` is used only by
-`copyRollbackSemantic_Ω` to preserve the host's data-integrity rollback rule;
-it does not change the returned wrapped error into semantic endpoint control.
-`buf_Ω` names either a supplied nonempty buffer or a target-local fixed buffer
-together with its lifetime, allocation, and payload-preservation witness. These
-are checked Meta_K adapter bindings with declared latent rows, not hidden source
-primitives.
+`read_Ω`, `write_Ω`, and `seekCurrent_Ω` preserve the exact host count or offset; `seekCurrent_Ω` is current-relative. The read/write result bounds are host-interface contract premises in `Ω`, not invented endpoint failures. `fromCopyError_Ω` performs identity-sensitive classification on the raw error slot. The wrapped-error bridge `fromError_Ω` is used only by `copyRollbackSemantic_Ω` to preserve the host's data-integrity rollback rule; it does not change the returned wrapped error into semantic endpoint control. `buf_Ω` names either a supplied nonempty buffer or a target-local fixed buffer together with its lifetime, allocation, and payload-preservation witness. These are checked Meta_K adapter bindings with declared latent rows, not hidden source primitives.
 
-`writeAll_{P_io}` and `copyEngine_{P_io}` are control-interpreter equations.
-They elaborate through `E-FIX` only after Ω lowers each adapter to declared
-operations with visible effect rows: `writeAll` passes the next offset to
-`self`, while `copyEngine` uses a unit thunk and calls `self ()`. Neither places
-an `Eff` computation in `Γ`. The surface `copy dst src` remains the operation
-sugar from §I.13 and is interpreted by this policy-aware slow-path engine.
-A target `WriterTo` or `ReaderFrom` dispatch remains a separate checked target
-path and enters correspondence only through `fastPathCorresponds_Ω`.
-`seekCap_Ω` is the checked target adapter from `(CC-SEEK-CAP)`; it cannot
-become a source coercion or create a kernel plane.
+`writeAll_{P_io}` and `copyEngine_{P_io}` are control-interpreter equations. They elaborate through `E-FIX` only after Ω lowers each adapter to declared operations with visible effect rows: `writeAll` passes the next offset to `self`, while `copyEngine` uses a unit thunk and calls `self ()`. Neither places an `Eff` computation in `Γ`. The surface `copy dst src` remains the operation sugar from §I.13 and is interpreted by this policy-aware slow-path engine. A target `WriterTo` or `ReaderFrom` dispatch remains a separate checked target path and enters correspondence only through `fastPathCorresponds_Ω`. `seekCap_Ω` is the checked target adapter from `(CC-SEEK-CAP)`; it cannot become a source coercion or create a kernel plane.
 
 The policies give the slow copy path three observable behaviors.
 
-- **Return (`CP-RET`).** Under `ReturnPolicy`, the engine behaves as the
-  policy-aware slow copy that returns a semantic observation without retrying.
-- **Yield (`CP-YIELD`).** Under `YieldPolicy`, the engine retries
-  `wouldBlock` on either side and returns `errMore` as a live frontier.
-- **Yield on write (`CP-WRITE-YIELD`).** Under `YieldOnWriteWB`, the engine
-  retries a write-side `wouldBlock` and returns a read-side `wouldBlock`.
+- **Return (`CP-RET`).** Under `ReturnPolicy`, the engine behaves as the policy-aware slow copy that returns a semantic observation without retrying.
+- **Yield (`CP-YIELD`).** Under `YieldPolicy`, the engine retries `wouldBlock` on either side and returns `errMore` as a live frontier.
+- **Yield on write (`CP-WRITE-YIELD`).** Under `YieldOnWriteWB`, the engine retries a write-side `wouldBlock` and returns a read-side `wouldBlock`.
 
 ```text
   read_Ω(src,buf_Ω) = (0,ok) → stop copying, return (written,ok)
@@ -847,12 +666,7 @@ The policies give the slow copy path three observable behaviors.
 
 ### VIII.9  Semantic Preservation
 
-These rules apply to any invocation `ι` of `Copy`, `CopyN`, `CopyBuffer`,
-`Tee`, `TeeReader`, or `TeeWriter`, including a checked instantiation for
-profile `Ω`. Under `ReturnPolicy`, `selectedReturn(ι,ReturnPolicy,side,o)`
-means that the chosen observation on that side is `o`. The engine returns
-without retrying or encountering a later observation that takes precedence
-under `Π`.
+These rules apply to any invocation `ι` of `Copy`, `CopyN`, `CopyBuffer`, `Tee`, `TeeReader`, or `TeeWriter`, including a checked instantiation for profile `Ω`. Under `ReturnPolicy`, `selectedReturn(ι,ReturnPolicy,side,o)` means that the chosen observation on that side is `o`. The engine returns without retrying or encountering a later observation that takes precedence under `Π`.
 
 ```text
   selectedReturn(ι,ReturnPolicy,side,o)
@@ -867,25 +681,18 @@ under `Π`.
 
 ```
 
-**SP-RETRY.** For any policy `P_io`, when `action(P_io,op,o) = Retry`,
-consume the observation only through `yield(P_io,op)()`. Preserve `Θ`
-and `Σ`, retain the progress and fairness obligation in `Φ`, and observe
-a distinct successor frontier. A later success belongs to that successor.
+**SP-RETRY.** For any policy `P_io`, when `action(P_io,op,o) = Retry`, consume the observation only through `yield(P_io,op)()`. Preserve `Θ` and `Σ`, retain the progress and fairness obligation in `Φ`, and observe a distinct successor frontier. A later success belongs to that successor.
 
-**SP-UNWRAP.** An invocation that returns `wouldBlock` or `errMore` must
-return the original sentinel directly.
+**SP-UNWRAP.** An invocation that returns `wouldBlock` or `errMore` must return the original sentinel directly.
 
-**SP-FASTPATH.** Using `WriterTo` or `ReaderFrom` to bypass the ordinary
-copy loop requires evidence that both paths report the same endpoint control.
+**SP-FASTPATH.** Using `WriterTo` or `ReaderFrom` to bypass the ordinary copy loop requires evidence that both paths report the same endpoint control.
 
 ```text
 fastPathCorresponds_Ω(src,dst)
   ⟹ ctrl(copyFastPath src dst) = ctrl(copySlowPath src dst)
 ```
 
-On a partial write for which rollback is required, rewind the source by the
-unwritten byte count. This rule also covers a wrapped semantic error
-classified as `fail(e)`. A source with no seeker yields `ErrNoSeeker`.
+On a partial write for which rollback is required, rewind the source by the unwritten byte count. This rule also covers a wrapped semantic error classified as `fail(e)`. A source with no seeker yields `ErrNoSeeker`.
 
 ```text
   write_Ω(dst, buf_Ω[:n]) = (nw, o_w)
@@ -900,8 +707,7 @@ classified as `fail(e)`. A source with no seeker yields `ErrNoSeeker`.
 
 ### VIII.10  Endpoint-Control Preservation
 
-Endpoint-local control observations are exact. Policies may aggregate
-observations, but they may not silently rewrite what a role observed.
+Endpoint-local control observations are exact. Policies may aggregate observations, but they may not silently rewrite what a role observed.
 
 ```
 sessionTerminalAt(r,Σ) iff
@@ -938,8 +744,7 @@ or explicit delegation; no pure rule coerces Located_r[τ_a] to
 Located_{r'}[τ_a].                                       (EP-ROLE)
 ```
 
-`EP-LOCAL` is exact; `EP-AGGR` is observer-only and cannot rewrite either
-local projection.
+`EP-LOCAL` is exact; `EP-AGGR` is observer-only and cannot rewrite either local projection.
 
 Concrete runner refinements:
 
@@ -949,9 +754,6 @@ pending(tok) = susp₁ ∧ pending(tok) = susp₂ ⟹ susp₁ = susp₂ (EP-TOK-
 q_out(ρ)=errMore ⟹ successorAuthority(ρ)                 (EP-MORE-LIN)
 ```
 
-The operation signature and runtime route must justify the successor's
-authority. If they cannot, the runner must reject the new suspension or
-give it a fresh token. Reusing an old route requires its own evidence.
-At most one ownership claim can authorize the endpoint at each step.
+The operation signature and runtime route must justify the successor's authority. If they cannot, the runner must reject the new suspension or give it a fresh token. Reusing an old route requires its own evidence. At most one ownership claim can authorize the endpoint at each step.
 
 ---

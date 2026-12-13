@@ -1,0 +1,11 @@
+role Anchor {
+  type Baton = (held: Bool, gold: Bool);
+  session !Baton.?Baton.repeat;
+  start Pass(true, false);
+  state Pass(held: Bool, gold: Bool) {
+    invariant held || !gold;
+    send Baton(held, gold);
+    recv Baton as packet;
+    become Pass(packet.held, packet.held && !packet.gold);
+  }
+}

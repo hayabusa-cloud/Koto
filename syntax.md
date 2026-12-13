@@ -2,22 +2,11 @@
 
 ## Reading the grammar
 
-The grammar distinguishes values from computations and local session types
-from global protocols. It defines effects, constraints, terms, handlers, and
-the expressions, frames, and contexts used by the runner. Each named policy
-has one expression form.
+The grammar distinguishes values from computations and local session types from global protocols. It defines effects, constraints, terms, handlers, and the expressions, frames, and contexts used by the runner. Each named policy has one expression form.
 
-A contextual form either constructs a value, eliminates it with a named
-operation, or exposes an explicit execution boundary. Its ambient data is
-unrestricted and its focus keeps its original usage. For example, a `View`
-with a linear handle at its focus still carries the obligation to use that
-handle exactly once.
+A contextual form either constructs a value, eliminates it with a named operation, or exposes an explicit execution boundary. Its ambient data is unrestricted and its focus keeps its original usage. For example, a `View` with a linear handle at its focus still carries the obligation to use that handle exactly once.
 
-Expand auxiliary forms and ordinary abbreviations before typing. For example,
-`ask[τ]` stands for `perform cove::Ask[τ](())`. A session action has its own
-typing rule. To elaborate `send[τ] v`, first check that the role can send a
-`τ` at its current session state. The resulting derivation supplies the
-transition attached to the operation. [Sugar](#i13--sugar) · [Session typing](typing.md#ii5--sessions)
+Expand auxiliary forms and ordinary abbreviations before typing. For example, `ask[τ]` stands for `perform cove::Ask[τ](())`. A session action has its own typing rule. To elaborate `send[τ] v`, first check that the role can send a `τ` at its current session state. The resulting derivation supplies the transition attached to the operation. [Sugar](#i13--sugar) · [Session typing](typing.md#ii5--sessions)
 
 ## I  SYNTAX (DNF)
 
@@ -100,9 +89,7 @@ transition attached to the operation. [Sugar](#i13--sugar) · [Session typing](t
 | `Outcome[τ_e]` | `un(τ_e) ⇒ ok,wouldBlock,errMore : Outcome[τ_e]`; `un(τ_e) ∧ v:τ_e ⇒ fail v : Outcome[τ_e]` |
 | `τ_e` | type index; not a semantic plane |
 
-The auxiliary types have source formation rules independent of the target
-profile. The first clause below requires a formation derivation. The
-second requires every such derivation to be independent of `Ω`.
+The auxiliary types have source formation rules independent of the target profile. The first clause below requires a formation derivation. The second requires every such derivation to be independent of `Ω`.
 
 ```text
 targetIndependentSourceFormation(a) iff
@@ -113,23 +100,11 @@ targetIndependentSourceFormation(a) iff
 Aux_K = { Resumed[τ], Reader, Writer, Seeker, Op, PolicyAction, Effect }
 ```
 
-**AUX-CARRIER.** Each member of `Aux_K` is a declared abstract source
-interface or a carrier for a policy schema. Each satisfies
-`targetIndependentSourceFormation(a)`. To use a host value at one of these
-types, elaborate it with `auxElab_Ω` before source typing. These types add
-no kernel plane, ownership, runner memory, endpoint-control constructor, or
-implicit scheduling authority.
+**AUX-CARRIER.** Each member of `Aux_K` is a declared abstract source interface or a carrier for a policy schema. Each satisfies `targetIndependentSourceFormation(a)`. To use a host value at one of these types, elaborate it with `auxElab_Ω` before source typing. These types add no kernel plane, ownership, runner memory, endpoint-control constructor, or implicit scheduling authority.
 
-**AUX-LOCATED.** In the metatheory, `Located_r[τ_a]` denotes a value of type
-`τ_a` in a judgment at role `r`. Only the judgment supplies the role index.
-The source grammar has no corresponding type constructor.
+**AUX-LOCATED.** In the metatheory, `Located_r[τ_a]` denotes a value of type `τ_a` in a judgment at role `r`. Only the judgment supplies the role index. The source grammar has no corresponding type constructor.
 
-The source language defines resource kinds independently of the target.
-For every well-formed kind `κ`, both `Token[κ]` and `SQE[κ]` are well-formed
-types. To compile `R[κ]`, a target profile `Ω` must establish
-`resourceInstantiable_Ω(κ)`. To compile `Shadow[κ]`, it must establish
-`shadowable_Ω(κ)`. Each target table has entries for exactly the kinds
-that meet its condition.
+The source language defines resource kinds independently of the target. For every well-formed kind `κ`, both `Token[κ]` and `SQE[κ]` are well-formed types. To compile `R[κ]`, a target profile `Ω` must establish `resourceInstantiable_Ω(κ)`. To compile `Shadow[κ]`, it must establish `shadowable_Ω(κ)`. Each target table has entries for exactly the kinds that meet its condition.
 
 ### I.2  Computation Types  C
 
@@ -139,14 +114,9 @@ C ::= Eff[τ]                                            (C-EFF)
     | Expr[τ]                                            (C-EXPR)
 ```
 
-The grammars for values and computations refer to each other. A pure
-function has no latent computation. For a function of type `τ ⇒[Δ] T`,
-`Δ` lists the effects a call may perform. The function can be reused.
-The affine form `τ ⊸[Δ] T` allows at most one use.
+The grammars for values and computations refer to each other. A pure function has no latent computation. For a function of type `τ ⇒[Δ] T`, `Δ` lists the effects a call may perform. The function can be reused. The affine form `τ ⊸[Δ] T` allows at most one use.
 
-`Cont[R,τ]` fixes one answer type `R` while returning `τ` to its delimited
-context. Its return and sequencing rules are the fixed-answer instances in
-[§II.6](typing.md#ii6--delimited-control); `reset` produces `Eff[R]`.
+`Cont[R,τ]` fixes one answer type `R` while returning `τ` to its delimited context. Its return and sequencing rules are the fixed-answer instances in [§II.6](typing.md#ii6--delimited-control); `reset` produces `Eff[R]`.
 
 ```text
 T ::= τ | C
@@ -224,15 +194,7 @@ guarded(α,τ) iff every free α in τ is strictly positive,
 
 ```
 
-`RecAdm` selects the least formed self-consistent usage. `Ξ` is a
-formation-only type-variable usage context, not a Koto plane; quantifier
-elaboration erases it after checking. An affine resumption may be consumed once
-or discharged by its enclosing handler boundary. It may never be contracted,
-and ordinary source weakening cannot discard it. `Resumed[τ]` preserves the
-usage class of `τ`. Contextual carriers are not uniformly transparent:
-formation requires their ambient `τ₁` to be unrestricted, predicate and proof
-carriers have usage `U`, and value-bearing carriers own exactly their focused
-`τ₂` usage.
+`RecAdm` selects the least formed self-consistent usage. `Ξ` is a formation-only type-variable usage context, not a Koto plane; quantifier elaboration erases it after checking. An affine resumption may be consumed once or discharged by its enclosing handler boundary. It may never be contracted, and ordinary source weakening cannot discard it. `Resumed[τ]` preserves the usage class of `τ`. Contextual carriers are not uniformly transparent: formation requires their ambient `τ₁` to be unrestricted, predicate and proof carriers have usage `U`, and value-bearing carriers own exactly their focused `τ₂` usage.
 
 ### I.3  Session Types  S
 
@@ -246,12 +208,9 @@ S ::= !τ.S                                              (S-SEND)
     | α                                                  (S-VAR)
 ```
 
-Recursive binders are taken modulo α-equivalence. All substitution,
-duality, and projection rules are capture-avoiding.
+Recursive binders are taken modulo α-equivalence. All substitution, duality, and projection rules are capture-avoiding.
 
-Session variables are distinct from the value-type variables in `τ`, even
-when both are written `α`. Session binding and substitution act only on
-session positions; payload types use the value-type formation context.
+Session variables are distinct from the value-type variables in `τ`, even when both are written `α`. Session binding and substitution act only on session positions; payload types use the value-type formation context.
 
 ### I.4  Effect Rows  Δ
 
@@ -269,26 +228,11 @@ resolve_Δ(name,τ⇝σ)=family::name iff
   exactlyOne(family::name:τ⇝σ ∈ Δ)
 ```
 
-Short names inside `Σ_family` declarations are surface abbreviations. They
-resolve before typing; handler footprints and residual rows contain only
-`opid` values. An absent or ambiguous short name is rejected.
-`rowOf(Σ_family) ⊆ Δ` and `Σ_family ∉ Planes_K`: a named effect signature is
-declaration-only meta-notation and never denotes the session frontier `Σ`.
+Short names inside `Σ_family` declarations are surface abbreviations. They resolve before typing; handler footprints and residual rows contain only `opid` values. An absent or ambiguous short name is rejected. `rowOf(Σ_family) ⊆ Δ` and `Σ_family ∉ Planes_K`: a named effect signature is declaration-only meta-notation and never denotes the session frontier `Σ`.
 
-`Δ` tracks operation availability and handler coverage only. It does not encode
-ownership of linear capabilities. Ownership of `R[κ]` is threaded separately by
-the resource judgment `Θ ▷ Θ'`.
+`Δ` tracks operation availability and handler coverage only. It does not encode ownership of linear capabilities. Ownership of `R[κ]` is threaded separately by the resource judgment `Θ ▷ Θ'`.
 
-Handler forwarding is represented by residual row structure: a handler footprint
-`O(h)` interprets only the operations it names, while unhandled algebraic,
-scoped, or higher-order operations remain in the residual row variable `ρ`.
-Scoped delimiters that behave like resources elaborate to explicit `Δ`
-operations plus `Θ`/`Μ` lifecycle witnesses; they are not additional source
-modalities, ambient `χ` evidence, or hidden runner memory.
-Parameterized algebraic-theory readings of scoped operations, fork/wait
-lineage, dynamic thread names, and labelled-poset observations elaborate to
-named `Δ` operations plus `χ`/`Φ`/`Obs` witnesses. They do not add hidden
-scheduler state, source modalities, endpoint-control constructors, or runner memory.
+Handler forwarding is represented by residual row structure: a handler footprint `O(h)` interprets only the operations it names, while unhandled algebraic, scoped, or higher-order operations remain in the residual row variable `ρ`. Scoped delimiters that behave like resources elaborate to explicit `Δ` operations plus `Θ`/`Μ` lifecycle witnesses; they are not additional source modalities, ambient `χ` evidence, or hidden runner memory. Parameterized algebraic-theory readings of scoped operations, fork/wait lineage, dynamic thread names, and labelled-poset observations elaborate to named `Δ` operations plus `χ`/`Φ`/`Obs` witnesses. They do not add hidden scheduler state, source modalities, endpoint-control constructors, or runner memory.
 
 ### I.5  Global Types  G
 
@@ -300,8 +244,7 @@ G ::= p → q : τ . G                                     (G-COMM)
     | end                                                (G-END)
 ```
 
-Surface n-ary labeled choices elaborate to this canonical core (or an
-equivalent normalized branch family) before projection.
+Surface n-ary labeled choices elaborate to this canonical core (or an equivalent normalized branch family) before projection.
 
 ### I.6  Constraints  K
 
@@ -314,15 +257,9 @@ K ::= OpF[α, τ]                                         (K-OP)
     | Focus                                              (K-FOCUS)
 ```
 
-Meta-judgment: `Γ ⊢ σ ⊧ F` means that `σ` satisfies the constraint family
-`F`. The binder syntax `∀α <: F[α]. τ` is bounded quantification by
-family satisfaction, not a general ambient subtyping lattice.
+Meta-judgment: `Γ ⊢ σ ⊧ F` means that `σ` satisfies the constraint family `F`. The binder syntax `∀α <: F[α]. τ` is bounded quantification by family satisfaction, not a general ambient subtyping lattice.
 
-The primary host-language instantiations are self-typed families such as
-`HandlerF[α,τ]`, `DispatcherF[α]`, and `BackendF[α]`. Use plain System F
-(`∀α. τ`) when the implementation is uniform in `α`; use F-bounded
-quantification (`∀α <: F[α]. τ`) when the implementation must stay inside a
-checked operational family across specialization and compilation.
+The primary host-language instantiations are self-typed families such as `HandlerF[α,τ]`, `DispatcherF[α]`, and `BackendF[α]`. Use plain System F (`∀α. τ`) when the implementation is uniform in `α`; use F-bounded quantification (`∀α <: F[α]. τ`) when the implementation must stay inside a checked operational family across specialization and compilation.
 
 ### I.7  Terms  e
 
@@ -416,15 +353,9 @@ e ::= x                                                 (E-VAR)
     | match_o e {ok→e₁; wb→e₂; more→e₃; fail x→e₄}    (E-MATCH-O)
 ```
 
-`fix (λf. λx:σ. e)` is a recursive function value. Both binders scope over
-`e`, with distinct names. Calling the function starts its body. A recursive
-computation uses the thunk `fix (λself. λ_:Unit. m)` and calls `self ()`
-inside `m`. The guarded deep-handler equation `deepFix` lives at Meta_K.
+`fix (λf. λx:σ. e)` is a recursive function value. Both binders scope over `e`, with distinct names. Calling the function starts its body. A recursive computation uses the thunk `fix (λself. λ_:Unit. m)` and calls `self ()` inside `m`. The guarded deep-handler equation `deepFix` lives at Meta_K.
 
-The three policy forms are named source computations with dedicated typing,
-dynamics, and compilation rules. `policyClauses` exposes their fixed clause
-families at `Meta_K`; it does not elaborate them through `E-HANDLE` or
-`E-HANDLE-S`.
+The three policy forms are named source computations with dedicated typing, dynamics, and compilation rules. `policyClauses` exposes their fixed clause families at `Meta_K`; it does not elaborate them through `E-HANDLE` or `E-HANDLE-S`.
 
 ### I.8  Values  v
 
@@ -459,17 +390,7 @@ vχ ::= observe(v₁,v₂)
      | guardRule(v₁,v₂) | guardRuleExpr(v₁,v₂)
 ```
 
-The term and value grammars are mutually defined: every `v` is an `e`.
-`vχ` contains only abstract contextual data constructors. `extract`,
-`duplicate`, `extend`, `need`, `needExpr`, `quoteReq`, transition checks, rule
-checks, guarded-carrier checks/views/maps, and completed-relation checks are
-named eliminators and are not values. `Forcing` and `Relation` constructors do
-not become function values; their observations use the declared `Meta_K`
-helpers. `stepObserve`, `stepObserveIndexed`, and `resumeTo` are explicit
-runner-frontier forms and are not values. `aff(v)` is a typing-derivation
-annotation. Reduction writes `κ[C]` for the single claim on an evaluation
-context transferred at a typed capture. Both forms belong to the derivation.
-Programs use the clause binder `k` to resume the saved work.
+The term and value grammars are mutually defined: every `v` is an `e`. `vχ` contains only abstract contextual data constructors. `extract`, `duplicate`, `extend`, `need`, `needExpr`, `quoteReq`, transition checks, rule checks, guarded-carrier checks/views/maps, and completed-relation checks are named eliminators and are not values. `Forcing` and `Relation` constructors do not become function values; their observations use the declared `Meta_K` helpers. `stepObserve`, `stepObserveIndexed`, and `resumeTo` are explicit runner-frontier forms and are not values. `aff(v)` is a typing-derivation annotation. Reduction writes `κ[C]` for the single claim on an evaluation context transferred at a typed capture. Both forms belong to the derivation. Programs use the clause binder `k` to resume the saved work.
 
 ```text
 explicit_frontier_form(e) iff
@@ -485,10 +406,7 @@ h ::= { return x → eᵣ ; op₁(p₁, k₁) → e₁ ; … }       (H-DEEP)
 h_s ::= { return x → eᵣ ; op₁(p₁, k₁) → e₁ ; … }     (H-SHALLOW)
 ```
 
-Well-formed handlers have exactly one `return` clause and at most one
-clause per handled operation. Deep handlers re-wrap the continuation
-under the same handler; shallow handlers receive the raw one-step
-continuation. The typing distinction appears in §II.3.
+Well-formed handlers have exactly one `return` clause and at most one clause per handled operation. Deep handlers re-wrap the continuation under the same handler; shallow handlers receive the raw one-step continuation. The typing distinction appears in §II.3.
 
 ### I.10  Expr-world Terms  ξ
 
@@ -506,29 +424,18 @@ continuation. The typing distinction appears in §II.3.
     | ExprUnwind(ξ, φ)                                   (Ξ-UNWIND)
 ```
 
-`E-EXPR-STATE` lets a well-typed representation `ξ` appear as a source
-result of type `Expr[τ]`. Of the three kinds of source normal form, a
-top-level `ξ` belongs only to the frontier case. Source reduction stops
-there. The Expr machine or its runner determines what happens next.
-[Expr machine](realization/runner.md#v--trampoline-machine)
+`E-EXPR-STATE` lets a well-typed representation `ξ` appear as a source result of type `Expr[τ]`. Of the three kinds of source normal form, a top-level `ξ` belongs only to the frontier case. Source reduction stops there. The Expr machine or its runner determines what happens next. [Expr machine](realization/runner.md#v--trampoline-machine)
 
-Each of the three named source policies has exactly one first-order
-`Expr` form. That form installs the corresponding typed policy delimiter
-in the machine. These forms represent only those three policies. Generic
-handlers have their own representation.
+Each of the three named source policies has exactly one first-order `Expr` form. That form installs the corresponding typed policy delimiter in the machine. These forms represent only those three policies. Generic handlers have their own representation.
 
-When elaborating a session action, the checker can record its session
-transition on an `ExprEffect` and the continuation's transition on a
-`BindFrame`.
+When elaborating a session action, the checker can record its session transition on an `ExprEffect` and the continuation's transition on a `BindFrame`.
 
 ```text
 ExprEffect^ψ(op,v) ≜ ExprEffect(op,v) carrying ψ:Σ₀⇒Σ₁
 BindFrame^ψ(f)     ≜ BindFrame(f) carrying the checked residual transformer
 ```
 
-Only a session typing derivation can supply these annotations. Before
-erasing them, the compiler must record the session transitions of the
-pending action and of the whole suspension. [Compilation requirements](realization/compilation.md#what-emission-requires)
+Only a session typing derivation can supply these annotations. Before erasing them, the compiler must record the session transitions of the pending action and of the whole suspension. [Compilation requirements](realization/compilation.md#what-emission-requires)
 
 ### I.11  Frames  φ
 
@@ -545,9 +452,7 @@ pending action and of the whole suspension. [Compilation requirements](realizati
 φ_s ::= EffectFrame(op,v)
 ```
 
-`defun` and `refun` range only over continuation frames `φ_k`.
-`EffectFrame` is a machine suspension discriminator consumed by the
-trampoline; it is never refunctionalized as an ordinary continuation frame.
+`defun` and `refun` range only over continuation frames `φ_k`. `EffectFrame` is a machine suspension discriminator consumed by the trampoline; it is never refunctionalized as an ordinary continuation frame.
 
 ### I.12  Evaluation Contexts  𝔈
 
@@ -632,12 +537,8 @@ PolicyFrontier[τ₁,τ₂]
   ≡ τ₁ + (τ₁ × Outcome[τ₂])                               (SUGAR-POLICY-FRONTIER)
 ```
 
-`elabΣ_D` is the checked proof-indexed session elaboration, not ordinary source
-equality; it is available only after the specialized session typing derivation.
-`PolicyFrontier[τ₁,τ₂]` is a named structural carrier; it requires `un(τ₂)` and
-introduces no independent constructors.
+`elabΣ_D` is the checked proof-indexed session elaboration, not ordinary source equality; it is available only after the specialized session typing derivation. `PolicyFrontier[τ₁,τ₂]` is a named structural carrier; it requires `un(τ₂)` and introduces no independent constructors.
 
 ### I.14  Effect Signatures
 
-The [effect signatures](syntax/effects.md) give each operation's type and
-specify the ownership it consumes, returns or delegates.
+The [effect signatures](syntax/effects.md) give each operation's type and specify the ownership it consumes, returns or delegates.

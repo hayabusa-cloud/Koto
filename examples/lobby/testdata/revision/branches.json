@@ -1,0 +1,8 @@
+{
+  "format": "koto/role-change/1",
+  "role": "referee",
+  "source": "postpone.koto",
+  "cut": "entry.json",
+  "derive": true,
+  "branches": true
+}

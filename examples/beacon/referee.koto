@@ -1,0 +1,42 @@
+role Beacon {
+  type Seat = Red | Blue;
+  type Command = Join | Leave | Claim | Expire;
+  type Event = (command: Command, seat: Seat);
+  type Roster = (red: Bool, blue: Bool);
+  type Reply = Accepted | Refused | Award | Receipt;
+  fn member(s: Seat, group: Roster): Bool = select(s == Red, group.red, group.blue);
+  fn update(group: Roster, s: Seat, present: Bool): Roster = Roster(select(s == Red, present, group.red), select(s == Blue, present, group.blue));
+  session ?Event.!Reply.repeat;
+  start Open(Roster(false, false));
+  state Open(players: Roster) {
+    recv Event as e;
+    if e.command == Expire {
+      send Accepted;
+      become Open(Roster(false, false));
+    } else {
+      if e.command == Claim {
+        if member(e.seat, players) {
+          send Award;
+          become Won(Roster(e.seat == Red, e.seat == Blue));
+        } else {
+          send Refused;
+          become Open(players);
+        }
+      } else {
+        send Accepted;
+        become Open(update(players, e.seat, e.command == Join));
+      }
+    }
+  }
+  state Won(winner: Roster) {
+    invariant winner.red != winner.blue;
+    recv Event as e;
+    if e.command == Expire {
+      send Accepted;
+      become Open(Roster(false, false));
+    } else {
+      send select(e.command == Claim && member(e.seat, winner), Receipt, Refused);
+      become Won(winner);
+    }
+  }
+}

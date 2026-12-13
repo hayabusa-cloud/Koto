@@ -17,7 +17,7 @@ import (
 	"code.hybscloud.com/koto/internal/lang"
 )
 
-// The expected triples are written from the two source contracts. The
+// The expected triples are written from the source contracts. The
 // native checks exercise each address and every commitment/Boolean class.
 type row struct{ offer, yes, no int }
 
@@ -119,6 +119,13 @@ func runCSharp(t *testing.T, dir string) {
 
 func endpointCertificate(t *testing.T, path string, input []byte) string {
 	t.Helper()
+	role, err := lang.ReadRole(path, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if role != nil {
+		return role.Certificate(role.Code, true, true)
+	}
 	e, err := lang.ReadEndpoint(path, input)
 	if err != nil {
 		t.Fatal(err)
@@ -148,6 +155,14 @@ func TestNativeTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	keeper, err := os.ReadFile(filepath.Join("..", "penalty-kick", "series", "keeper.koto"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	role, err := lang.ReadRole("keeper.koto", keeper)
+	if err != nil || role == nil {
+		t.Fatalf("keeper role: %v", err)
+	}
 	const unit = "resource fd a; resource buffer b; session !Unit.?Unit.?Bool.end; let stored = b; send (); recv Unit; recv Bool; close; let final = stored; release final; release a; return ();"
 	unitImage := lang.EncodeImage(unit, []lang.Instruction{
 		{Kind: "action", Action: lang.Action{Kind: "send", Value: lang.Value{Type: lang.Unit}}, Next: 1},
@@ -165,6 +180,7 @@ func TestNativeTargets(t *testing.T) {
 	}{
 		{"branch", echo, []row{{7, 1, 5}, {5, 2, 2}, {8, 3, 3}, {9, 4, 4}, {2, 4, 4}, {4, 6, 6}, {8, 7, 7}, {9, 8, 8}, {1, 8, 8}}},
 		{"unit", unitImage, []row{{3, 1, 1}, {6, 2, 2}, {7, 3, 3}, {8, 4, 4}, {10, 5, 5}, {9, 6, 6}, {0, 6, 6}}},
+		{"recurring", lang.EncodeImage(role.Source, role.Code), []row{{4, 1, 1}, {7, 2, 0}, {5, 3, 3}, {7, 0, 2}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

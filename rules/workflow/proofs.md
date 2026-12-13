@@ -10,6 +10,10 @@ The finite sequencing and branching fragments have executable checkers, composit
 
 | Path | Purpose |
 |------|---------|
+| [Recurring roles](../../Proof/Role.lean), [composition](../../Proof/RoleNetwork.lean), [replacement](../../Proof/RoleChange.lean) | Session shape, invariant restoration, offer preservation for every finite prefix, repeatable schedules and the exact set of safe resume addresses |
+| [Local changes](../../Proof/RoleLive.lean) during a [linked series](../../Proof/RoleNetwork.lean) | Every member can change between polls while retaining the original offers and the transfers of the projected schedule |
+| [Recurring queues](../../Proof/RoleFIFO.lean) and [capacity changes](../../Proof/RoleResize.lean) | Exact feasibility at every positive horizon, bit delivery, committed poll count and an exact test for a fixed resize with a full future turn |
+| [Exact role state](../../Proof/RoleHistory.lean) | Tagged relocation, preservation of both source runs and an address-by-address lower bound on memory |
 | `Proof/RecursiveFunctions.lean`, `Proof/RecursiveSubstitution.lean` | Open value substitution, polymorphic type safety, deterministic recursion and a counterexample to unconditional fixed-point unfolding |
 | `Proof/HandlerCut.lean` | Value-dependent endpoint substitution, exact replacement on reachable physical states and affine session capture |
 | `Proof/EffectHandler.lean` | Deep and shallow dispatch on well-founded operation trees, early exit obligations and exact replacement of a closed endpoint |
@@ -20,6 +24,7 @@ The finite sequencing and branching fragments have executable checkers, composit
 | `Proof/SavedStack.lean` | Composition of typed saved stacks, dispatcher correspondence and extraction with source obligations |
 | `Proof/HandlerProtocol.lean`, `Proof/ProtocolOrbit.lean` | Peer action order across a one-shot resume, exact decision on a deterministic protocol and shortest distinguishing tails |
 | `Proof/SessionTrace.lean`, `Proof/SessionPeer.lean` | Return-sensitive bind, typed peer synthesis and the exact observations available at closed and live finite binary cuts |
+| [Global sessions](../../Proof/GlobalSession.lean) | Projection from global formation, passive choices, local guards, binary duality and progress for finite Boolean peers |
 | `Proof/SessionComposition.lean` | Recovering a live cut from the word, a closing continuation sufficient for all component tests, and a synthesized distinguishing peer |
 | `Proof/EndpointBehavior.lean`, `Proof/BehavioralRelocation.lean`, `Proof/ObservationDepth.lean` | Finite endpoint behavior, the tight test depth for host equivalence, and the exact common-path domain of cross-image relocation |
 | `Proof/RecursionErasure.lean` | Exact call counts and returned values under type erasure in both directions |
@@ -48,10 +53,16 @@ The finite sequencing and branching fragments have executable checkers, composit
 | [Mixed withdrawals](../../Proof/MixedWithdrawal.lean), [typed tests](../../Proof/HandlerPathTest.lean), [witnesses](../../Proof/WithdrawalWitnesses.lean), [Set Cover](../../Proof/WithdrawalSetCover.lean) | Exact comparison for finite mixed replies, executable counterexamples, tight evidence and publication bounds, and the cost of selecting the smallest set of witnesses |
 | [Callback cuts](../../Proof/CallbackCuts.lean), [separating tests](../../Proof/CallbackLanguages.lean), [recognizer](../../Proof/HandlerRecognizer.lean), [graph comparison](../../Proof/CallbackGraphSearch.lean), [unfoldings](../../Proof/CallbackUnfolding.lean) | Ordinary discard on unfinished and returning words, finite installation on recurring requests, and executable comparison for answerable request graphs. [Replacement](../../Proof/CallbackReplacement.lean) checks shared pending paths and constructs literal observers from the replies they use. |
 | `Proof/Link.lean` | Joint run equivalence, local source returns, wire costs and independent reordering |
+| [Discovery](../../Proof/Discovery.lean) | Least protected sets, exact composition, reduction to one representative per kind, generation replay and interleaving of checked pairs |
+| [Barriers](../../Proof/DiscoveryBarrier.lean) and [batch replay](../../Proof/DiscoveryHandoff.lean) | Two extremal rosters, disjoint alternative assignments, minimum participation in fixed waits and preservation across every permitted prefix |
 | `Proof/LinkSchedule.lean` | All legal commitment prefixes, final results across schedules, and exact replay for replacing one role with its peers fixed |
 | `Proof/ConcurrentRun.lean`, `Proof/BufferedLink.lean`, `Proof/BufferedSchedule.lean` | Independent enqueues and dequeues, per-role replay, queue contents and final results across schedules |
 | `Proof/QueuedReplacement.lean`, `Proof/QueuedReports.lean`, `Proof/ReportCollection.lean` | Open-role substitution in bounded rooms, exact FIFO prefix requirements, and terminating collection with checked disclosure costs |
 | `Proof/Disclosure.lean` | Exact conditions for progress reported by other roles to establish a sender's commitment at a held receiver |
+| `Proof/RoleGuard.lean`, `Proof/RolePublishers.lean`, `Proof/RolePlacement.lean` | Exact open replacement condition, existence of finite certificates, minimum current counts, direct comparison traces and simultaneous changes of roles and slots |
+| `Proof/LeastCut.lean`, `Proof/RoleFormula.lean`, `Proof/RoleComparison.lean`, `Proof/RoleBranches.lean`, `Proof/RolePairs.lean` | Least compatible FIFO cuts, uniform choice, exact comparison under lower reports, ordered test traces and tight branch size for independent pairs |
+| `Proof/ReportKernel.lean`, `Proof/ReportSearch.lean`, `Proof/ReportSpace.lean`, `Proof/ReportTable.lean` | Least independent reports, decision procedures for a request and for all future functions, split recovery and direct table reads |
+| `Proof/ReportExchange.lean`, `Proof/ReportMenus.lean` | Exact tests for repeated exchanges, direct selection and the least reports for a family of choices |
 | `Proof/QueuedContexts.lean` | Typed finite test peers, bounded FIFO schedules and contextual completeness at an installation cut |
 | `Proof/QueueWord.lean`, `Proof/BufferedCut.lean`, `Proof/BufferCapacity.lean`, `Proof/BufferedCheck.lean` | Reachable positions, live role and queue replacement, and the least uniform capacity of a returning room |
 | `Proof/BufferPlacement.lean` | What must change at a deadlock, every minimal allocation of message slots, and feasibility under any monotone cost |
@@ -96,41 +107,31 @@ Add modules only for substantive claims. Keep necessary lemmas with their proofs
 
 ## Commands
 
-Run the full [standalone acceptance gate](../../validation.md), including fresh
-Lean builds, the whole-library audit, and saved-artifact verification:
+Run [full standalone acceptance](../../validation.md#full-acceptance) from the repository root to check Lean inputs, audit the whole library and verify saved artifacts. The time budget in this example applies to all validation subprocesses together.
 
 ```bash
-GOWORK=off go run ./cmd/koto-validate
+GOWORK=off go run ./cmd/koto-validate -timeout 2h
 ```
 
-With the toolchain in `lean-toolchain` installed, run from the repository root:
+To build just the Lean library and its audit, install the toolchain in [lean-toolchain](../../lean-toolchain) and run the following command.
 
 ```bash
 lake build
 ```
 
-The default targets build the mathematical library and its separate audit,
-with warnings treated as errors. A clean copy must exclude `.lake/` and `.beam/` before this command
-is used for fresh acceptance. The audit requires named theorem entrypoints,
-checks every imported project theorem (including private/generated declarations),
-and rejects project-local axioms and unapproved transitive axioms.
+The default targets build the mathematical library and its separate audit, with warnings treated as errors. A clean copy must exclude `.lake/` and `.beam/` before this command is used for fresh acceptance. The audit requires named theorem entrypoints, checks every imported project theorem (including private/generated declarations), and rejects project-local axioms and unapproved transitive axioms.
 
-The Go acceptance suite creates fresh standalone proof inputs and tests both
-certificate rejection and the whole-library audit, including private `sorryAx`,
-foreign axioms, unused local axioms, missing required declarations, and required
-theorems replaced by definitions:
+To run the Go tests separately, use the command below. Here `-timeout` applies to each package’s test binary. The suite creates fresh standalone proof inputs and tests certificate rejection and the whole-library audit. The rejection cases include private `sorryAx`, foreign axioms, unused local axioms, missing required declarations and required theorems replaced by definitions.
 
 ```bash
-GOWORK=off KOTO_REQUIRE_LEAN=1 go test -race -count=1 -timeout 300s ./...
+GOWORK=off KOTO_REQUIRE_LEAN=1 go test -race -count=1 -timeout 2h ./...
 ```
 
-Without `KOTO_REQUIRE_LEAN=1`, Lean-dependent tests explicitly skip when the
-pinned toolchain is unavailable. Skips do not establish proof acceptance.
+Without `KOTO_REQUIRE_LEAN=1`, Lean-dependent tests explicitly skip when the pinned toolchain is unavailable. Skips do not establish proof acceptance.
 
 ## Selected Kernel Replay
 
-On a host supporting Lake's `bubblewrap` sandbox, export the central mathematical
-roots and their dependencies, then replay with the bundled external checkers:
+On a host supporting Lake's `bubblewrap` sandbox, export the central mathematical roots and their dependencies, then replay with the bundled external checkers:
 
 ```bash
 lake build
@@ -149,10 +150,7 @@ lake env leanexport Proof -- \
 lake check --from-export /tmp/koto-proof.export --paranoid
 ```
 
-Keep the sandbox enabled. This checks the specified export, not the entirety
-of the audit/elaborator implementation or an independently trusted challenge.
-The separate default build still audits every project theorem. An export from
-changed sources must be regenerated. See the [validation references](../../refs/proofs.md).
+Keep the sandbox enabled. This checks the specified export, not the entirety of the audit/elaborator implementation or an independently trusted challenge. The separate default build still audits every project theorem. An export from changed sources must be regenerated. See the [validation references](../../refs/proofs.md).
 
 ## Independence
 

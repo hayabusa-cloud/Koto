@@ -1,11 +1,21 @@
 # Standalone Acceptance
 
-Run the commands below from the repository root with Go 1.27+.
+Run these commands from the repository root with Go 1.27 or newer. Choose the check that covers your change.
+
+| What changed? | What to run |
+| --- | --- |
+| Documentation or formatting | [Static check](#static-check) — `GOWORK=off go run ./cmd/koto-validate -static` |
+| Compiler, proofs or distribution | [Full acceptance](#full-acceptance) — `GOWORK=off go run ./cmd/koto-validate -timeout 2h` |
+| Multiplayer host or transport | [Include the lobby](#multiplayer-host) by adding `-lobby`, `-lobby=tcp` or `-lobby=sess` to full acceptance. |
+| A particular runtime behavior | Run the [focused checks](#running-acceptance) below to inspect a single scenario. |
+
+Static checks need no Lean installation. Full acceptance requires the [pinned Lean toolchain](lean-toolchain), a native Go target with race detection and a C compiler. The example allows two hours for subprocesses. The validator defaults to ten minutes. [Timeouts and environment](#options-and-environment) · [Troubleshooting](#troubleshooting)
 
 ## Executable release contract
 
 | Surface | What Lean checks | What the host or toolchain supplies |
 |---|---|---|
+| [Recurring roles](realization/roles.md) | Normalized turn contracts, reentry invariants, the exact set of safe resume rows and preservation of a linked period across local changes. | Nominal schemas and their bit representation, route inference, host commitments and custody. [Live series](examples/penalty-kick/series/play.mjs) · [Cross-target demo](examples/beacon/README.md) |
 | Finite sequencing (`F_seq`) | Typed send, receive, close and release, the exact residual and lowering, and an additive logical action cost. | Source parsing and encoding, the Go call recognizer, and the meaning of each host commitment. [Compiler contract](compiler.md#evidence-and-trust-boundary) |
 | Finite branching (`F_branch`) | All-arm source typing, Boolean specialization, runs under the same replies and exact branch returns. | The frontend encodes the source. The host supplies the observed replies and preserves uncommitted work. [Branch correspondence](realization/branching.md#control-graph-and-proofs) |
 | Typed joins | Both arms supply the continuation's scalar values and owned resources. Reuse of a continuation preserves the operations on each path, including the identity and order of releases. | The physical binding must identify the corresponding owners. [Join rules](realization/branching.md#passing-arguments-to-a-common-continuation) |
@@ -16,94 +26,184 @@ For one framed sender, Lean follows the accepted receipt across worker handoffs 
 
 ## Running acceptance
 
-GitHub Actions checks pushes and pull requests to `main`, tags beginning with `v`, and manual runs. The Go 1.27 and stable Go jobs vet and race-test the compiler and multiplayer host, check the pinned Lean proofs, and run all four shot and dive combinations through the generated Go referee. [Penalty kick](examples/penalty-kick/README.md) · [CI workflow](.github/workflows/ci.yml)
+For a focused run, choose [membership changes](#membership-changes), [queue capacity](#queue-capacity), [scoreboard history](#scoreboard-history), [native targets](#native-targets), the [multiplayer host](#multiplayer-host) or [live replacements](#live-replacements). The scripts that invoke `koto` directly expect the [CLI](README.md#installation) on `PATH`.
 
-The Go 1.27 job runs 32 lobby rooms over pipes. The stable job runs the same rooms over loopback TCP and executes all five targets. It installs TypeScript and requires the generated endpoints to pass strict type checking. Both jobs replay recorded calls against the inferred protocol after a lost acknowledgment and a worker handoff.
+### Membership changes
 
-The native runtime job uses the Atomix Go toolchain selected by the framed example’s urex release. It runs the generated and handwritten senders on a Linux 6.18+ io_uring socket and replays 32 rooms over bounded session queues. A separate job checks the receipt proof against the same urex sources and publishes `framed-receipt-proof`. Tag and manual runs download that artifact on a fresh runner and replay it with the pinned Lean kernels. [Framed sender and replay instructions](examples/framed/README.md#check-the-receipt-proof)
+The [discovery tests](realization/discovery.md) compare small rosters with individual assignments. They enumerate every choice of waits between two withdrawals and two publications, then check the order in which changes become visible.
 
-On branch pushes and pull requests, the proof audit checks that the library passes and that an unapproved axiom or a missing theorem fails. Tags and manual runs exercise the same controls through the full standalone validator, including the TCP lobby.
+```sh
+KOTO_REQUIRE_LEAN=1 go test -timeout 30m -count=1 -run 'Test(Discovery|Handoff)' ./internal/link ./cmd/koto
+sh examples/gallery/play.sh
+```
 
-The native target probes execute every address in a Boolean branching
-endpoint and a Unit endpoint, including pending replies, both received bits,
-terminal values, resource indices and invalid addresses. Select installed
-toolchains by extension. Go, C++17, a .NET SDK and Node with TypeScript
-stripping and WebAssembly support cover all five targets. When `tsc` is on
-`PATH`, the TypeScript probe also checks both endpoints with `--strict` and
-`--noUncheckedIndexedAccess`.
+- **Which change can happen next?** The tests compare every ordered subset of four distinct events with direct checks at each prefix. For each legal log, they try every pending event and compare the accepted extensions with [the enabled list](realization/discovery.md#what-can-the-host-do-next). Lean must reject an already visible change on that list.
+- **Does the proof describe this log?** The tests alter proofs and input bytes. In the [file replay](realization/discovery.md#replay-the-log-in-lean), they replace a file and its embedded bytes together. Lean must reject both a different legal log of the same length and a changed departure rule.
+- **Can the host enforce the order?** The gallery script compiles the visitor and guide, enforces the checked waits and replays both the visible changes and the native host polls. For up to 64 required withdrawals, the [gallery proof](examples/gallery/Admission.lean) characterizes exactly the orders possible with truthful local notices and a single 64-bit mask. The native test exercises stale, duplicate and reordered notices and checks allocations in the update loop.
 
-The same suite probes a closed identity utility and a higher-order
-body with a repeated callback and an unused declaration. It checks
-return identity, callback order, propagation of fresh answers and a
-host exit inside the second call. The C++ probe moves an exclusively
-owned pointer through the sequence. The WebAssembly probe also runs a
-module with two calls exchanged and another with an altered import name.
-The byte decoder reports the first module's changed order and rejects
-the second module's import table. The binding probe installs one named
-callback at two imports, leaves an uncalled import free and checks a
-conflicting request at a repeated slot. A separately encoded module
-uses five-byte integer fields and carries metadata before, between and
-after its standard sections. The native engine executes its calls and
-the certificate checks the original file, including its metadata.
-The identity probe instantiates a module with no import section and
-checks that it returns the caller's exact reference. A companion for
-that file rejects the encoding with an explicit empty import vector.
-[Utility probes](examples/targets/utility_test.go)
+### Queue capacity
+
+The [relay](realization/roles.md#when-everyone-sends-first) compares three minimal queue layouts and one stalled layout against generated Go machines and WebAssembly images. The Node.js run changes capacity during play. The shell script exercises the Go hosts on session queues.
+
+```sh
+node examples/relay/play.mjs
+sh examples/relay/sessions.sh
+KOTO_REQUIRE_LEAN=1 go test -count=1 -run '^TestRecurringFIFO$' ./internal/link
+KOTO_REQUIRE_LEAN=1 go test -count=1 -run '^TestPool' ./internal/link
+```
+
+The FIFO test checks the [baton proof](examples/relay/testdata/Baton.lean) against the generated certificate. It explores every reachable position for one to three turns with zero to three slots per route. Lean must reject changes to a peer, direction or capacity.
+
+The shared pool tests compare progress with exhaustive schedules. The Go driver exercises three decisions a host makes while a participant is paused.
+
+| Scenario | What the host needs | What the driver checks |
+| --- | --- | --- |
+| [Gates](realization/roles.md#when-a-player-pauses) | A local plan names the queue, direction and admission test for each bit. | Across 300 pauses, the host checks phases, depths and spare slots at each installation. A pending send at the old queue width succeeds when retried after the worker grants the spare. |
+| [Detour](realization/roles.md#when-one-queue-is-insufficient) | When the depth of the queue to Cy leaves the decision open, Ada checks whether her queue to Bo is empty. | The driver runs 300 pauses. The linker tests check the rule at every cut and reject changes to the route or threshold interval. |
+| [Finals](realization/roles.md#one-comparison-for-several-players) | With six slots the rule compares one depth. With seven, it compares a sum of two depths. | The driver runs 300 pauses for each budget. Across the two budgets it installs the rule at five different cuts and checks every mark delivered to Board. |
+
+A separate [ring test](internal/link/pool_test.go) checks two capacities. With five slots, a player needs the worker’s spare count. With six slots, a comparison on the incoming queue suffices.
+
+The tests recompute total occupancy for every proposed send. For each enabled move they compare the rendered plan with the graph’s change in depth, advance in phase and withheld keys. Lean must reject a missing parent, a cycle in the discovery tree, a wrong actor or row offset, and edits to the graph, admission rule or least threshold.
+
+Every withheld move needs a reachable example where it loses progress. Replacing that example with an optimal or disabled move at the same local observation must fail. Replay must also reject a missing permission, a changed route or a losing move with a different spare count. The tests cover a budget for which no sum works and a prefix where the exact depth suffices but a comparison fails.
+
+### Scoreboard history
+
+Full acceptance checks the [memory bound for a pending change](examples/penalty-kick/series/Memory.lean). To reproduce the [scoreboard experiment](realization/role-memory.md) separately, run the following with Node.js and `koto` on `PATH`.
+
+```sh
+lake build Proof.Audit
+lake env lean -DwarningAsError=true examples/penalty-kick/series/Memory.lean
+node examples/penalty-kick/series/memory.mjs
+```
+
+The last command derives the tables and runs the WebAssembly peers. It checks the score at every cut of all 256 eight-verdict histories, then exercises three cancellation policies. The [CLI test](cmd/koto/history_test.go) separately changes a successor tag in a proof and checks that Lean rejects it.
+
+### Native targets
+
+Select the installed toolchains by extension. To run all five, use Go, a C++17 compiler, a .NET SDK and a version of Node.js that supports TypeScript type stripping and WebAssembly.
 
 ```sh
 GOWORK=off KOTO_NATIVE_TARGETS=go,hpp,cs,ts,wasm go test -count=1 -timeout 90m ./examples/targets
 ```
 
-The core gate also checks principal constructor inference and three fifteen-role
-lobby manifests, including one with half its peer names supplied. To include the native
-application, run
-`GOWORK=off go run ./cmd/koto-validate -lobby -timeout 2h`. This additionally
-checks four generated hosts, runs the vendored application under the race
-detector and compares per-role wire frames against the Lean predictions with
-handoff enabled and disabled. An additional mixed-vote run loses each table’s first receive acknowledgment and retries the spent ticket. It repeats the mixed vote after installing all
-four machines from portable images, including the referee derived from its
-two ballot handlers and final release frame. Core acceptance also replays the saved echo
-image, traces it, and requires independent Lean rejection of a changed return.
-[Multiplayer example](examples/lobby/README.md) · [IR replay](realization/endpoint-ir.md)
+The [endpoint probes](examples/targets/target_test.go) visit every address in a Boolean branching endpoint, a Unit endpoint and a recurring keeper. They cover pending replies, both received bits, terminal values, resource indices and invalid addresses. When `tsc` is on `PATH`, the TypeScript probe also checks all three programs with `--strict` and `--noUncheckedIndexedAccess`.
 
-Select `-lobby=tcp` for loopback TCP or `-lobby=sess` with the Go 1.27+ Atomix
-compiler for bounded session queues. Plain `-lobby` uses pipes. The selected
-transport runs the same source and portable-image predictions, including
-worker handoff. The TCP gate also moves each table after it has read a
-ballot and before it writes the receipt. It checks unanimous and split votes
-against the link results and counts the bytes actually sent. The race suite
-replays the proof for a ballot that spans several polls.
-[Waiting for a receipt](examples/lobby/README.md#waiting-for-a-receipt) · [Session transport](examples/lobby/README.md#bounded-session-transport)
+The [utility probes](examples/targets/utility_test.go) exercise a closed identity function and a higher-order body that calls one callback twice and leaves a declaration unused. They check return identity, callback order, propagation of fresh answers and a host exit inside the second call. The C++ probe moves an exclusively owned pointer through the sequence.
 
-The native lobby gate records all polls in the inferred room with a lost
-worker reply. The TCP gate also records the mixed and unanimous rooms with
-a forced yield after every byte. Lean independently reads the captured files
-and checks the source calls, releases, returns and joint call intervals.
-[Recorded-room replay](examples/lobby/README.md#checking-a-recorded-room)
+The WebAssembly tests check the original bytes as well as the behavior of the loaded module.
 
-The race suite replays FIFO certificates for idle rooms, undelivered messages,
-portable endpoints and the eight-desk ring. With `-lobby=sess`, the validator
-compiles both ballot policies. It checks 32 rooms that start with twelve
-slots and 32 that resize to eight slots while the deciding votes are in flight.
-It also checks two live-cut reports against the installed roles. In 32 stopped
-rooms it observes the send made possible by adding a slot. In 32 rooms that
-have published their deciding votes, the successor worker moves those votes
-from forty slots into eight and checks each desk's return. Another 32
-rooms collect progress reports before handoff. They check the change with
-both empty queues and deciding ballots still in transit.
-[Ballot ring](examples/lobby/README.md#moving-a-queue-slot)
+| Input | Expected result |
+| --- | --- |
+| Two calls exchanged or one import renamed | The engine executes both modules. The decoder reports the changed order in the first and rejects the second import table. |
+| One callback bound to two imports | An uncalled import may remain free. Conflicting requests for a repeated slot fail. |
+| Five-byte integer fields and metadata before, between and after standard sections | The engine executes the calls. The certificate checks the original file, including metadata. |
+| Identity module without an import section | The module returns the caller’s exact reference. Its proof rejects an encoding with an explicit empty import vector. |
 
-To exercise a change of endpoint code while votes are in flight, run the
-following gate from the repository root. It compiles both referee policies
-and the candidate player, derives the report conditions from the installed
-role files, and compares every participant's messages and return with the
-original room under the Go race detector. The player case installs from
-its sibling's report. `KOTO_PROOF_TIMEOUT` sets the limit for each fresh
-certificate build. [Running role changes](examples/lobby/revision.sh)
+### Multiplayer host
+
+Full acceptance checks principal constructor inference and three fifteen-role lobby manifests, including one with half its peers named. It also replays and traces the [saved echo image](realization/endpoint-ir.md) and requires Lean to reject an altered return independently.
+
+To include the [native lobby](examples/lobby/README.md), choose one transport. The validator runs the selected lobby checks within the same time budget as the rest of full acceptance.
+
+```sh
+GOWORK=off go run ./cmd/koto-validate -lobby -timeout 2h
+```
+
+| Option | Transport | Additional exercise |
+| --- | --- | --- |
+| `-lobby` or `-lobby=pipe` | Pipes | Compare each worker’s messages and results with the linked room. |
+| `-lobby=tcp` | Loopback TCP | Move a table between reading a ballot and writing the [receipt](examples/lobby/README.md#waiting-for-a-receipt). Compare unanimous and split votes with the linked results and count the bytes sent. |
+| `-lobby=sess` | [Bounded session queues](examples/lobby/README.md#bounded-session-transport) | Compile both ballot policies and exercise queue resizing and handoff in the [ballot ring](examples/lobby/README.md#moving-a-queue-slot). |
+
+Every transport checks four generated hosts and runs the vendored application under the race detector. With handoff both enabled and disabled, the test compares each role’s wire frames with the Lean predictions. A mixed vote loses each table’s first receive acknowledgment and retries the spent ticket. The test repeats that vote with all four machines installed from portable images, including the referee derived from two ballot handlers and a final release frame.
+
+The validator records every poll in the inferred room with a lost worker reply. The TCP run also records the mixed and unanimous rooms, forcing a yield after each byte. Lean independently reads the [recordings](examples/lobby/README.md#checking-a-recorded-room) and checks the source calls, releases, returns and joint call intervals. The race suite replays the proof for a ballot that spans several polls.
+
+The race suite also replays FIFO certificates for idle rooms, undelivered messages, portable endpoints and the eight-desk ring. The session run includes 32 rooms for each of these scenarios.
+
+1. Start with twelve slots.
+2. Resize to eight slots while the deciding votes are in flight.
+3. Add one slot to a stopped room and observe the send it enables.
+4. Move published votes from forty slots into eight at a successor worker and check every desk’s return.
+5. Collect progress reports before handoff. Check the change with empty queues and with deciding ballots still in transit.
+
+The third and fourth scenarios check two reports against the installed roles at the point of change.
+
+### Live replacements
+
+To change endpoint code while votes are in flight, run the scripts below from the repository root with Go 1.27+ and the pinned Lean toolchain. `KOTO_PROOF_TIMEOUT` sets the limit for each fresh certificate build.
 
 ```sh
 KOTO_PROOF_TIMEOUT=30m sh examples/lobby/revision.sh sess
+KOTO_PROOF_TIMEOUT=30m sh examples/lobby/views.sh
+KOTO_PROOF_TIMEOUT=30m sh examples/lobby/resize.sh
 ```
+
+| Script | What to check |
+| --- | --- |
+| [Role changes](examples/lobby/revision.sh) | Compile both referee policies and the candidate player. Derive the conditions for a switch from the installed role files. Compare each participant’s messages and return value with the original room under the Go race detector. A report from the player’s sibling permits the player change. |
+| [Regional reports](examples/lobby/views.sh) | For the original six images, check reachability of every combination of table votes. Derive the least regional reports for two revisions and test every pattern of eight player votes. |
+| [Shared queue guard](examples/lobby/resize.sh) | Compile four ballot roles, check the snapshot guard and derive a three-valued report for [ordered reads](examples/lobby/README.md#can-the-host-skip-the-player-report). |
+
+The queue guard has an independent Go replay. It enumerates legal prefixes and every pair of sample times on each prefix. It compares reachability, growth and retirement with Lean for all 225 combinations of version, sampling rule and count pair. It exercises the generated report at zero, one, two and the largest unsigned width.
+
+### Regional reports and changes of order
+
+The regional script checks all 15 nonempty admission policies at the last table and plays the 768 rounds that require no regional reports. Lean checks the effect of authorized queue changes through the last release. The script also checks new rosters after two or three table exchanges, including the cases where the owner must supply a fresh vote.
+
+For [optional reports](examples/lobby/README.md#who-can-stay-silent), `views.sh` checks all nine role images, compiles the reports for every admission policy and replays both revisions on bounded sessions. The Go test checks each immediate answer and each wait against the admitted player choices. It also checks the original game messages and returns. The proof of arbitrary finite delay runs independently of the session replay.
+
+The same script links the [two roster layouts](examples/lobby/README.md#why-read-table-four-before-table-three). It tests the two-state observer against the original game on all 256 player choices, including 64 with an unused invitation. The [Lean example](examples/lobby/testdata/views/Attendance.lean) checks every legal interleaving and preservation under authorized changes of FIFO capacity. The session test keeps capacities fixed.
+
+The [six-table test](examples/lobby/testdata/views/order_test.go) links thirteen more rooms. It plays each of the 4,096 lineups in the full room, two fixed orders and three live changes of order. For each single change it compares four observer designs on the same votes. The owner can change only future reads between settled polls. The test checks the generated programs, labels, transition tables and [transfer tables](examples/lobby/testdata/views/LiveOrder.lean), then compares the surviving peers’ messages and results with the full room.
+
+Reading table three before table six changes [what the observer needs](examples/lobby/README.md#what-does-one-extra-ordering-rule-cost). The [fixed-order proof](examples/lobby/testdata/views/SixTables.lean) rules out the original combination of two waiting states and three symbols. The host can keep two states by using four symbols, or keep three symbols by using three states.
+
+For [repeated changes](examples/lobby/testdata/views/repeated_test.go), the script checks two price schedules, three initial observers and all 4,096 lineups. The [transfer tables](examples/lobby/testdata/views/OrderTables.lean) have 30 base entries and four alternatives per price schedule. The test checks the length of each row.
+
+- In 24,576 rooms the owner takes every directed edge at each of the three switch points, then makes two more changes before reading again.
+- Eight more rooms finish after a short path. With only table six absent, the referee switches from the bit to the modular counter directly or through the four-state counter. With both optional tables absent, the referee switches from the modular counter to either other observer. Each of these rooms must reject.
+
+The proof of [installed changes](examples/lobby/testdata/views/OrderRoom.lean) covers arbitrary finite histories. The session test exercises these particular paths through the generated tables.
+
+### Replay the supporting proofs
+
+The standalone validator checks three groups of claims.
+
+- **Participation.** [Which inputs can occur](examples/port-support.lean), [when a missing report matters](examples/optional-reports.lean) and [how participation affects memory](examples/participation.lean).
+- **Ordering.** [Which orders fit a joint budget](examples/lobby/testdata/views/Order.lean), [how to choose an order](examples/lobby/testdata/views/Precedence.lean), [which switch points can share an entry](examples/lobby/testdata/views/Switch.lean) and [where to place signals](examples/lobby/testdata/views/SignalCut.lean).
+- **Queues and partners.** [Which rooms can share queue decisions](examples/resize-equivalence.lean), [which partners are legal](examples/exchange-support.lean) and [what later exchanges require](examples/replanning.lean).
+
+To check these examples separately, run `lake build Proof.Audit` first. The following commands use the pinned toolchain.
+
+```sh
+lake env lean -DwarningAsError=true examples/port-support.lean
+lake env lean -DwarningAsError=true examples/optional-reports.lean
+lib=.lake/build/lib/lean
+lake env lean -DwarningAsError=true -o "$lib/Participation.olean" examples/participation.lean
+lake env lean -DwarningAsError=true -o "$lib/Order.olean" examples/lobby/testdata/views/Order.lean
+lake env lean -DwarningAsError=true examples/lobby/testdata/views/Precedence.lean
+lake env lean -DwarningAsError=true examples/lobby/testdata/views/Switch.lean
+lake env lean -DwarningAsError=true examples/lobby/testdata/views/SignalCut.lean
+lake env lean -DwarningAsError=true examples/resize-equivalence.lean
+lake env lean -DwarningAsError=true examples/exchange-support.lean
+lake env lean -DwarningAsError=true examples/replanning.lean
+```
+
+## Continuous integration
+
+The [CI workflow](.github/workflows/ci.yml) runs on pushes and pull requests to `main`, tags beginning with `v` and manual requests. Both Go jobs vet and race-test the compiler and multiplayer host, check the pinned Lean proofs and run all four [shot and dive combinations](examples/penalty-kick/README.md) through the generated Go referee. They replay recorded calls against the inferred protocol after a lost acknowledgment and a worker handoff.
+
+| Job | What it exercises |
+| --- | --- |
+| Go 1.27 | Runs 32 lobby rooms over pipes. |
+| Stable Go | Runs the same rooms over loopback TCP and executes all five targets. Checks TypeScript in strict mode, plays [400 kicks with live changes](realization/roles.md#changing-implementations-during-play) and changes relay capacity during play in WebAssembly. |
+| Native runtime | Uses the Atomix Go toolchain selected by the framed example’s urex release. Compares generated and handwritten senders on a Linux 6.18+ io_uring socket, replays 32 rooms over bounded session queues and runs the gallery and relay scripts. |
+| Receipt proof | Checks the receipt proof against the same urex sources and publishes `framed-receipt-proof`. Tag and manual runs [replay the artifact](examples/framed/README.md#check-the-receipt-proof) with the pinned Lean kernels on a fresh runner. |
+
+On branch pushes and pull requests the proof audit checks that the library passes and that an unapproved axiom or missing theorem fails. Tags and manual runs exercise the same controls through full standalone acceptance, including the TCP lobby.
 
 ## Go statement coverage
 
@@ -118,137 +218,80 @@ go -C examples/lobby tool cover -func=/path/to/lobby.cover
 
 ## A Pending Exception
 
-The pending-exception example checks the difference between exposing an
-operation, answering it and disposing of its saved close. Run its nine
-theorems and transitive axiom checks from the repository root with the
-pinned toolchain. [Example](examples/suspension.lean)
+The pending-exception example checks the difference between exposing an operation, answering it and disposing of its saved close. Run its nine theorems and transitive axiom checks from the repository root with the pinned toolchain. [Example](examples/suspension.lean)
 
 ```sh
 lake build Proof.Audit
 lake env lean -DwarningAsError=true examples/suspension.lean
 ```
 
-With the same built library, run
-`lake env lean -DwarningAsError=true examples/environment.lean` to
-check the open-environment criterion and its single-message witness.
-[Observable inputs](examples/environment.lean)
+With the same built library, run `lake env lean -DwarningAsError=true examples/environment.lean` to check the open-environment criterion and its single-message witness. [Observable inputs](examples/environment.lean)
 
-Standalone acceptance checks all three examples. To run the consumer
-test and its source typing witness separately, use
-`lake env lean -DwarningAsError=true examples/indices.lean`.
-[Proof and separating sender](examples/indices.lean)
+Standalone acceptance checks all three examples. To run the consumer test and its source typing witness separately, use `lake env lean -DwarningAsError=true examples/indices.lean`. [Proof and separating sender](examples/indices.lean)
 
 ## Static Check
 
-For documentation-only changes:
+Run the static check after editing documentation or formatting.
 
 ```bash
 GOWORK=off go run ./cmd/koto-validate -static
 ```
 
-This checks Go and Koto source formatting, inline Markdown links, local file/heading targets,
-closed code fences, and reachability of every Markdown document from README.
-It needs no Lean installation. Link targets must belong to the checked file
-selection; excluded metadata or caches cannot satisfy them. Absolute paths
-and links outside the distribution are rejected. The checker follows this
-repository's Markdown conventions; it is not a general CommonMark parser and
-does not fetch external URLs.
+The validator checks Go and Koto source formatting, closed code fences and reachability of every Markdown document from the README. It checks inline links to local files and headings one line at a time. Keep each link’s label and destination on the same source line so the validator can see it.
 
-Heading anchors use the first available numeric suffix when names collide,
-including collisions with numbered headings. Custom HTML anchors remain link
-targets and do not affect automatic heading numbering, following
-[GitHub's section-link rules](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#section-links).
+Targets must belong to the checked distribution. The validator rejects absolute paths and paths outside the distribution. Excluded metadata and caches cannot satisfy links. External URLs are never fetched. This check follows Koto’s Markdown conventions and covers a subset of CommonMark.
+
+Heading anchors use the first available numeric suffix when names collide, including collisions with numbered headings. Custom HTML anchors remain link targets and do not affect automatic heading numbering, following [GitHub's section-link rules](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#section-links).
 
 ## Full Acceptance
 
-For implementation, proof, or distribution changes, use a native race-enabled
-Go target with its C compiler and the exact toolchain in
-[lean-toolchain](lean-toolchain) already installed:
+Run full acceptance after changing an implementation, a proof or a distribution. Install the exact version in [lean-toolchain](lean-toolchain) and use a native Go target with race detection and a C compiler.
 
 ```bash
-GOWORK=off go run ./cmd/koto-validate
+GOWORK=off go run ./cmd/koto-validate -timeout 2h
 ```
 
-The command copies the distribution into a temporary directory, excluding
-`.git`, `.lake`, and `.beam` entries within it, including linked-worktree `.git`
-files. Static checking uses the same file selection. Both reject remaining
-symlinks and special files before reading their contents.
+The command copies the distribution into a temporary directory, excluding `.git`, `.lake`, and `.beam` entries within it, including linked-worktree `.git` files. Static checking uses the same file selection. Both reject remaining symlinks and special files before reading their contents.
 
-The temporary directory must be outside the source tree, including after
-resolving symlinked path ancestors. If TMPDIR points inside the distribution,
-set it to an external directory before running acceptance; nested staging is
-rejected before copying any source files.
+Keep the temporary directory outside the source tree. The validator resolves symlinks in parent directories and rejects a nested staging directory before copying any files. If necessary, set `TMPDIR` to an external directory.
 
-The gate then runs:
+The validator runs the checks in this order.
 
-1. Go/Koto formatting and local documentation checks. Koto formatting checks
-   frontend syntax; it does not imply source typing or proof acceptance.
-2. Module identity through `go mod edit -json`, which parses the staged
-   `go.mod` without rewriting it. The module must be `code.hybscloud.com/koto`;
-   comments, directive order, and quoted paths follow Go's module syntax.
+1. Go/Koto formatting and local documentation checks. Koto formatting checks frontend syntax; it does not imply source typing or proof acceptance.
+2. Module identity through `go mod edit -json`, which parses the staged `go.mod` without rewriting it. The module must be `code.hybscloud.com/koto`; comments, directive order, and quoted paths follow Go's module syntax.
 3. `go vet ./...`.
 4. `koto doctor -json` for installed Go and pinned Lean/Lake availability.
 5. `go test -race -count=1 ./...` with Lean required and the remaining validation time as the test timeout. CLI tests pass their remaining test budget to each fresh proof build.
 6. `koto infer` on a pair of injections and `koto check -json` on the sequencing and branching examples.
 7. `koto verify` on both saved compiler examples and `koto ir -check` on the saved echo image and proof against its current source.
-8. `koto trace` on cancellation, release through an owned local, branching receives, and the checked release table for a pending two-buffer borrower.
-   The gate also specializes the [pure utility](examples/pure.md), rechecks the emitted result and proof, and compares the projected argument and two removed calls with the expected output.
+8. `koto trace` on cancellation, release through an owned local, branching receives, and the checked release table for a pending two-buffer borrower. The gate also specializes the [pure utility](examples/pure.md), rechecks the emitted result and proof, and compares the projected argument and two removed calls with the expected output.
 9. `koto target` generates a WebAssembly module from the saved echo image and rechecks it with its Lean companion. The race suite executes the two finite target examples with Go when no other native toolchains are selected. Source-refinement tests check the supported Go operations and require Lean rejection of altered inputs.
 10. `koto relocate` verifies the true branch of the revised echo, derives its nine-row resume table and rechecks the saved files. Tests cover converging paths, a changed future return, a wrong path to an equal continuation, substituted source bytes, edits to either saved artifact and a host that embedded a different table.
 11. `koto link` on two multiplayer vote outcomes with explicit and inferred wiring. The validator compares the checked participant digests, returns and messages of the two mixed-vote manifests. The optional `-lobby` gate also checks the native Go realizations and transferred workers.
 
-The FIFO tests check how a host can choose individual queue widths from
-delayed reports. The Lean replay includes a stopped room, an increase that
-would enable a waiting sender, and a wide queue whose roles can send only
-two messages. It also checks that turns on other lanes can run while a
-worker holds a queue for transfer. The `-lobby=sess` gate exercises these
-moves with the compiled eight-desk ballot. [Reading a monitor](realization/linking.md#choosing-a-width-after-the-reports-arrive)
+The FIFO tests check how a host can choose individual queue widths from delayed reports. The Lean replay includes a stopped room, an increase that would enable a waiting sender, and a wide queue whose roles can send only two messages. It also checks that turns on other lanes can run while a worker holds a queue for transfer. The `-lobby=sess` gate exercises these moves with the compiled eight-desk ballot. [Reading a monitor](realization/linking.md#choosing-a-width-after-the-reports-arrive)
 
-The test suite checks fresh standalone Lean inputs, the transitive axiom audit,
-rejection of invalid proof claims, source/target recognition, host bindings,
-artifact tampering, source/loan traces, false final-state rejection, and
-generated/direct execution correspondence. It also checks formatter round trips,
-comment preservation, no-write rejection, help without toolchains, and JSON
-reports. Reports with polling budgets also check exact credit and bounds, including
-bounds larger than 64 bits; altered counts, credit, and wrapped bounds must
-fail Lean checking. An absent
-pinned Lean toolchain fails acceptance. Go workspace, automatic toolchain
-selection, proxy downloads, user GOENV, and caller GOFLAGS are disabled in
-child checks; version-control stamping is explicitly disabled because the copy
-has no repository metadata. The validator omits the checkout’s `.lake` directory.
-Go and Lake can reuse their local build artifacts. Each endpoint check runs Lean
-on its own certificate. The validator removes the temporary copy when it finishes.
+The suite checks standalone Lean inputs, the transitive axiom audit, rejection of invalid claims, source and target recognition, host bindings, artifact tampering and agreement between generated and direct execution. It checks source actions against loans and rejects false final states. It also covers formatter round trips, comment preservation, rejection without writes, help without toolchains and JSON reports.
 
-`PASS static` confirms only formatting and documentation checks. Full success
-ends with `PASS standalone acceptance: ...`. A failure stops the gate. For a
-subprocess failure, inspect the last `RUN` line and its diagnostic.
+For polling budgets, the tests check the exact credit and bounds, including values larger than 64 bits. Lean must reject altered counts, changed credit and bounds that wrap around.
+
+The pinned Lean toolchain must already be installed. Child checks disable Go workspaces, automatic toolchain selection, proxy downloads, user `GOENV` and caller `GOFLAGS`. The copy has no repository metadata, so the validator disables version-control stamping. It excludes the checkout’s `.lake` directory. Go and Lake can reuse local build artifacts. Each endpoint check runs Lean on its own certificate. The validator removes the temporary copy when it finishes.
+
+`PASS static` confirms only formatting and documentation checks. Full success ends with `PASS standalone acceptance: ...`. A failure stops the gate. For a subprocess failure, inspect the last `RUN` line and its diagnostic.
 
 ## Options and Environment
 
-`-root directory` selects another Koto distribution in either mode. The full
-gate's `-timeout` defaults to `10m` for the combined subprocess phase after
-copying and static checks. Captured-pipe cleanup allows up to one additional
-second per subprocess. Cancellation targets the immediate subprocess; its
-descendants may continue. See [timeout behavior](tooling.md#timeouts).
-Each Go test command and each Koto command launched by the validator receives
-the time remaining before the same deadline.
+Use `-root directory` to select another Koto distribution in either mode.
 
-`-h` and `--help` print usage to standard output and exit successfully without
-reading the distribution or starting tools. Invalid flags, positional arguments,
-and nonpositive timeouts fail with status 1 and a diagnostic on standard error
-before validation begins. A built validator can run `-static` without Go or Lean
-on PATH; the full gate requires both. See [developer tools](tooling.md) for building
-the binary and selecting a source distribution from another directory.
+Full acceptance starts one deadline after copying the source and completing static checks. The default is `-timeout 10m`. Each Go test command and each Koto command launched by the validator receives only the time left before that deadline. For a longer run, set `-timeout` on `koto-validate` itself.
 
-Acceptance leaves original source and saved artifacts unchanged. Successful
-working-tree checks do not establish that all files have been included in a
-published distribution.
+The validator allows up to one additional second per subprocess to close captured output pipes. Cancellation targets the immediate subprocess. Descendants may continue running. [Timeout behavior](tooling.md#timeouts)
 
-The saved example evidence identifies Linux/amd64. On another native target,
-first regenerate it with the [compile command](examples/compiler/README.md#run)
-under that target. Verification deliberately rejects mismatched environments.
-This gate does not run urex or claim real-kernel, network, timing, or general
-physical-cost validation.
+`-h` and `--help` print usage to standard output and exit successfully without reading the distribution or starting tools. Invalid flags, positional arguments, and nonpositive timeouts fail with status 1 and a diagnostic on standard error before validation begins. A built validator can run `-static` without Go or Lean on PATH; the full gate requires both. See [developer tools](tooling.md) for building the binary and selecting a source distribution from another directory.
+
+Acceptance leaves original source and saved artifacts unchanged. Successful working-tree checks do not establish that all files have been included in a published distribution.
+
+The saved example evidence identifies Linux/amd64. On another native target, first regenerate it with the [compile command](examples/compiler/README.md#run) under that target. Verification deliberately rejects mismatched environments. This gate does not run urex or claim real-kernel, network, timing, or general physical-cost validation.
 
 ## Troubleshooting
 
@@ -258,5 +301,5 @@ physical-cost validation.
 | `staging directory must be outside source` | Set `TMPDIR` to a directory outside the selected distribution, including after resolving symlinks. |
 | `distribution entry must be a regular file` | Check the named entry. Supply regular files and directories in the distribution; selected symlinks and special files are rejected. |
 | `required toolchain ... is not installed` | Run in an environment with the exact version in `lean-toolchain`; the gate does not install it. |
-| A test reaches its 300-second limit | Inspect the stalled test and its subprocess output. The incomplete run supplies no acceptance evidence. |
+| A command times out | Check the last `RUN` line and its subprocess output. For a standalone run, review the [shared deadline](#options-and-environment). For a direct `go test` run, check its own `-timeout`. A partial run cannot establish acceptance. |
 | `evidence mismatch: ...` | Review the named changed input and follow the [compiler recovery guidance](compiler.md#diagnostics). Regenerate the saved example for the current native target when required. |

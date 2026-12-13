@@ -1,0 +1,9 @@
+role Echo {
+  session !Bool.?Bool.repeat;
+  start Follow(false);
+  state Follow(last: Bool) {
+    send last;
+    recv Bool as gate;
+    become Follow(gate);
+  }
+}

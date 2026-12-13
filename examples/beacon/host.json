@@ -1,0 +1,9 @@
+{
+  "package": "beacon",
+  "machine": "Referee",
+  "host": "Host",
+  "methods": {
+    "recv.bool": "ReceiveBool",
+    "send.bool": "SendBool"
+  }
+}

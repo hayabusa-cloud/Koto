@@ -1,13 +1,25 @@
 # Koto — Systems Contracts and Realizations
 
-Koto expresses systems behavior and the obligations of realizing it. Its calculus supplies typed terms, effects, ownership, sessions, operational semantics, and laws for composition and execution.
+Koto describes a protocol one participant at a time. A local program says what the participant can observe, which messages it exchanges and which resources it owns. Linking the programs lets you check what the participants can do together.
 
-Koto sits above the `urex` asynchronous I/O runtime and targets Go by default. [Systems architecture](architecture.md)
+Consider a [penalty kick](examples/penalty-kick/README.md). The striker sends a direction and waits for a verdict. The keeper follows the same protocol. Only the referee needs the scoring rule. You can check the referee before either player exists, then link the three and inspect both replies.
 
-The organizing interfaces are [contracts, realizations and live transitions](realization/contract.md).
-They connect the calculus to host resources, conditional time and direct
-execution cost. Their general preservation obligations remain research targets;
-the checked fragments below provide concrete starting points.
+The [systems architecture](architecture.md) separates three questions. What does each participant promise? How does a host carry out that promise? What must survive a change of implementation while a message is in flight? The [realization interface](realization/contract.md) states the corresponding obligations for behavior, resources, timing and cost. General preservation across all implementations remains an open proof obligation.
+
+## From one kick to a match
+
+In a [series of kicks](realization/roles.md), each player remembers one bit of state, the side chosen for the next kick. The keeper changes sides after a goal. The striker changes sides after a save. Run these commands from the repository root with [Koto and Lean installed](README.md#installation).
+
+```sh
+koto check -timeout 30m -json examples/penalty-kick/series/keeper.koto
+koto link -repeat examples/penalty-kick/series/series.json
+```
+
+The first report describes the keeper alone. Its two reachable entries (`reachable_entries`) correspond to left and right. Each turn contains two wire actions (`wire_actions_per_turn`), a send and a receive.
+
+The second report describes the match. Its `prefix` is empty and its `period` contains four kicks. All three programs return to their starting instructions after the fourth kick.
+
+That cycle follows from the players’ choices and the referee’s replies. The host still has to deliver the messages. A host that replaces the keeper mid-kick must also preserve the pending action and the decisions the keeper owes on future turns. [Live replacement](realization/roles.md#changing-implementations-during-play)
 
 ## Kernel
 
@@ -18,7 +30,7 @@ Obs[P,E] = P × Ctrl[E]
 Ctrl[E] = {ok, wouldBlock, errMore} ∪ {fail(e) | e ∈ E}
 ```
 
-The [kernel](kernel.md) defines the judgment; the [notation ledger](notation.md) defines each symbol. Compact `Σ` denotes the checked session transformer `Σ₀⇒Σ₁`, or an identity transformer where the surrounding rule permits it.
+Read the [kernel judgment](kernel.md) at role `r`. The term `e` has type `T` and visible operations `Δ`. It starts with owned resources `Θ` and leaves `Θ'`. The [notation ledger](notation.md) defines each symbol. The compact `Σ` stands for the checked session transformer `Σ₀⇒Σ₁`, or an identity transformer where the rule permits it.
 
 | Plane | Meaning |
 |-------|---------|
@@ -32,36 +44,31 @@ The [kernel](kernel.md) defines the judgment; the [notation ledger](notation.md)
 | `Obs` | Payload and endpoint control |
 | `Π` | Explicit control policy |
 
-These planes remain distinct. A translation between them requires a named rule and its premises.
+These planes remain distinct. For example, closing a session changes `Σ`. A buffer in `Θ` can still be owed to the caller after that close. Translating between planes requires a named rule and its premises. [Follow a buffer through an exchange](intake.md#follow-a-buffer-through-an-exchange)
 
 ## Scope
 
 The calculus combines typed values, computation polarity, algebraic operations and handlers, linear resources, role-local sessions, and explicit nonblocking outcomes. Target mappings must preserve the declared source contracts.
 
-The [property sheet](metatheory/properties.md) states soundness, scoped completeness, conservativity, consistency, and correspondence obligations. Completeness is limited to the declared finite fragment; a written theorem is not a checked proof.
+The [property sheet](metatheory/properties.md) states the obligations for soundness, completeness, conservativity, consistency and correspondence. Completeness is limited to the declared finite fragment. The [proof correspondence](correspondence.md) identifies the claims checked by Lean and the assumptions each one needs.
 
 ## Proofs and Realizations
 
-The [compiler](compiler.md) checks finite sequencing and
-[received-value branching](realization/branching.md). Both fragments have
-composition, resource framing, execution correspondence and conditional polling
-proofs. `koto compile` emits Go that calls a concrete host directly. `koto target`
-compiles the checked endpoint for a host-driven event loop in any of the five
-target formats. Each command produces a Lean certificate for the program.
-[Endpoint targets](realization/endpoint-ir.md#project-to-a-host-driven-target)
+The [compiler](compiler.md) checks finite sequencing and [received-value branching](realization/branching.md). Both fragments have proofs for composition, resource framing, execution correspondence and conditional polling bounds.
 
-[Checked specialization](realization/specialization.md) resolves named local
-values and Boolean decisions into a finite tree, checks every source arm, and
-preserves exact returned values. The branching model conservatively embeds
-sequencing, preserving admission, composition, polling depth and coupled
-execution. Parsing, encoding and Go/host execution retain explicit
-correspondence premises.
+Go is Koto’s default server target. The native `code.hybscloud.com` stack supplies asynchronous I/O through `urex`. Choose how the endpoint interacts with its host.
 
-The [coupled execution model](realization/execution.md) connects source actions
-to request lifetimes. `koto trace` checks a reported execution prefix and its
-exact residual obligations with Lean; a source return may leave requests live.
-The [proof requirements](rules/workflow/proofs.md) define toolchain pinning and
-acceptance. These results cover the named fragments; runtime mappings require
-their own correctness and performance evidence.
+| How the host runs the endpoint | Command | Example |
+| --- | --- | --- |
+| A Go host supplies concrete methods for the endpoint to call directly. | `koto compile` | [Framed sender on the `code.hybscloud.com/urex` runtime](examples/framed/README.md) |
+| A host asks for the next action and supplies its outcome. | `koto target` | [Go, C#, C++17, TypeScript and WebAssembly](realization/endpoint-ir.md#project-to-a-host-driven-target) |
+
+Both commands produce a Lean certificate. The [compiler contract](compiler.md#evidence-and-trust-boundary) explains which parts of the translation it covers.
+
+[Recurring roles](realization/roles.md) carry state across a repeated session. Each turn restores the next entry's invariant or closes and releases its resources. A finite graph can consequently support an unbounded sequence of interactions. The [Beacon referee](examples/beacon/README.md) remembers a winner through retries until the round expires.
+
+[Checked specialization](realization/specialization.md) resolves local values and Boolean decisions into a finite tree. It checks every source arm and preserves the exact return value for each input. The branching model embeds sequencing while preserving admission, composition, polling depth and coupled execution. Applying these results to a running program requires the parser, encoder, Go implementation and host to satisfy their correspondence assumptions.
+
+The [coupled execution model](realization/execution.md) connects source actions to request lifetimes. An endpoint can return while a request is still live. `koto trace` checks the reported events with Lean and identifies exactly which obligations remain. The [proof requirements](rules/workflow/proofs.md) define toolchain pinning and acceptance. Each runtime mapping needs its own correctness and performance evidence.
 
 Use the [repository index](INDEX.md) to navigate the specification and [Using Koto](intake.md) to apply it.

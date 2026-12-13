@@ -12,7 +12,12 @@ import (
 // Format normalizes source whitespace while preserving comments and token order.
 // It requires parseable source but does not check session or ownership typing.
 func Format(name string, source []byte) ([]byte, error) {
-	if _, err := parseSource(name, bytes.NewReader(source)); err != nil {
+	role := newParser(name, bytes.NewReader(source)).text == "role"
+	if role {
+		if _, err := parseRole(name, source); err != nil {
+			return nil, err
+		}
+	} else if _, err := parseSource(name, bytes.NewReader(source)); err != nil {
 		return nil, err
 	}
 	var s scanner.Scanner
@@ -31,6 +36,7 @@ func Format(name string, source []byte) ([]byte, error) {
 		}
 	}
 	var previous rune
+	var prevText string
 	var previousInfix bool
 	endLine := 0
 	statementEnd := false
@@ -41,7 +47,7 @@ func Format(name string, source []byte) ([]byte, error) {
 		}
 	}
 	for tok, text := scanToken(&s); tok != scanner.EOF; tok, text = scanToken(&s) {
-		infix := text == "=" || text == "!=" || text == "&&" || text == "||"
+		infix := text == "=" || text == "!=" || text == "&&" || text == "||" || text == "==" || text == "|"
 		if tok == scanner.Comment {
 			if s.Line > endLine {
 				newline()
@@ -66,7 +72,7 @@ func Format(name string, source []byte) ([]byte, error) {
 				newline()
 			case infix || previousInfix || previous == ',' || previous == ':':
 				space()
-			case previous == scanner.Comment || previous == scanner.Ident && (tok == scanner.Ident || tok == '!' || tok == '?' || tok == '('):
+			case previous == scanner.Comment || previous == scanner.Ident && (tok == scanner.Ident || tok == '!' || tok == '?' || tok == '(' && (!role || reserved(prevText) || prevText == "invariant")):
 				space()
 			}
 			writeIndent()
@@ -77,6 +83,7 @@ func Format(name string, source []byte) ([]byte, error) {
 			}
 		}
 		previous = tok
+		prevText = text
 		previousInfix = infix
 		endLine = s.Line + strings.Count(text, "\n")
 	}

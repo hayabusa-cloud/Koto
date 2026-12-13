@@ -9,11 +9,11 @@
 
 [English](README.md) | **简体中文** | [Español](README.es.md) | [日本語](README.ja.md) | [Français](README.fr.md)
 
-创作者想在大家共建的世界里加一场点球对决。射手和守门员各选一边。无论以后怎样调整进球规则，两个人的屏幕都应该显示同一个判定。
+Koto 是一门用于编写多人交互的系统编程语言。每个参与者都有一个独立的小程序，称为「端点」，描述它收发的消息和拥有的资源。
 
-Koto 是一门系统编程语言，可以把这样的交互按参与者分别写成程序。每个参与者都有自己的「端点」，描述它收发的消息和拥有的资源。进球规则写在裁判那里。球员只需发出自己的选择，等待判定。
+假设你想在大家共建的世界里加一场点球对决。射手和守门员各选一边。即使日后调整进球规则，两个人的屏幕也应该显示同一个判定。把规则写在裁判那里，再把判定发给双方。
 
-可以先单独检查每个端点，再把三方连成一局，看两名球员各自收到什么。试踢时用到的可移植中间表示（IR）也能直接用来生成两端的程序。裁判运行在采用 `code.hybscloud.com` 运行时的 Go 服务端，射手运行在浏览器中。[试踢点球](#两个人踢一次点球) · [让编程智能体使用 Koto](#让编程智能体使用-koto)
+先单独检查每个端点，再把三方连成一局，就能看到两名球员各自收到了什么。检查过的程序可以导出为可移植的指令图，这就是 Koto 的中间表示（IR）。试踢用的指令图还能直接生成采用 `code.hybscloud.com` 运行时的 Go 服务端裁判代码和浏览器端的射手代码。[试踢点球](#两个人踢一次点球) · [让编程智能体使用 Koto](#让编程智能体使用-koto)
 
 ## 安装
 
@@ -33,7 +33,7 @@ GOWORK=off go install ./cmd/koto ./cmd/koto-validate
 
 反复修改端点时，可以在当前终端执行 `export LAKE_ARTIFACT_CACHE=true`，让 Lake 复用已编译的证明库。每改一稿，Lean 都会检查这一稿的证书。
 
-要让 Go 服务端接入网络，可在服务端的 Go 模块中加入 `code.hybscloud.com/urex`。它的 io_uring 运行时可使用标准 Go；如需追求最高性能，也可选用 Atomix Go。宿主系统需要 Linux 6.18 或更高版本。[安装宿主运行时](AGENTS.md#install-the-host-runtime) · [Go I/O 软件包](https://code.hybscloud.com/)
+要让 Go 服务端接入网络，请在服务端的 Go 模块中加入 `code.hybscloud.com/urex`。它需要启用 io_uring 的 Linux 6.18 或更高版本。标准 Go 即可，也可以选用 Atomix Go。[安装宿主运行时](AGENTS.md#install-the-host-runtime) · [Go I/O 软件包](https://code.hybscloud.com/)
 
 ## 两个人踢一次点球
 
@@ -50,7 +50,13 @@ close;
 return goal;
 ```
 
-从裁判的角度读第一行。`?Bool` 表示接收一个布尔值，`!Bool` 表示发送一个布尔值，`end` 表示可以关闭会话。射手向左踢、守门员向右扑时，把三方连成一局，就能看到这四条消息。[本轮配置](examples/penalty-kick/round.json)
+从裁判的角度读第一行。`?Bool` 表示接收一个布尔值，`!Bool` 表示发送一个布尔值，`end` 表示可以关闭会话。在 Koto 仓库根目录运行下面的命令，把[示例](examples/penalty-kick/round.json)中的三方连成一局。
+
+```sh
+koto link -timeout 30m examples/penalty-kick/round.json
+```
+
+射手向左踢，守门员向右扑。`messages` 数组按顺序记录了这四条消息。
 
 | 消息方向 | 值 | 场上含义 |
 | --- | --- | --- |
@@ -88,16 +94,18 @@ koto check -timeout 30m -json - < referee.koto
 
 ### 分别试踢进球和扑救
 
-按指南保存两个球员文件 `left.koto` 和 `right.koto`，然后导出裁判和射手的指令图。接下来试踢和编译服务端、浏览器客户端，用的都是这两张图。每个 `.kir` 都有一份对应的 `.proof.lean` 文件，供之后和源码一起核对。
+把指南里的球员程序保存为 `left.koto`。导出裁判和射手的指令图，再复制一份球员程序，改成向右扑的守门员。请将每个 `.kir` 文件和对应的 `.proof.lean` 文件保存在一起。
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
 koto ir -o striker.kir left.koto
+sed 's/send true;/send false;/' left.koto > right.koto
 ```
 
-用指南里的 `round.json` 试踢进球。裁判已经指向 `referee.kir`，把射手的 `source` 设为 `striker.kir`，守门员仍用 `right.koto`。再复制一份，命名为 `save.json`，只把副本里守门员的 `source` 改为 `left.koto`，用来试踢扑救。
+原样保存指南里的 `round.json`。它把这两张指令图和守门员的 `right.koto` 连成一局。再复制一份配置，只改守门员的扑救方向，试一次成功的扑救。
 
 ```sh
+sed 's/right[.]koto/left.koto/' round.json > save.json
 koto link round.json
 koto link save.json
 ```
@@ -111,7 +119,7 @@ koto link save.json
 
 试着把裁判里的规则改成 `let goal = true;`。会话检查仍然通过。重新导出裁判并试踢这两局，`save.json` 里的两名球员现在也都收到进球判定。恢复 `shotLeft != diveLeft`，再次导出裁判并重试扑救。
 
-### 生成服务端和客户端
+### 生成服务端和客户端代码
 
 两局的结果都符合规则后，分别用源文件核对保存的指令图及其证明，再用比赛配置里指定的指令图生成两端的代码。
 
@@ -128,7 +136,7 @@ koto target -o striker.wasm striker.kir
 
 浏览器可以加载 `striker.wasm`，也可以导入由 `striker.ts` 编译出来的 JavaScript。裁判的回复到达时，把它交给球员程序，再显示程序返回的判定。面向原生客户端时，`.cs` 生成 C# 源码，`.hpp` 生成 C++17 头文件。[客户端编译目标](examples/penalty-kick/README.md#compile-the-striker-for-a-client)
 
-下一个示例用 WebAssembly 试踢这场点球。请在 Koto 源码仓库的根目录运行它和后续示例。[工具指南](tooling.md)
+接下来的示例都在 Koto 仓库根目录运行。先用 WebAssembly 试试在点球进行到一半时换掉射手。[工具指南](tooling.md)
 
 ## 在一轮游戏中切换球员程序
 
@@ -163,6 +171,16 @@ save: kept original, returned false
 
 前两次跑的是同一粒进球。报告给出队列里的值 `true`，宿主就可以切换射手程序。如果没有报告这个值，射手仍须能处理两种判定。如果报告的是 `false`，就要保留原版射手，因为练习版会在球被扑出时也返回 `true`。
 
+## 连续踢点球
+
+如果双方都记得上一球，接下来会怎么踢？[守门员](examples/penalty-kick/series/keeper.koto)丢球后换一边扑，[射手](examples/penalty-kick/series/striker.koto)被扑出后换一边踢。谁都不用数踢了几次。
+
+```sh
+koto link -repeat examples/penalty-kick/series/series.json
+```
+
+看报告里的 `period`。进球、扑出、进球、扑出，四球之后，三方都回到了各自的起始指令。[这组点球](realization/roles.md)就可以从头再来。在 [Beacon](examples/beacon/README.md) 里，裁判记住的是获奖者。获奖者再次申请领奖时，拿到的还是首次发奖的凭据。
+
 ## 连接多人游戏大厅
 
 同样的连接方法也适用于八名玩家投票决定是否开局的房间。六个投票节点两两汇总选票，裁判再沿树把结果传回所有玩家。房间配置指定一部分通信对象，其余交给 Koto 推导。运行一个房间，就能把实际收发的消息和各方返回值与链接器的预测逐一核对。[房间配置](examples/lobby/inferred.json) · [裁判程序](examples/lobby/referee/role.koto)
@@ -183,9 +201,19 @@ rooms=1 participants=15 messages=28 handoffs=6 all_ready=false
 
 对于有界队列，`koto link -fifo` 可以算出让有限的房间协议执行完毕所需的最小统一容量。如果各队列的容量可以不同，`-placements` 会列出所有可行且不能再缩减的分配方案。[队列容量分配](realization/linking.md#buffered-delivery)
 
+### 当玩家加入和离开时
+
+大厅里的玩家名单是固定的。在[展厅](realization/discovery.md)里，Aya 和 Bo 要离开，Cy 要加入。Pip 希望在这期间一直由同一名向导带路。变动前后的名单都能保证 Pip 由 Grove 带领，但如果 Cy 先加入，Pip 就有可能暂时被分给 Lantern。
+
+```sh
+koto link -discover examples/gallery/handoff.json examples/gallery/pair.json
+```
+
+Koto 把 Aya 的离开列在 `handoff.wait_for` 里，把 Cy 的加入列在 `handoff.hold` 里。按这个方案，Aya 一离开，Cy 就能加入。Bo 随时都能离开。用 `-applied` [重放变动记录](realization/discovery.md#did-the-host-follow-the-plan)，在 `applied.enabled` 中就能看到宿主接下来可以执行哪些变动。
+
 ## 让宿主执行端点的 I/O
 
-在大厅里，可以看清每一票传给了谁。但在真实连接上，即使对方已经读到了消息，发送方的缓冲区也可能仍在使用。下面用一次更小的交互说明宿主如何判断何时能释放它。
+玩家离开时，服务端可能还在发送消息。即使对方已经读完消息，运行时也可能还在使用发送方的缓冲区。宿主怎样判断什么时候可以释放它？
 
 ### 检查程序
 

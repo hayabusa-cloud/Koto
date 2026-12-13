@@ -4,38 +4,24 @@ These symbols supplement the [notation tables](../notation.md).
 
 ## How to read the tables
 
-These tables give the meaning of symbols used in handler admission, middleware,
-resource and session transformers, captured continuations and residual effects.
-They also define the runner lifecycle, terminal session dispositions and the
-evidence required to implement an abort.
+These tables give the meaning of symbols used in handler admission, middleware, resource and session transformers, captured continuations and residual effects. They also define the runner lifecycle, terminal session dispositions and the evidence required to implement an abort.
 
-For a proof, use the entries for finite fragments, closing substitutions,
-step-indexed worlds, relational environments, endpoint observations and
-equivalence in closing contexts (CIU). The tables distinguish rule labels
-from predicates with a truth condition. Each operator has a definition in
-the existing kernel planes.
+For a proof, use the entries for finite fragments, closing substitutions, step-indexed worlds, relational environments, endpoint observations and equivalence in closing contexts (CIU). The tables distinguish rule labels from predicates with a truth condition. Each operator has a definition in the existing kernel planes.
 
 ## 9  Companion Meta-Notation
 
 ### Signature and Handler Families
 
-Named signatures such as `Σ_iox`, `Σ_fd`, `Σ_io`, or `Σ_sess` are
-effect-signature aliases:
+Named signatures such as `Σ_iox`, `Σ_fd`, `Σ_io`, or `Σ_sess` are effect-signature aliases:
 
 ```text
 Σ_name = {op_i : τ_i ⇝ σ_i}_{i∈I}
 Σ_name ⊆ Δ
 ```
 
-They elaborate to visible operation rows in `Δ`. In `Σ_name`, the subscripted
-identifier is a signature-family name; bare `Σ` remains the session frontier.
-Signature-family notation cannot be used by session rules unless translated by
-`sessionStep`.
+They elaborate to visible operation rows in `Δ`. In `Σ_name`, the subscripted identifier is a signature-family name; bare `Σ` remains the session frontier. Signature-family notation cannot be used by session rules unless translated by `sessionStep`.
 
-For a handler `h`, `dom(h)` is its declared domain. The finite set
-`ops(h)`, also written `O(h)`, contains the operations it handles. The
-effect row `Δ` gives each operation its argument type `param(op)` and
-result type `result(op)`.
+For a handler `h`, `dom(h)` is its declared domain. The finite set `ops(h)`, also written `O(h)`, contains the operations it handles. The effect row `Δ` gives each operation its argument type `param(op)` and result type `result(op)`.
 
 ```text
 handled(h,op) iff op ∈ ops(h)
@@ -46,9 +32,7 @@ ioxControlOp(op) iff
   ∃τ_a. op=iox::WouldBlock[τ_a] ∨ op=iox::More[τ_a]
 ```
 
-For a generic handler derivation `D`, `genericHandlerOps(D)` is the set of
-operations discharged by the handler. Both source and staged handlers use
-the following restriction.
+For a generic handler derivation `D`, `genericHandlerOps(D)` is the set of operations discharged by the handler. Both source and staged handlers use the following restriction.
 
 ```text
 genericHandlerRule(D) iff
@@ -58,23 +42,9 @@ generic_handlers_exclude(SessionOps,ioxControlOp) iff
     ⇒ op∉SessionOps ∧ ¬ioxControlOp(op)
 ```
 
-`policyClauses(P)` gives the clauses of the named `iox` policy `P`.
-At an ordinary operation occurrence, `C` is the evaluation context selected
-by nearest-handler decomposition. The administrative value `κ[C]` carries
-its open derivation. Its latent row is the row of that derivation under
-a fresh answer. The result type and the resource and session transformers
-come from the same derivation. `reinstall(κ[C],h_s)` moves those frames
-under one additional shallow delimiter as defined by `DEEP-FIX-EQ`.
-[Typing a capture](../typing.md#ii1--core)
+`policyClauses(P)` gives the clauses of the named `iox` policy `P`. At an ordinary operation occurrence, `C` is the evaluation context selected by nearest-handler decomposition. The administrative value `κ[C]` carries its open derivation. Its latent row is the row of that derivation under a fresh answer. The result type and the resource and session transformers come from the same derivation. `reinstall(κ[C],h_s)` moves those frames under one additional shallow delimiter as defined by `DEEP-FIX-EQ`. [Typing a capture](../typing.md#ii1--core)
 
-In the handler rules, `cuts(D_m,h)` indexes the possible typed operation
-occurrences and their innermost contexts under the input derivation.
-`cuts` at a reflected expression uses its staged frame derivation.
-`Dᵢ(C,B)` is a proof schema for the clause at one such occurrence with
-resumption result `B`. Its expansion is given with the
-[handler judgments](../typing.md#ii3--effects).
-At a reset, the following definition selects the least effect row that
-types the captured code at the specified answer type.
+In the handler rules, `cuts(D_m,h)` indexes the possible typed operation occurrences and their innermost contexts under the input derivation. `cuts` at a reflected expression uses its staged frame derivation. `Dᵢ(C,B)` is a proof schema for the clause at one such occurrence with resumption result `B`. Its expansion is given with the [handler judgments](../typing.md#ii3--effects). At a reset, the following definition selects the least effect row that types the captured code at the specified answer type.
 
 ```text
 resetDelimited(𝔈) iff
@@ -136,43 +106,17 @@ noEffectDelimiter(op,σ) iff
   splitHandler(op,σ)=⊥ ∧ splitPolicy(op,σ)=⊥
 ```
 
-The guarded equation `deepFix(h,m)` in [reduction](../reduction.md)
-characterizes a deep handler in terms of shallow steps.
+The guarded equation `deepFix(h,m)` in [reduction](../reduction.md) characterizes a deep handler in terms of shallow steps.
 
 ```text
 handle m with h ≅ deepFix(h,m)
 ```
 
-`deepFix` is `Meta_K`. It characterizes the source form `handle`; it cannot be
-bound in `Γ`, appear in source grammar, or be emitted as a target term.
+`deepFix` is `Meta_K`. It characterizes the source form `handle`; it cannot be bound in `Γ`, appear in source grammar, or be emitted as a target term.
 
-These are `Meta_K` projections over handlers and effect rows. They cannot
-create handler coverage, consume `Θ`, or discharge `Φ`; the relevant typing or
-admission rule must state that separately.
+These are `Meta_K` projections over handlers and effect rows. They cannot create handler coverage, consume `Θ`, or discharge `Φ`; the relevant typing or admission rule must state that separately.
 
-`genericHandlerOps(D)` is `ops(h)` or `ops(h_s)`. `resourceNeutral`,
-`ioxControlOp`, `genericHandlerRule`, `generic_handlers_exclude`, and
-`handlerExit` are `Proof_K` predicates. `HandlerDelimiter_K`,
-`PolicyDelimiter_K`, and their disjoint union `EffectDelimiter_K` are
-`Realization_K` stack-frame sorts. `policyBoundarySess`,
-`policyInputType`, `wrapPolicy`, `splitHandler`,
-`splitPolicy`, and `noEffectDelimiter` are proof-relevant `Meta_K`
-projections. `frameDeriv(D,sf)` and `plugDeriv(D,σ)` are partial
-`Meta_K` operations on staged typing derivations, defined by the
-[runner's frame cases](../realization/runner.md). A policy delimiter is session-neutral at the output frontier of
-its derivation; the staged body and captured continuation frames retain the
-derivation's actual session transformer. Delimiters are not object syntax.
-Every generic handler footprint excludes both `SessionOps` and
-`ioxControlOp`; indexed session rules and dedicated policy rules retain those
-boundaries. Because the two delimiter
-families have disjoint operation domains, `splitHandler` and `splitPolicy`
-cannot both be defined for one well-typed operation frontier.
-`resetDelimited` is `Proof_K`; `capturedRowReset` is the partial `Meta_K`
-projection selecting the least visible effect row of the nearest-reset
-context at the declared environment, role, input type, and answer type.
-`bindResult` routes a resource-bearing input through `Θ`; no computation or
-linear value is inserted into unrestricted `Γ`. It neither captures a runner
-effect nor hides a residual operation.
+`genericHandlerOps(D)` is `ops(h)` or `ops(h_s)`. `resourceNeutral`, `ioxControlOp`, `genericHandlerRule`, `generic_handlers_exclude`, and `handlerExit` are `Proof_K` predicates. `HandlerDelimiter_K`, `PolicyDelimiter_K`, and their disjoint union `EffectDelimiter_K` are `Realization_K` stack-frame sorts. `policyBoundarySess`, `policyInputType`, `wrapPolicy`, `splitHandler`, `splitPolicy`, and `noEffectDelimiter` are proof-relevant `Meta_K` projections. `frameDeriv(D,sf)` and `plugDeriv(D,σ)` are partial `Meta_K` operations on staged typing derivations, defined by the [runner's frame cases](../realization/runner.md). A policy delimiter is session-neutral at the output frontier of its derivation; the staged body and captured continuation frames retain the derivation's actual session transformer. Delimiters are not object syntax. Every generic handler footprint excludes both `SessionOps` and `ioxControlOp`; indexed session rules and dedicated policy rules retain those boundaries. Because the two delimiter families have disjoint operation domains, `splitHandler` and `splitPolicy` cannot both be defined for one well-typed operation frontier. `resetDelimited` is `Proof_K`; `capturedRowReset` is the partial `Meta_K` projection selecting the least visible effect row of the nearest-reset context at the declared environment, role, input type, and answer type. `bindResult` routes a resource-bearing input through `Θ`; no computation or linear value is inserted into unrestricted `Γ`. It neither captures a runner effect nor hides a residual operation.
 
 ### Middleware Notation
 
@@ -190,11 +134,7 @@ MultiCallMiddleware =
   {m∈HostOnlyMiddleware | ∃event,next. callsNext(m,event,next)>1}
 ```
 
-`Middleware`, `MiddlewareIdentity`, `AffineMiddleware`,
-`HostOnlyMiddleware`, and `MultiCallMiddleware` are `Meta_K` sorts or values;
-`∘_L` is ordered `Meta_K` endomorphism composition. `callsNext`, `noEscape`,
-`commuteMW`, `wrap`, `lift_Ω`, and `mk_E` are the `Proof_K`, `Meta_K`, or
-`Target_K` operators expanded by `../realization/middleware.md`; none is source syntax.
+`Middleware`, `MiddlewareIdentity`, `AffineMiddleware`, `HostOnlyMiddleware`, and `MultiCallMiddleware` are `Meta_K` sorts or values; `∘_L` is ordered `Meta_K` endomorphism composition. `callsNext`, `noEscape`, `commuteMW`, `wrap`, `lift_Ω`, and `mk_E` are the `Proof_K`, `Meta_K`, or `Target_K` operators expanded by `../realization/middleware.md`; none is source syntax.
 
 ### Metatheory Law Operators
 
@@ -206,16 +146,9 @@ next      : RuntimeState_K ⇀ RuntimeObservation_K
 Θ(t), Θ'(t) : RuntimeObservation_K → ResourceRow_K
 ```
 
-Write `release(t,x:R[κ])` when `t` consumes `x` in one declared authority
-transition. The notation `scopeOpen(a) ▷ scopeClose(a,x)` means that
-`x` closes the scope token opened by `a`.
+Write `release(t,x:R[κ])` when `t` consumes `x` in one declared authority transition. The notation `scopeOpen(a) ▷ scopeClose(a,x)` means that `x` closes the scope token opened by `a`.
 
-`SurfaceInput_K`, `CanonicalArtifact_K`, `Dispatcher_K`, `Focus_K`,
-`Handler_K`, `RuntimeState_K`, `RuntimeObservation_K`, and `ResourceRow_K` are
-meta-sorts, never source types. `elaborate` and `dispatch` are `Meta_K` partial
-functions. `step`, `next`, their resource-row projections, and scope events are
-`Realization_K`; their determinism and authority laws are stated in
-`../metatheory/logical-relations.md`.
+`SurfaceInput_K`, `CanonicalArtifact_K`, `Dispatcher_K`, `Focus_K`, `Handler_K`, `RuntimeState_K`, `RuntimeObservation_K`, and `ResourceRow_K` are meta-sorts, never source types. `elaborate` and `dispatch` are `Meta_K` partial functions. `step`, `next`, their resource-row projections, and scope events are `Realization_K`; their determinism and authority laws are stated in `../metatheory/logical-relations.md`.
 
 ### Session Meta-Functions
 
@@ -277,24 +210,11 @@ actionΣ(op,v,ψ)=a iff
       ⇒ a'=a
 ```
 
-`SessionAction_K`, `SessionTrace_K`, and `TraceLanguage_K` are `Meta_K` proof
-views. `actionΣ` is the partial `Meta_K` inverse of proof-relevant session
-elaboration for non-Offer actions; it is defined only when every derivation
-with the displayed operation, payload, and transformer reconstructs the same
-source action. `dualAct`, `dualTrace`, `trace_r`, `project` and `gfix` are
-`Meta_K` functions. `E_tr` ranges over positive language expressions and
-`F_tr` denotes the induced language function. `traceGuarded`, `R_r`, `I_r`,
-`dualLanguage`, `frontierDual`, `peerCompatible`, `compatibleTransformer`
-and `dualTransformer` are proof predicates. The closing assignment γ and
-world ω instantiate the derivation with its existing kernel assumptions.
-`sessionTransformer` remains judgment-indexed. Composition requires matching
-intermediate frontiers and passes the first computation’s actual result and
-successor world to its continuation. [Session observations and pairing](../metatheory/sessions-outcomes.md#vii3--session-transformer-lift)
+`SessionAction_K`, `SessionTrace_K`, and `TraceLanguage_K` are `Meta_K` proof views. `actionΣ` is the partial `Meta_K` inverse of proof-relevant session elaboration for non-Offer actions; it is defined only when every derivation with the displayed operation, payload, and transformer reconstructs the same source action. `dualAct`, `dualTrace`, `trace_r`, `project` and `gfix` are `Meta_K` functions. `E_tr` ranges over positive language expressions and `F_tr` denotes the induced language function. `traceGuarded`, `R_r`, `I_r`, `dualLanguage`, `frontierDual`, `peerCompatible`, `compatibleTransformer` and `dualTransformer` are proof predicates. The closing assignment γ and world ω instantiate the derivation with its existing kernel assumptions. `sessionTransformer` remains judgment-indexed. Composition requires matching intermediate frontiers and passes the first computation’s actual result and successor world to its continuation. [Session observations and pairing](../metatheory/sessions-outcomes.md#vii3--session-transformer-lift)
 
 ### Finite-Fragment Notation
 
-The completeness fragment is indexed by derivation evidence rather than by an
-undeclared property of a prose-described term. Its structural projections are:
+The completeness fragment is indexed by derivation evidence rather than by an undeclared property of a prose-described term. Its structural projections are:
 
 ```text
 Term_K, Type_K, Derivation_K, FixSite_K,
@@ -343,8 +263,7 @@ stepIndexValues(p,X) =
   {n∈ℕ | p contains an explicit StepIndex witness n for guard carrier X}
 ```
 
-The first-order boundary forbids mobile or replicated code carriers while
-retaining statically bound λ, handler, and continuation syntax:
+The first-order boundary forbids mobile or replicated code carriers while retaining statically bound λ, handler, and continuation syntax:
 
 ```text
 codeBearing_K(T) iff
@@ -362,9 +281,7 @@ firstOrder(D) iff
   ∀τ∈runtimePayloadTypes(D)∪contractedTypes(D). ¬codeBearing_K(τ)
 ```
 
-Thus a higher-order form may occur only as statically bound calculus syntax;
-it cannot be returned, stored in runtime data, transmitted by an operation or
-session action, exposed as an endpoint payload, or duplicated by Γ-contraction.
+Thus a higher-order form may occur only as statically bound calculus syntax; it cannot be returned, stored in runtime data, transmitted by an operation or session action, exposed as an endpoint payload, or duplicated by Γ-contraction.
 
 The finite branching, guard, and recursion witnesses are exact:
 
@@ -391,9 +308,7 @@ recursionBound(e,N) iff
   ∧ ∀π∈reductionPaths_K(e),f∈fixSites(e). unfoldCount(π,f)≤N
 ```
 
-`recursiveUsePaths(D)=∅` makes `guardedOnlyThrough_fin` vacuously true. The
-dynamic bound remains mandatory, so an admitted suspension guard cannot
-restore unbounded recursion.
+`recursiveUsePaths(D)=∅` makes `guardedOnlyThrough_fin` vacuously true. The dynamic bound remains mandatory, so an admitted suspension guard cannot restore unbounded recursion.
 
 ```text
 level(Term_K,Type_K,Derivation_K,FixSite_K,
@@ -484,25 +399,13 @@ residualEffectsNamed(Δ₁,Δ₂) iff
       ∃!τ,σ. op:τ⇝σ∈(Δ₁⊔Δ₂)
 ```
 
-When a cut joins two computations, `sideConditions(Δ₁,Δ₂,Φ,Π)` requires
-explicit assumptions about the cut, its context, and its scheduler. They
-must preserve effect order and allow only interleavings permitted by `Φ` and `Π`.
-[Bind cut](../metatheory/properties.md#1--structural-soundness)
+When a cut joins two computations, `sideConditions(Δ₁,Δ₂,Φ,Π)` requires explicit assumptions about the cut, its context, and its scheduler. They must preserve effect order and allow only interleavings permitted by `Φ` and `Π`. [Bind cut](../metatheory/properties.md#1--structural-soundness)
 
-`WF_K(J_K)` means that the full kernel judgment is well formed. For example,
-the session transformer must agree with the source judgment, and `ok`,
-`wouldBlock`, and `errMore` must denote distinct outcomes.
-The [definition of well-formedness](../metatheory/properties.md#0--property-carrier)
-gives the conditions on every component.
+`WF_K(J_K)` means that the full kernel judgment is well formed. For example, the session transformer must agree with the source judgment, and `ok`, `wouldBlock`, and `errMore` must denote distinct outcomes. The [definition of well-formedness](../metatheory/properties.md#0--property-carrier) gives the conditions on every component.
 
-`admissible_K(X)` is the admission test for a conservative extension.
-`VerificationEvidence(E)` records the artifact and specification checked.
-`admissibleEvidence_K(E)` asks whether that evidence supports the claim
-within its stated scope.
+`admissible_K(X)` is the admission test for a conservative extension. `VerificationEvidence(E)` records the artifact and specification checked. `admissibleEvidence_K(E)` asks whether that evidence supports the claim within its stated scope.
 
-When checking succeeds, it returns a principal scheme `S` and a derivation `D`. Each
-admissible ground substitution `θ` instantiates both to the same output
-tuple `(T, Δ, Θ', Σ₁)`.
+When checking succeeds, it returns a principal scheme `S` and a derivation `D`. Each admissible ground substitution `θ` instantiates both to the same output tuple `(T, Δ, Θ', Σ₁)`.
 
 ```text
 algorithmicDerive(e,Γ,Θ,Σ₀,r) ⇓ (S,D)
@@ -550,14 +453,7 @@ level(noCollapse)=Proof_K
       ∧ (∀c,n,m,v. n≤m ∧ p(c,m,v) ⇒ p(c,n,v))
 ```
 
-To reassociate binds, `assocAdmissible(m,f,g,χ,Φ)` requires the stated
-premises about the bind, its context, and the scheduler. To replace
-`bind m pure` with `m`, `rightUnitAdmissible(m)` requires a proof that
-context-dependent control can neither inspect nor redirect the trailing
-`pure`. Both expressions must expose the same effects, resources, context,
-session state, runner memory, temporal obligations, endpoint observations,
-and control policy (`Δ, Θ, χ, Σ, Μ, Φ, Obs, Π`).
-[Bind equations](../reduction.md#iii2--monad-laws)
+To reassociate binds, `assocAdmissible(m,f,g,χ,Φ)` requires the stated premises about the bind, its context, and the scheduler. To replace `bind m pure` with `m`, `rightUnitAdmissible(m)` requires a proof that context-dependent control can neither inspect nor redirect the trailing `pure`. Both expressions must expose the same effects, resources, context, session state, runner memory, temporal obligations, endpoint observations, and control policy (`Δ, Θ, χ, Σ, Μ, Φ, Obs, Π`). [Bind equations](../reduction.md#iii2--monad-laws)
 
 ```text
 adminTyped(a°,T,Δ,Θ',ψ) iff
@@ -633,17 +529,9 @@ abortWitness_{Ω,𝓗}(d,x) iff
   AbortLoweringWitness_{Ω,𝓗}(d,x)≠∅
 ```
 
-`../metatheory/sessions-outcomes.md`, `../typing.md`, and `../realization/coeffects.md` give the exact
-expansions of these declarations.
+`../metatheory/sessions-outcomes.md`, `../typing.md`, and `../realization/coeffects.md` give the exact expansions of these declarations.
 
-The proof predicates can certify a rule or extension but are not object terms.
-The `Meta_K` projections and report discriminator cannot create proof evidence.
-`noRawSessionPerform` is exactly the range predicate of proof-relevant
-`elabΣ`: the defining clauses in `../metatheory/sessions-outcomes.md` admit a session
-operation only through its checked `perform^ψ` or `ExprEffect^ψ` image.
-`terminalSessionDisposition(d,Σ)` consumes every active role-local frontier in
-`Σ` exactly once as an exceptional exit; it does not add an `aborted` session
-type or a `Ctrl[E]` constructor.
+The proof predicates can certify a rule or extension but are not object terms. The `Meta_K` projections and report discriminator cannot create proof evidence. `noRawSessionPerform` is exactly the range predicate of proof-relevant `elabΣ`: the defining clauses in `../metatheory/sessions-outcomes.md` admit a session operation only through its checked `perform^ψ` or `ExprEffect^ψ` image. `terminalSessionDisposition(d,Σ)` consumes every active role-local frontier in `Σ` exactly once as an exceptional exit; it does not add an `aborted` session type or a `Ctrl[E]` constructor.
 
 ### Observation and Runner Helpers
 
@@ -663,10 +551,7 @@ type or a `Ctrl[E]` constructor.
 | `sameRoute(ρ,ρ')` | Both pieces of runner evidence refer to the same route. |
 | `scheduleIndependentSafety(ρ,ρ',Φ)` | The temporal safety premise for equating the schedules associated with these two pieces of evidence. |
 
-The resource rows before and after a step satisfy `declaredAuthorityFlow`
-exactly when at least one of the following holds. The rows are equal, an
-operation authorizes the transition, or the runner takes a finalizing exit
-and accounts for the resources it releases.
+The resource rows before and after a step satisfy `declaredAuthorityFlow` exactly when at least one of the following holds. The rows are equal, an operation authorizes the transition, or the runner takes a finalizing exit and accounts for the resources it releases.
 
 ```text
 declaredAuthorityFlow(Θ,Θ') iff
@@ -675,12 +560,7 @@ declaredAuthorityFlow(Θ,Θ') iff
   ∨ ∃ρ. finalizationRoute(ρ) ∧ finalizationOnce(ρ,Θ,Θ')
 ```
 
-`roleSlice : ResourceRow_K×Role→ResourceRow_K` is a `Meta_K` projection.
-`abs(Θ,Σ,x)` is the `Meta_K` abstract state indexed by the exact resource row
-and session frontier of a canonical Expr representation or realized frontier
-`x`. The primitive relation `μ ~ abs(Θ,Σ,x)` is `Proof_K`; it holds only when
-`μ` materializes that indexed state without supplying a `Δ`, `Θ`, `χ`, or `Σ`
-transition.
+`roleSlice : ResourceRow_K×Role→ResourceRow_K` is a `Meta_K` projection. `abs(Θ,Σ,x)` is the `Meta_K` abstract state indexed by the exact resource row and session frontier of a canonical Expr representation or realized frontier `x`. The primitive relation `μ ~ abs(Θ,Σ,x)` is `Proof_K`; it holds only when `μ` materializes that indexed state without supplying a `Δ`, `Θ`, `χ`, or `Σ` transition.
 
 The runner lifecycle has one canonical `Realization_K` operator family:
 
@@ -697,14 +577,9 @@ open(q)                                           runner-open judgment action
 drain(slab_m)                                     runner-close judgment action
 ```
 
-`openRunner_Μ`, three-argument `materialize_Μ`, and `closeRunner_Μ` are
-the only lifecycle names. Their partiality is discharged by
-`configuredFrontierRequest` or `liveSlab`; they materialize `Μ` only and never
-change source `Δ`, `Θ`, `χ`, or `Σ`. `releaseOnce` remains the distinct
-`Proof_K` obligation for a named finalizable subset of `Θ`.
+`openRunner_Μ`, three-argument `materialize_Μ`, and `closeRunner_Μ` are the only lifecycle names. Their partiality is discharged by `configuredFrontierRequest` or `liveSlab`; they materialize `Μ` only and never change source `Δ`, `Θ`, `χ`, or `Σ`. `releaseOnce` remains the distinct `Proof_K` obligation for a named finalizable subset of `Θ`.
 
-For a closed, well-typed source use `u` under its fixed `WF_K` derivation,
-observation production expands without logical-relation membership:
+For a closed, well-typed source use `u` under its fixed `WF_K` derivation, observation production expands without logical-relation membership:
 
 ```text
 sourceBoundary(u) iff
@@ -716,8 +591,7 @@ u ⇓_{Obs[P,E]}^{r,Π} o iff
     ∧ localObs(u_f,r)=o ∈ Obs[P,E]
 ```
 
-CQE and runtime-observation helper notation is `Realization_K` unless
-declared as proof evidence or projected through `q_out`:
+CQE and runtime-observation helper notation is `Realization_K` unless declared as proof evidence or projected through `q_out`:
 
 ```text
 CQEView, MoreEvidence_K runner-observation meta-sorts
@@ -737,11 +611,7 @@ forcingMonotoneAt(f,c,c') forcing monotonicity observation
 holds(rel,c,n,v)    relation-membership observation
 ```
 
-None of these helpers is a new `Ctrl[E]` constructor. Endpoint control still
-uses only `ok`, `wouldBlock`, `errMore`, and `fail(e)`.
-`preorderHolds`, `forcingHolds`, `forcingMonotoneAt`, and `holds` are `Meta_K`:
-they observe abstract χ-carriers and never license ordinary source application
-or an implicit coercion to a function type.
+None of these helpers is a new `Ctrl[E]` constructor. Endpoint control still uses only `ok`, `wouldBlock`, `errMore`, and `fail(e)`. `preorderHolds`, `forcingHolds`, `forcingMonotoneAt`, and `holds` are `Meta_K`: they observe abstract χ-carriers and never license ordinary source application or an implicit coercion to a function type.
 
 ### Equivalence Notation
 
@@ -841,11 +711,7 @@ level(CorrespondingVisibleSteps_K,correspondence,downwardClosed,
       pendingSuccessor_K)=Proof_K
 ```
 
-The predicate `closing_K(γ;Γ|Θ)` holds exactly when `γ` supplies a closed
-value of the declared type and role for every name in the two contexts,
-with domain `dom(γ) = dom(Γ) ⊎ dom(Θ)`. The values assigned to names in `Θ`
-must partition the resources in `Θ` exactly. Each resource belongs to one
-value, so the assignment can neither drop it nor use it twice.
+The predicate `closing_K(γ;Γ|Θ)` holds exactly when `γ` supplies a closed value of the declared type and role for every name in the two contexts, with domain `dom(γ) = dom(Γ) ⊎ dom(Θ)`. The values assigned to names in `Θ` must partition the resources in `Θ` exactly. Each resource belongs to one value, so the assignment can neither drop it nor use it twice.
 
 To close a term in the logical relation, substitute the types first.
 
@@ -853,11 +719,6 @@ To close a term in the logical relation, substitute the types first.
 e[ζ;γ] ≜ e[relationTypeSubst(ζ)][γ]
 ```
 
-The values in `γ` have the resulting closed source types. This order gives the
-instances used in `InstVal_K` and `InstComp_K`. To read `e₁ ≈ciu e₂`, close the
-terms, place them in a source evaluation context, and compare their observations
-using `≈_Obs^Π`. Relating the two terms in the logical relation requires a
-separate theorem. [Closing contexts and CIU](../metatheory/logical-relations.md#ix11--closure-lemmas-compatibility-and-ciu)
+The values in `γ` have the resulting closed source types. This order gives the instances used in `InstVal_K` and `InstComp_K`. To read `e₁ ≈ciu e₂`, close the terms, place them in a source evaluation context, and compare their observations using `≈_Obs^Π`. Relating the two terms in the logical relation requires a separate theorem. [Closing contexts and CIU](../metatheory/logical-relations.md#ix11--closure-lemmas-compatibility-and-ciu)
 
-Equivalence notation is `Meta_K` or `Proof_K`. It never licenses definitional
-equality unless a local rule explicitly declares that equality.
+Equivalence notation is `Meta_K` or `Proof_K`. It never licenses definitional equality unless a local rule explicitly declares that equality.

@@ -20,6 +20,7 @@ import (
 	"code.hybscloud.com/kont"
 	"code.hybscloud.com/koto/examples/lobby/ready"
 	"code.hybscloud.com/koto/examples/lobby/referee"
+	"code.hybscloud.com/koto/examples/lobby/referee/postpone"
 	"code.hybscloud.com/koto/examples/lobby/referee/revised"
 	"code.hybscloud.com/koto/examples/lobby/wire"
 	"code.hybscloud.com/sess"
@@ -221,12 +222,15 @@ type progressReport struct {
 }
 
 type roleDecision struct {
-	Role          string
-	Accepted      bool
-	OldPC         uint32  `json:"old_pc"`
-	ResumePC      *uint32 `json:"resume_pc"`
-	CandidateHash string  `json:"candidate_sha256"`
-	Participants  []struct {
+	Format            string
+	Role              string
+	Accepted          bool
+	OldPC             uint32   `json:"old_pc"`
+	ResumePC          *uint32  `json:"resume_pc"`
+	OnPassPC          *uint32  `json:"on_pass_pc"`
+	CandidateHash     string   `json:"candidate_sha256"`
+	CurrentPublishers []string `json:"current_publishers"`
+	Participants      []struct {
 		Name string
 		Hash string `json:"source_sha256"`
 	}
@@ -317,13 +321,41 @@ func TestLinkedRoleChange(t *testing.T) {
 	}
 }
 
+// Either negative vote fixes the outcome. Hold the other table at entry
+// until after installation, then check every participant's complete trace.
+func TestAlternativeReports(t *testing.T) {
+	const room = "both-away"
+	d, expected := readChange(t, room, "either-table.json", "testdata/revision/postpone.koto")
+	either := []progressReport{{"table1", 3}, {"table2", 3}}
+	if d.Format != "koto/role-guard/1" || d.Role != "referee" || d.Accepted ||
+		d.OldPC != 0 || d.ResumePC != nil || d.OnPassPC == nil || *d.OnPassPC != 0 ||
+		len(d.Counterexample) != 2 || !d.Counterexample[0].Value || !d.Counterexample[1].Value ||
+		len(d.Reports) != 0 || len(d.Requirements) != 1 || !slices.Equal(d.Requirements[0], either) ||
+		!slices.Equal(d.CurrentPublishers, []string{"table1", "table2"}) {
+		t.Fatalf("unexpected derived guard %+v", d)
+	}
+	var compiled struct {
+		Source string `json:"source_sha256"`
+	}
+	if err := readJSON("referee/postpone/machine.go.json", &compiled); err != nil || compiled.Source != d.CandidateHash {
+		t.Fatalf("compiled referee and installation differ: %s, %v", compiled.Source, err)
+	}
+	for i, sender := range either {
+		if d.confirmedBy(progressReport{sender.Role, sender.Position - 1}) {
+			t.Fatal("a table reported before sending its vote")
+		}
+		runAfterReport(t, room, expected, d, 0, either[1-i].Role, sender, postpone.StepAt)
+	}
+}
+
 func TestSiblingReport(t *testing.T) {
 	const room = "right-away"
 	d, expected := readChange(t, room, "player-change.json", "testdata/revision/declined.koto")
 	sibling := progressReport{"player2", 2}
-	if d.Role != "player1" || !d.Accepted || d.OldPC != 1 || d.ResumePC == nil || *d.ResumePC != 1 ||
-		len(d.Reports) != 1 || d.Reports[0].Sender != "table3" || d.Reports[0].RequiredPosition != 5 ||
-		!slices.Equal(d.Reports[0].Values, []bool{false}) || len(d.Requirements) != 1 ||
+	if d.Format != "koto/role-guard/1" || d.Role != "player1" || !d.Accepted || d.OldPC != 1 ||
+		d.ResumePC == nil || *d.ResumePC != 1 || d.OnPassPC == nil || *d.OnPassPC != 1 ||
+		!slices.Equal(d.CurrentPublishers, []string{"table3"}) ||
+		len(d.Reports) != 0 || len(d.Requirements) != 1 ||
 		!slices.Equal(d.Requirements[0], []progressReport{{"table3", 5}, sibling}) {
 		t.Fatalf("unexpected player change %+v", d)
 	}
@@ -407,8 +439,14 @@ func runAfterReport(t *testing.T, room string, expected map[string]expected, d r
 	if focus.port.Committed() != held || parked != "" && players[parked].port.Committed() != 0 {
 		t.Fatalf("%s: parked participant advanced", room)
 	}
-	if d.ResumePC != nil {
-		pc := *d.ResumePC
+	// A guard prepared before the first vote can become true while we
+	// wait. Only the live report above authorizes its conditional address.
+	resume := d.ResumePC
+	if d.Format == "koto/role-guard/1" {
+		resume = d.OnPassPC
+	}
+	if resume != nil {
+		pc := *resume
 		focus.machine = poll(func(h *wire.Port) (uint64, bool, bool, error) { return stepAt(&pc, h) })
 	}
 	start(focus)

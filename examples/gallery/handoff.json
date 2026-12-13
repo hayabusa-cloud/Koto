@@ -1,0 +1,19 @@
+{
+  "format": "koto/discovery/1",
+  "request": "Pip",
+  "accepts": ["Lantern"],
+  "kinds": [
+    {"name": "Lantern", "accepts": ["Music"], "leave": "retire"},
+    {"name": "Music", "accepts": ["Glass"], "leave": "retire"},
+    {"name": "Glass", "accepts": ["Grove"], "leave": "retire"}
+  ],
+  "events": [
+    {"op": "join", "id": "Aya", "generation": 1, "kind": "Lantern"},
+    {"op": "join", "id": "Bo", "generation": 1, "kind": "Music"}
+  ],
+  "handoff": [
+    {"op": "join", "id": "Cy", "generation": 1, "kind": "Glass"},
+    {"op": "leave", "id": "Aya", "generation": 1},
+    {"op": "leave", "id": "Bo", "generation": 1}
+  ]
+}

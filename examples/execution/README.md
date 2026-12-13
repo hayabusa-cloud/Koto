@@ -22,11 +22,7 @@ These examples supply model events. Applying the result to a live I/O run requir
 
 ## Handing off the last retry
 
-A request still borrows `payload` when the first worker polls its release and
-gets `wouldBlock`. That spends its only retry. A new worker takes over, a
-delayed poll arrives with the old ticket, and an attempted release is refused.
-The certificate puts the successor at ticket 2 with zero credit and the
-original borrower still live. [Capture](retry-cut.json) · [Endpoint](release.koto)
+A request still borrows `payload` when the first worker polls its release and gets `wouldBlock`. That spends its only retry. A new worker takes over, a delayed poll arrives with the old ticket, and an attempted release is refused. The certificate puts the successor at ticket 2 with zero credit and the original borrower still live. [Capture](retry-cut.json) · [Endpoint](release.koto)
 
 ```sh
 koto trace -events examples/execution/retry-cut.json \
@@ -34,10 +30,7 @@ koto trace -events examples/execution/retry-cut.json \
   examples/execution/release.koto
 ```
 
-The [policy](worker-policy.json) proposes entry 1. Its only move transfers
-control back to itself without spending credit. The report gives
-`{"entry":1,"fits":true,"max_additional_waits":0}`. Change just `entry`
-to check a different worker against the same capture.
+The [policy](worker-policy.json) proposes entry 1. Its only move transfers control back to itself without spending credit. The report gives `{"entry":1,"fits":true,"max_additional_waits":0}`. Change just `entry` to check a different worker against the same capture.
 
 | Worker entry | Maximum additional waits | Fits the zero credit at this cut |
 | --- | --- | --- |
@@ -45,11 +38,7 @@ to check a different worker against the same capture.
 | 1 | 0, however many transfers occur | Yes |
 | 2 | Unbounded (`null`), by repeatedly waiting | No |
 
-For entry 0, `counterexample.path` is `[[1,1]]`. The worker can spend one
-wait by moving to state 1. For entry 2 the report gives
-`{"prefix":[],"cycle":[[1,2]],"repetitions":"1"}`. One trip around this
-cycle exceeds the credit at this cut. Given more credit, Koto reports how
-many trips would exceed it.
+For entry 0, `counterexample.path` is `[[1,1]]`. The worker can spend one wait by moving to state 1. For entry 2 the report gives `{"prefix":[],"cycle":[[1,2]],"repetitions":"1"}`. One trip around this cycle exceeds the credit at this cut. Given more credit, Koto reports how many trips would exceed it.
 
 Replay the saved certificate against the original policy from the repository root.
 
@@ -57,11 +46,7 @@ Replay the saved certificate against the original policy from the repository roo
 lake env lean --run /tmp/RetryCut.lean examples/execution/worker-policy.json
 ```
 
-The worker example compares carrying spent credit with giving the peer a fresh
-retry. Either direction of refill by itself permits at most two waits from any
-state. Enable both directions and each round admits two more waits on the same
-pending action and loan ledger. Run `lake env lean examples/execution/retry-policy.lean`
-to replay the proof for any number of rounds. [Two-worker proof](retry-policy.lean) · [Polling contract](../../realization/progress.md#retry-credit-at-a-worker-handoff)
+The worker example compares carrying spent credit with giving the peer a fresh retry. Either direction of refill by itself permits at most two waits from any state. Enable both directions and each round admits two more waits on the same pending action and loan ledger. Run `lake env lean examples/execution/retry-policy.lean` to replay the proof for any number of rounds. [Two-worker proof](retry-policy.lean) · [Polling contract](../../realization/progress.md#retry-credit-at-a-worker-handoff)
 
 ## Moving an owned buffer
 

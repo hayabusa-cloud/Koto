@@ -1,0 +1,9 @@
+role Clock {
+  session !Bool.!Bool.repeat;
+  start Beat(true);
+  state Beat(mark: Bool) {
+    send mark;
+    send mark;
+    become Beat(!mark);
+  }
+}

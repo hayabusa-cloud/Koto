@@ -55,6 +55,16 @@ if [ "$KOTO_LOBBY_TRANSPORT" = sess ]; then
     sed 's/"machine": "Role"/"machine": "Declined"/' ready/host.json > ready/declined.json
     "$koto" compile -timeout "$proof_timeout" -binding ready/declined.json -host ready -o ready/declined.go testdata/revision/declined.koto
     "$koto" link -timeout "$proof_timeout" -replace testdata/revision/player-change.json right-away.json > player-change.json
+    sed '/"name": "player1"/s@ready/role.koto@away/role.koto@' right-away.json > both-away.json
+    "$koto" link -timeout "$proof_timeout" both-away.json > both-away-link.json
+    "$koto" link -timeout "$proof_timeout" -replace testdata/revision/guard.json both-away.json > either-table.json
+    "$koto" link -timeout "$proof_timeout" -emit-lean -replace testdata/revision/branches.json split.json > "$work/SplitGuard.lean"
+    "$koto" link -timeout "$proof_timeout" -emit-lean -resize testdata/revision/cut.json split.json > "$work/SplitResize.lean"
+    mkdir referee/postpone
+    sed 's/revised/postpone/g' referee/revised/binding.json > referee/postpone/binding.json
+    sed 's/package revised/package postpone/' testdata/revision/revised/host.go > referee/postpone/host.go
+    "$koto" compile -timeout "$proof_timeout" -binding referee/postpone/binding.json -host referee/postpone \
+        -o referee/postpone/machine.go testdata/revision/postpone.koto
     root=$(CDPATH= cd -- "$source_dir/../.." && pwd)
     pin=$(cat "$root/lean-toolchain")
     (cd "$root" && elan run "$pin" lake build Proof.Audit)
@@ -71,7 +81,11 @@ if [ "$KOTO_LOBBY_TRANSPORT" = sess ]; then
         cp lobby/testdata/revision/queued.lean Queued.lean
         elan run "$pin" lean -DwarningAsError=true --run Queued.lean \
             lobby/referee/original.kir lobby/referee/revised.kir lobby/queued.json
+        for name in SplitGuard SplitResize; do
+            elan run "$pin" lean -DwarningAsError=true -o "$name.olean" "$name.lean"
+        done
+        elan run "$pin" lean -DwarningAsError=true lobby/testdata/revision/placement.lean
     )
     cp testdata/revision/queued_test.go queued_test.go
 fi
-go test "$@" -mod=vendor -race -count=1 -timeout 2m -v -run '^Test(RefereeRevision|QueuedReplacement|LinkedRoleChange|SiblingReport)$' .
+go test "$@" -mod=vendor -race -count=1 -timeout 2m -v -run '^Test(RefereeRevision|QueuedReplacement|LinkedRoleChange|SiblingReport|AlternativeReports)$' .

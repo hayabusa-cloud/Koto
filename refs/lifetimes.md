@@ -1,17 +1,12 @@
 # Request Lifetime Sources
 
-The request ledger distinguishes an operation's result from the terminal
-completion that ends its loan. These liburing manuals specify which events
-a host must observe. [Ledger model](../realization/lifetime.md)
+The request ledger distinguishes an operation's result from the terminal completion that ends its loan. These liburing manuals specify which events a host must observe. [Ledger model](../realization/lifetime.md)
 
 - [Cancellation](https://man7.org/linux/man-pages/man3/io_uring_prep_cancel.3.html): cancellation is a separate request; completion of the target must still be accounted for, including the `EALREADY` case.
 - [Multishot requests](https://man7.org/linux/man-pages/man7/io_uring_multishot.7.html): the final CQE lacks `IORING_CQE_F_MORE`; intermediate results do not establish termination.
 - [Zero-copy send](https://man7.org/linux/man-pages/man3/io_uring_prep_send_zc.3.html): a result CQE with `MORE` promises a later notification that permits reuse of send memory.
 
-The host mapping uses `stream_backend.go` and `runtime.go` from
-`urex v0.1.1`, the release pinned by the framed example. Each
-implementation must satisfy the mapped operations' contracts. The ledger
-proofs depend only on Koto's Lean definitions. [Host mapping](../realization/lifetime.md#urex-correspondence) · [Example dependencies](../examples/framed/go.mod)
+The host mapping uses `stream_backend.go` and `runtime.go` from `urex v0.1.1`, the release pinned by the framed example. Each implementation must satisfy the mapped operations' contracts. The ledger proofs depend only on Koto's Lean definitions. [Host mapping](../realization/lifetime.md#urex-correspondence) · [Example dependencies](../examples/framed/go.mod)
 
 ## Stream completion refinement
 

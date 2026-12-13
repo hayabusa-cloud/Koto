@@ -1,0 +1,12 @@
+role Referee {
+  session ?Bool.?Bool.!Bool.!Bool.repeat;
+  start Kick();
+  state Kick() {
+    recv Bool as shot;
+    recv Bool as dive;
+    let goal = shot != dive;
+    send goal;
+    send goal;
+    become Kick();
+  }
+}

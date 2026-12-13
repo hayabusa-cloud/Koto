@@ -1,8 +1,6 @@
 # Koto Workflows
 
-Use these procedures to apply the [calculus](../kernel.md) to a concrete
-question. Each gives its scope, expected result, steps and constraints.
-State the premises of a semantic claim and the evidence that supports it.
+Use these procedures to apply the [calculus](../kernel.md) to a concrete question. Each gives its scope, expected result, steps and constraints. State the premises of a semantic claim and the evidence that supports it.
 
 ## Active Framework Skills
 

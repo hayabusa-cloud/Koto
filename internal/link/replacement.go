@@ -13,15 +13,18 @@ import (
 )
 
 type changeFile struct {
-	Format  string         `json:"format"`
-	Role    string         `json:"role"`
-	Source  string         `json:"source"`
-	Cut     string         `json:"cut"`
-	Reports map[string]int `json:"reports"`
+	Format   string         `json:"format"`
+	Role     string         `json:"role"`
+	Source   string         `json:"source"`
+	Cut      string         `json:"cut"`
+	Derive   bool           `json:"derive,omitempty"`
+	Branches bool           `json:"branches,omitempty"`
+	Reports  map[string]int `json:"reports"`
 }
 
 // PrepareRoleChange locates the installation cut. Lean decides equivalence
-// from the disclosed prefixes and replays the committed word on both images.
+// after replaying the committed word on both images. The caller can name
+// the prefixes to disclose or derive a guard from the two residuals.
 func PrepareRoleChange(path, request string) (string, error) {
 	net, err := load(path)
 	if err != nil {
@@ -34,6 +37,12 @@ func PrepareRoleChange(path, request string) (string, error) {
 	}
 	if input.Format != "koto/role-change/1" || input.Role == "" || input.Source == "" || input.Cut == "" {
 		return "", fmt.Errorf("%s: expected koto/role-change/1 with role, source and cut", request)
+	}
+	if input.Branches && !input.Derive {
+		return "", fmt.Errorf("%s: branches requires derive", request)
+	}
+	if input.Derive && input.Reports != nil {
+		return "", fmt.Errorf("%s: choose derive or explicit reports", request)
 	}
 	ids := make(map[string]int, len(net.roles))
 	for i, role := range net.roles {
@@ -81,8 +90,7 @@ func PrepareRoleChange(path, request string) (string, error) {
 		if turn.actor != focus || used == c.positions[focus] {
 			continue
 		}
-		if b.Kind == "return" || a.Action.Kind != b.Action.Kind || a.Action.Payload != b.Action.Payload ||
-			a.Action.Resource != b.Action.Resource || a.Action.Value != b.Action.Value {
+		if b.Kind == "return" || !sameAction(a.Action, b.Action) {
 			return "", fmt.Errorf("replacement differs at committed action %d of %q", used+1, input.Role)
 		}
 		advance := func(node *lang.Tree) *lang.Tree {
@@ -94,7 +102,11 @@ func PrepareRoleChange(path, request string) (string, error) {
 		a, b = advance(a), advance(b)
 		used++
 	}
-	return roleChangeCertificate(net, focus, next, input, raw, c, counts, reference.turns), nil
+	return roleChangeCertificate(net, focus, next, input, raw, c, counts, reference.turns, b), nil
+}
+
+func sameAction(a, b lang.Action) bool {
+	return a.Kind == b.Kind && a.Payload == b.Payload && a.Resource == b.Resource && a.Value == b.Value
 }
 
 func natList(xs []int) string {
@@ -110,7 +122,7 @@ func changeImage(b *strings.Builder, prefix string, ep endpoint) {
 	fmt.Fprintf(b, "def %sCode : Branch.Code := %s\n", prefix, ep.Program.LeanCode(code))
 }
 
-func writeChangeInputs(b *strings.Builder, net network, focus int, next endpoint, input changeFile, request, cut []byte) {
+func writeFileReader(b *strings.Builder) {
 	b.WriteString(`private def sibling (base : System.FilePath) (name : String) : System.FilePath :=
   (base.parent.getD ".") / name
 private def checkFile (path : System.FilePath) (expected : ByteArray) (image : Option (ByteArray × Branch.Code)) : IO Unit := do
@@ -121,6 +133,30 @@ private def checkFile (path : System.FilePath) (expected : ByteArray) (image : O
     let json ← IO.ofExcept (Lean.Json.parse text)
     unless EndpointImage.matchesImage witness graph json do throw <| IO.userError s!"endpoint image differs at {path}"
 `)
+}
+
+func writeFileCheck(b *strings.Builder, base, path string, raw []byte, ep *endpoint, graph string) {
+	b.WriteString("  checkFile ")
+	if path == "" {
+		b.WriteString(base)
+	} else {
+		fmt.Fprintf(b, "(sibling %s (", base)
+		lang.WriteLeanString(b, path)
+		b.WriteString("))")
+	}
+	b.WriteByte(' ')
+	lang.WriteSourceBytes(b, string(raw))
+	if ep == nil || ep.Image == nil {
+		b.WriteString(" none\n")
+		return
+	}
+	b.WriteString(" (some (")
+	lang.WriteSourceBytes(b, ep.Source)
+	fmt.Fprintf(b, ",%s))\n", graph)
+}
+
+func writeChangeInputs(b *strings.Builder, net network, focus int, next endpoint, input changeFile, request, cut []byte) {
+	writeFileReader(b)
 	for i, ep := range net.endpoints {
 		if ep.Image != nil && i != focus {
 			fmt.Fprintf(b, "def peer%dCode : Branch.Code := %s\n", i, ep.Program.LeanCode(ep.Image))
@@ -128,28 +164,9 @@ private def checkFile (path : System.FilePath) (expected : ByteArray) (image : O
 		}
 	}
 	b.WriteString("def checkFiles (network request : System.FilePath) : IO Unit := do\n")
-	check := func(base, path string, raw []byte, ep *endpoint, graph string) {
-		b.WriteString("  checkFile ")
-		if path == "" {
-			b.WriteString(base)
-		} else {
-			fmt.Fprintf(b, "(sibling %s (", base)
-			lang.WriteLeanString(b, path)
-			b.WriteString("))")
-		}
-		b.WriteByte(' ')
-		lang.WriteSourceBytes(b, string(raw))
-		if ep == nil || ep.Image == nil {
-			b.WriteString(" none\n")
-			return
-		}
-		b.WriteString(" (some (")
-		lang.WriteSourceBytes(b, ep.Source)
-		fmt.Fprintf(b, ",%s))\n", graph)
-	}
-	check("network", "", net.manifest, nil, "")
-	check("request", "", request, nil, "")
-	check("request", input.Cut, cut, nil, "")
+	writeFileCheck(b, "network", "", net.manifest, nil, "")
+	writeFileCheck(b, "request", "", request, nil, "")
+	writeFileCheck(b, "request", input.Cut, cut, nil, "")
 	seen := make(map[string]string)
 	for i, ep := range net.endpoints {
 		path := net.roles[i].Source
@@ -161,12 +178,12 @@ private def checkFile (path : System.FilePath) (expected : ByteArray) (image : O
 		if i == focus {
 			graph = "oldCode"
 		}
-		check("network", path, ep.raw, &ep, graph)
+		writeFileCheck(b, "network", path, ep.raw, &ep, graph)
 	}
-	check("request", input.Source, next.raw, &next, "newCode")
+	writeFileCheck(b, "request", input.Source, next.raw, &next, "newCode")
 }
 
-func roleChangeCertificate(net network, focus int, next endpoint, input changeFile, request []byte, c cutSpec, counts []int, turns []fifoTurn) string {
+func roleChangeCertificate(net network, focus int, next endpoint, input changeFile, request []byte, c cutSpec, counts []int, turns []fifoTurn, residual *lang.Tree) string {
 	var b strings.Builder
 	b.WriteString("import Proof.Audit\nopen Koto Koto.Link Koto.Link.Buffered Koto.Link.QueuedReplacement\nnamespace Koto.RoleChange\nset_option maxRecDepth 32768\nset_option maxHeartbeats 12000000\n")
 	for i, ep := range net.endpoints {
@@ -195,8 +212,18 @@ func roleChangeCertificate(net network, focus int, next endpoint, input changeFi
 	fmt.Fprintf(&b, "]\ndef candidateHash := %q\n", next.hash)
 	writeCapacity(&b, "capacity", len(net.roles), c.capacities)
 	writeTurns(&b, "reference", turns)
-	writeDisclosureRuns(&b, net, c, focus, counts, turns)
-	fmt.Fprintf(&b, "def positions : List Nat := %s\ndef counts : List Nat := %s\n", natList(c.positions), natList(counts))
+	held := net.startFIFO().runWithin(c.width, map[int]int{focus: c.positions[focus]})
+	writeTurns(&b, "heldRun", held)
+	fmt.Fprintf(&b, "def positions : List Nat := %s\n", natList(c.positions))
+	switch {
+	case input.Branches:
+		writeBranchRuns(&b, net, c, focus, held)
+	case input.Derive:
+		writeGuard(&b, net, c, focus, held, residual)
+	default:
+		writeDisclosureRuns(&b, net, c, focus, counts, turns)
+		fmt.Fprintf(&b, "def counts : List Nat := %s\n", natList(counts))
+	}
 	changeImage(&b, "old", net.endpoints[focus])
 	changeImage(&b, "new", next)
 	fmt.Fprintf(&b, "abbrev originalSource := src%d\nabbrev candidateSource := src%d\n", focus, len(net.roles))
@@ -206,8 +233,23 @@ func roleChangeCertificate(net network, focus int, next endpoint, input changeFi
 	}
 	writeChangeInputs(&b, net, focus, next, input, request, c.raw)
 	b.WriteString(roleChangeLaws)
-	b.WriteString(disclosureLaws)
-	b.WriteString(roleChangeOutput)
+	if input.Derive {
+		laws, fields := clauseLaws, clauseFields
+		if input.Branches {
+			laws, fields = branchLaws, branchFields
+		}
+		b.WriteString(laws)
+		b.WriteString(guardLaws)
+		b.WriteString(roleChangeOutput)
+		b.WriteString(fields)
+		b.WriteString(guardOutput)
+	} else {
+		b.WriteString(prefixLaws)
+		b.WriteString(disclosureLaws)
+		b.WriteString(roleChangeOutput)
+		b.WriteString(prefixOutput)
+	}
+	b.WriteString(roleChangeRun)
 	return b.String()
 }
 
@@ -264,7 +306,54 @@ theorem addresses : Branch.MachineRun oldCode ⟨0,original.state⟩ replies old
   ⟨Branch.machineExecute_iff.mp (by decide), Branch.machineExecute_iff.mp (by decide),
    Branch.matchCode_sound (by decide), Branch.matchCode_sound (by decide), by decide⟩
 
-def known : Inbox := report (fun j => cut.queues (j,focus)) (fun j => (counts[j]?).getD 0)
+private theorem samePast {w u} (run : Buffered.Run capacity start w u) (here : (localWord focus w).length = past.length) :
+    localWord focus w = past := by
+  have tested := localAt run focus
+  rw [here] at tested
+  exact tested.symm.trans (localAt reached focus)
+
+private def maximum (i : Fin initial.size) := (localWord i heldRun).length
+
+private theorem heldBound {w u} (run : Buffered.Run capacity start w u)
+    (here : (localWord focus w).length = past.length) (i : Fin initial.size) :
+    (localWord i w).length ≤ maximum i := by
+  let endRoom := after capacity start heldRun
+  have reachedEnd : Buffered.Run capacity start heldRun endRoom := checked_run (by decide)
+  have atEnd : (localWord focus heldRun).length = past.length := by decide
+  have only : ∀ i : Fin initial.size, ready capacity endRoom i = true → i = focus := by decide
+  let budgets : List (Nat × Nat) := [(focus.val,past.length)]
+  have fits : ∀ b ∈ budgets, Concurrent.Observer.count (Turn.view b.1) heldRun ≤ b.2 := by
+    intro b h
+    obtain rfl : b = (focus.val,past.length) := by simpa [budgets] using h
+    exact Nat.le_of_eq atEnd
+  have within : ∀ b ∈ budgets, Concurrent.Observer.count (Turn.view b.1) w ≤ b.2 := by
+    intro b h
+    obtain rfl : b = (focus.val,past.length) := by simpa [budgets] using h
+    exact Nat.le_of_eq here
+  have stop : ∀ e t, Buffered.Step capacity endRoom e t → ∃ b ∈ budgets,
+      Concurrent.Observer.count (Turn.view b.1) heldRun = b.2 ∧ (e.view b.1).isSome = true := by
+    intro e t st
+    have eq : e.actor = focus.val := congrArg Fin.val (only ⟨e.actor,e.actor_lt st.legal⟩ st.ready)
+    exact ⟨(focus.val,past.length),by simp [budgets], atEnd, by simp [Turn.view,eq]⟩
+  obtain ⟨tail,_,words⟩ := Concurrent.Observer.bounded_complete (commutes capacity initial.size)
+    budgets reachedEnd fits stop run within
+  have eq := congrArg List.length (words i)
+  simp only [List.filterMap_append, List.length_append] at eq
+  change (w.filterMap (Turn.view i)).length ≤ (heldRun.filterMap (Turn.view i)).length
+  omega
+
+#koto_audit reached
+#koto_audit positionChecked
+#koto_audit locates
+#koto_audit prefixActions
+#koto_audit arrived
+#koto_audit originalPast
+#koto_audit candidatePast
+#koto_audit layouts
+#koto_audit addresses
+`
+
+const prefixLaws = `def known : Inbox := report (fun j => cut.queues (j,focus)) (fun j => (counts[j]?).getD 0)
 theorem quantities : ∀ j : Fin initial.size, (known j).length = (counts[j.val]?).getD 0 := by decide
 def verdict := distinguish known before revised
 theorem exact : verdict = none ↔ Equivalent known before revised := indistinguishable_iff
@@ -300,11 +389,6 @@ private def threshold (j : Nat) : Nat :=
   ((List.range limit).find? (fun t => decide ((known j).IsPrefix (incomingAt j t)))).getD limit
 private theorem thresholdChecked : ∀ j : Fin initial.size, ∀ t : Fin ((localWord j reference).length + 1),
     threshold j ≤ t.val ↔ (known j).IsPrefix (incomingAt j t) := by decide
-private theorem samePast {w u} (run : Buffered.Run capacity start w u) (here : (localWord focus w).length = past.length) :
-    localWord focus w = past := by
-  have tested := localAt run focus
-  rw [here] at tested
-  exact tested.symm.trans (localAt reached focus)
 theorem disclosuresReady {w u} (run : Buffered.Run capacity start w u)
     (here : (localWord focus w).length = past.length) :
     (∀ j : Fin initial.size, threshold j ≤ (localWord j w).length) ↔
@@ -353,15 +437,6 @@ theorem installAt {w u} (run : Buffered.Run capacity start w u) (here : (localWo
       (fun i p => (agree i p).symm) h
     exact ⟨f,back,q.symm,fun i => (roles i).symm⟩
 
-#koto_audit reached
-#koto_audit positionChecked
-#koto_audit locates
-#koto_audit prefixActions
-#koto_audit arrived
-#koto_audit originalPast
-#koto_audit candidatePast
-#koto_audit layouts
-#koto_audit addresses
 #koto_audit quantities
 #koto_audit exact
 #koto_audit different
@@ -386,7 +461,9 @@ def result : Lean.Json :=
   let roles := List.range initial.size
   let participants := roles.map fun i => Lean.Json.mkObj [("name",.str (name i)),
     ("source_sha256",Lean.toJson inputs[i]!),("position",Lean.toJson positions[i]!)]
-  let disclosed := (roles.filter fun i => counts[i]! > 0).map fun i =>
+`
+
+const prefixOutput = `  let disclosed := (roles.filter fun i => counts[i]! > 0).map fun i =>
     Lean.Json.mkObj [("sender",.str (name i)),("required_position",Lean.toJson (threshold i)),
       ("values",Lean.toJson ((known i).map valueJSON))]
   let requirements := missingSenders.map fun j => (possibleReports j).map fun (i : Fin initial.size) =>
@@ -399,7 +476,33 @@ def result : Lean.Json :=
     ("reports",Lean.toJson disclosed),("requirements",Lean.toJson requirements),
     ("counterexample",Lean.toJson (w.map (List.map portJSON)))]
 
-def run (args : List String) : IO UInt32 := do
+`
+
+const clauseFields = `  let clauses := requirements.map fun clause => clause.map fun (i,k) =>
+    Lean.Json.mkObj [("role",.str (name i.val)),("position",Lean.toJson k)]
+  let format := "koto/role-guard/1"
+  let fields := [("requirements",Lean.toJson clauses),
+    ("current_publishers",Lean.toJson (currentPublishers.map fun i => name i.val))]
+`
+
+const branchFields = `  let rows := program.rows.map fun row =>
+    Lean.Json.mkObj [("role",.str (name row.role.val)),("position",Lean.toJson row.threshold),
+      ("yes",Lean.toJson row.yes),("no",Lean.toJson row.no)]
+  let format := "koto/role-branches/1"
+  let fields := [("entry",Lean.toJson program.entry),("rows",Lean.toJson rows)]
+`
+
+const guardOutput = `  let w := verdict
+  Lean.Json.mkObj ([("format",.str format),("role",.str (name focus)),
+    ("participants",Lean.toJson participants),("candidate_sha256",.str candidateHash),
+    ("old_pc",Lean.toJson oldMachine.position),("accepted",.bool w.isNone),
+    ("resume_pc",if w.isNone then Lean.toJson newMachine.position else .null),
+    ("on_pass_pc",Lean.toJson onPass),
+    ("counterexample",Lean.toJson (w.map (List.map portJSON)))] ++ fields)
+
+`
+
+const roleChangeRun = `def run (args : List String) : IO UInt32 := do
   let [network,request,out] := args | throw <| IO.userError "supply network, change request and result paths"
   checkFiles network request
   IO.FS.writeFile out (result.compress ++ "\n")

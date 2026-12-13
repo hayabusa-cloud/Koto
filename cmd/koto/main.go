@@ -173,13 +173,31 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	endpoint, err := readEndpoint(sourcePath, data)
+	role, err := lang.ReadRole(sourcePath, data)
 	if err != nil {
 		return err
 	}
-	program := endpoint.Program
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
+	var endpoint lang.Endpoint
+	if role != nil {
+		switch command {
+		case "ir":
+			return roleIR(ctx, role, output, checkIR)
+		case "trace":
+			return fmt.Errorf("trace requires a finite endpoint, got recurring role %s", role.Name)
+		}
+		endpoint.Program = role.Program
+		if role.Image {
+			endpoint.Image = role.Code
+		}
+	} else {
+		endpoint, err = readEndpoint(sourcePath, data)
+		if err != nil {
+			return err
+		}
+	}
+	program := endpoint.Program
 	if command == "ir" {
 		return endpointIR(ctx, endpoint, sourcePath, output, checkIR)
 	}
@@ -194,7 +212,9 @@ func run(args []string) error {
 	if endpoint.Image != nil {
 		image = data
 	}
-	if image != nil || program.Extended() {
+	if role != nil {
+		graph, out.Type = role.Code, lang.Unit
+	} else if image != nil || program.Extended() {
 		tree, out, err = endpoint.Elaborate()
 		if err != nil {
 			return err
@@ -208,6 +228,9 @@ func run(args []string) error {
 		}
 	}
 	if command == "check" {
+		if role != nil {
+			return checkRole(ctx, sourcePath, data, role, image, jsonOutput)
+		}
 		var certificate string
 		count, unit := len(program.Actions), "actions"
 		if graph != nil {
@@ -250,7 +273,7 @@ func run(args []string) error {
 	}
 	var code []byte
 	direct, straight := program.Direct(tree)
-	useDirect := image == nil && straight
+	useDirect := role == nil && image == nil && straight
 	if command == "verify" {
 		code, err = os.ReadFile(target)
 	} else if useDirect {
@@ -274,10 +297,14 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		if image != nil && !lang.SameGraph(graph, recovered) {
+		if (role != nil || image != nil) && !lang.SameGraph(graph, recovered) {
 			return fmt.Errorf("Go target differs from the supplied IR graph")
 		}
-		certificate = graphCertificate(endpoint, tree, out, recovered)
+		if role != nil {
+			certificate = role.Certificate(recovered, role.Image, false)
+		} else {
+			certificate = graphCertificate(endpoint, tree, out, recovered)
+		}
 		count, unit = len(recovered), "graph instructions"
 	} else {
 		actions, err := gogen.Recognize(code, program, binding)
@@ -305,7 +332,11 @@ func run(args []string) error {
 		return err
 	}
 	record := currentEvidence(data, bindingData, code, typed, residual)
-	if graph != nil {
+	if role != nil {
+		record.Format = "koto/role-go/1"
+		record.Guarantees = append(roleChecks(), "direct Go graph recovered from the artifact", "concrete Go host signatures")
+		record.Assumptions = append(record.Assumptions, roleAssumption)
+	} else if graph != nil {
 		record.Format = "koto/F_branch/3"
 		record.Guarantees = []string{"all-arm source typing and uniform residuals", "checked surface specialization", "recovered control graph represents the specialized source", "same-reply surface execution and exact returned values", "abstract machine preservation and returned type/residual", "conditional polling bound by maximum path length", "direct Go control skeleton", "concrete Go host signatures"}
 		record.Assumptions = append(record.Assumptions, "source parser and direct surface encoding correspondence")
@@ -352,7 +383,7 @@ func graphCertificate(e lang.Endpoint, t *lang.Tree, out lang.BranchResult, code
 	return lang.BranchCertificate(e.Program, t, out, code)
 }
 
-const rootHelp = `Koto checks finite protocol programs and compiles them for servers and clients.
+const rootHelp = `Koto checks finite endpoints and recurring roles and compiles them for servers and clients.
 
 Usage:
   koto fmt [-w | -check] source.koto
@@ -361,7 +392,7 @@ Usage:
   koto ir [-check] -o endpoint.kir [flags] source.koto
   koto target [-check] [-fuel steps] -o target.{go,hpp,cs,ts,wasm} source.koto | program.kir | -
   koto target [-check] [-fuel steps] -bind module.wasm -o bindings.json utility.kir | -
-  koto relocate [-check [-host-report target.go.json]] -o resume.json OLD NEW
+  koto relocate [-check [-host-report target.go.json]] [-history] -o resume.json OLD NEW
   koto relocate [-check] -pc address -o change.lean OLD NEW
        OLD and NEW each accept a .koto source or .kir image. Use - for one input on stdin.
   koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go
@@ -397,7 +428,13 @@ Commands:
 
 For ir, check, compile, verify and trace, pass a .koto file, a .kir endpoint
 image, or '-' to read either format from standard input.
-Link manifests may select either endpoint format. Put flags before the source path.
+Use link -discover policy.json to check a pair across changing rosters.
+Add -applied log.json to check a handoff in visibility order and list enabled changes.
+Recurring roles support fmt, check, ir, target, compile, verify, relocate and link -repeat.
+Use link -repeat -fifo or link -repeat -placements for bounded queues between roles.
+Use link -repeat -pool budget.json for optimal admission under a shared slot budget.
+Add -local to emit one instruction per role bit instead of the full graph.
+Link manifests may select either finite endpoint format. Put flags before the source path.
 Use 'koto <command> -h' for flags.
 `
 

@@ -12,11 +12,7 @@ Recover a Koto term from the target, derive its judgment, and identify the imple
 
 1. Read the target's syntax, type information, and relevant protocol/effect contracts.
 2. Apply [abstraction](../realization/abstraction.md), [compilation inverses](../realization/compilation.md), and [target mappings](../rules/target/mapping.md).
-3. Write the source term that describes the target behavior and give it a
-   declared source type. When the target has a wire schema, recover its
-   ordered fields `M = [(fᵢ : τᵢ)]ᵢ` and its message type `elab(M)`.
-   Record the qualified operation signatures (`family::op : τ ⇝ σ`) in the
-   effect row and any local session or global protocol the target implements.
+3. Write the source term that describes the target behavior and give it a declared source type. When the target has a wire schema, recover its ordered fields `M = [(fᵢ : τᵢ)]ᵢ` and its message type `elab(M)`. Record the qualified operation signatures (`family::op : τ ⇝ σ`) in the effect row and any local session or global protocol the target implements.
 4. Derive [typing](../typing.md), [reduction](../reduction.md), [session/control](../metatheory/sessions-outcomes.md), effect coverage, and correspondence obligations. A failed derivation may indicate an incomplete lift; establish the cause before reporting a target defect.
 5. Run an available checker with its command and version recorded. Otherwise state the declarative verification scope.
 6. Save reusable models under the [lift format](../rules/workflow/lift-format.md), and keep evidence and verdicts in target-owned notes:
@@ -57,8 +53,7 @@ func (myHandler) Dispatch(raw kont.Operation) (kont.Resumed, bool) {
 }
 ```
 
-With an exhaustive `D_m` and payload witness, this satisfies
-`directKontHandler_Ω(D_m,h)` and lifts to:
+With an exhaustive `D_m` and payload witness, this satisfies `directKontHandler_Ω(D_m,h)` and lifts to:
 
 ```text
 handle m with {
@@ -85,15 +80,12 @@ Lifts to:
 S_Login = !Credentials.?AuthResult.end
 ```
 
-The local session is reconstructed from the ordered effect composition and its
-caller-owned protocol contract. `*sess.Endpoint` supplies the transport; it
-does not carry `S_Login` as a Go type argument.
+The local session is reconstructed from the ordered effect composition and its caller-owned protocol contract. `*sess.Endpoint` supplies the transport; it does not carry `S_Login` as a Go type argument.
 
 ---
 
 ## Constraints
 
-- Derive `J_K` and cite the rules used. Keep each part of the judgment
-  explicit and distinct as required by `canonicalLevel`. [Kernel judgment](../kernel.md#0--principal-kernel)
+- Derive `J_K` and cite the rules used. Keep each part of the judgment explicit and distinct as required by `canonicalLevel`. [Kernel judgment](../kernel.md#0--principal-kernel)
 - Preserve handler boundaries, residual effects, communication order, and exact target correspondence.
 - Persist only reusable lifts in a target-owned documentation root and index them.

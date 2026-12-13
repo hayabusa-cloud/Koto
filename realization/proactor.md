@@ -4,12 +4,7 @@ These [inverse target mappings](abstraction.md) apply when an operation is submi
 
 ## Accounting for a submission
 
-The inverse of `takt.Exec` is the execution described by `ExecRealization_Ω`.
-If submission fails, the adapter must account for its suspension exactly
-once. Resuming a nonidentity session action excludes `errMore`. Aborting a
-nonidentity session obligation requires both a `SessionAbortWitness` and
-the manifest-specific `abortWitness_{Ω,𝓗}`. Completion memory must refine
-`Μ`, with ownership and terminality justified at the host boundary.
+The inverse of `takt.Exec` is the execution described by `ExecRealization_Ω`. If submission fails, the adapter must account for its suspension exactly once. Resuming a nonidentity session action excludes `errMore`. Aborting a nonidentity session obligation requires both a `SessionAbortWitness` and the manifest-specific `abortWitness_{Ω,𝓗}`. Completion memory must refine `Μ`, with ownership and terminality justified at the host boundary.
 
 ## XI.5  Proactor Abstraction
 
@@ -81,24 +76,10 @@ z_Ω[A]=*new(⟦A⟧_T) : Target_K
      ∧ submitDiscard_{Ω,𝓗}(s,x;Φ,Π) ∧ poison(l,x)
 ```
 
-`z_Ω[A]` is a target-only zero placeholder in a result slot whose returned
-completion flag is false. It has no source inverse and cannot be observed as a
-completed result.
+`z_Ω[A]` is a target-only zero placeholder in a result slot whose returned completion flag is false. It has no source inverse and cannot be observed as a completed result.
 
-`submitFrontier_Ω` transfers without resuming: fresh-token success stores the
-affine suspension; failure uses either identity resource/action/tail discard or
-a named session-abort disposition; only completion resumes it. `fail x` alone
-is not a disposition. False branches ignore target-only `z_Ω[A]`.
+`submitFrontier_Ω` transfers without resuming: fresh-token success stores the affine suspension; failure uses either identity resource/action/tail discard or a named session-abort disposition; only completion resumes it. `fail x` alone is not a disposition. False branches ignore target-only `z_Ω[A]`.
 
-`takt.Exec` is a target realization record, never a source generic handler.
-It and `takt.AdvanceSuspension` resume on `errMore`, so their inverses are
-admissible for a nonidentity session action only when the selected dispatcher
-profile excludes `errMore` for that action. The stored
-tail is checked separately by `suspSessCap`; an identity composite cannot mask
-a nonidentity action. Otherwise the target fragment is outside
-`recognizedGo(Ω,𝓗)` under the same explicit `WFHostManifest(𝓗)`; endpoint
-progress cannot silently
-advance `Σ`.
+`takt.Exec` is a target realization record, never a source generic handler. It and `takt.AdvanceSuspension` resume on `errMore`, so their inverses are admissible for a nonidentity session action only when the selected dispatcher profile excludes `errMore` for that action. The stored tail is checked separately by `suspSessCap`; an identity composite cannot mask a nonidentity action. Otherwise the target fragment is outside `recognizedGo(Ω,𝓗)` under the same explicit `WFHostManifest(𝓗)`; endpoint progress cannot silently advance `Σ`.
 
-Concrete `takt.CompletionMemory` providers reconstruct `Μ` and any visible
-§V.5 realization judgment, never an effect row, user capability, or modality.
+Concrete `takt.CompletionMemory` providers reconstruct `Μ` and any visible §V.5 realization judgment, never an effect row, user capability, or modality.

@@ -1,0 +1,11 @@
+role Partner {
+  session !Bool.!Bool.?Bool.?Bool.repeat;
+  start Pass(false, true);
+  state Pass(first: Bool, second: Bool) {
+    send first;
+    send second;
+    recv Bool as x;
+    recv Bool as y;
+    become Pass(x, y);
+  }
+}

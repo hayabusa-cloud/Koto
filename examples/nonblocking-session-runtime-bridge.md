@@ -2,16 +2,13 @@
 
 Status: Example.
 
-What happens to a sender's session when its queue is full? The local
-program below sends one byte string. A blocked attempt leaves it ready to
-try the same send again. An accepted send advances the sender to `end`.
+What happens to a sender's session when its queue is full? The local program below sends one byte string. A blocked attempt leaves it ready to try the same send again. An accepted send advances the sender to `end`.
 
 <a id="lift"></a>
 
 ## Type the send
 
-Let `p` be the sending role and `q` its peer. The payload is unrestricted, so
-the session step transfers no `Θ` authority:
+Let `p` be the sending role and `q` its peer. The payload is unrestricted, so the session step transfers no `Θ` authority:
 
 ```text
 Γ = frame:Bytes
@@ -46,8 +43,7 @@ q_out(ρ) ∈ Ctrl[HostError]
 
 ## Observe a send attempt
 
-Before the session handler accepts the action, observation exposes a pending
-state and preserves the session frontier:
+Before the session handler accepts the action, observation exposes a pending state and preserves the session frontier:
 
 ```text
 stepObserve(true,ξ_send)
@@ -84,37 +80,24 @@ image(q_out_send) ⊆ {ok,wouldBlock} ∪ {fail(e) | e:HostError}
 errMore ∉ image(q_out_send)
 ```
 
-`q` reaches `end` only through its own checked receive step; the sender never
-advances the peer role implicitly.
+`q` reaches `end` only through its own checked receive step; the sender never advances the peer role implicitly.
 
 <a id="verify"></a>
 
 ## Check the send contract
 
-The selected session handler covers `sess::Send[Bytes] ∈ Δ_send`. The
-send carries an unrestricted payload, so `Θ₀ = Θ_after = ·`. The two
-endpoints agree on the payload and direction by `dual(!Bytes.end) = ?Bytes.end`.
+The selected session handler covers `sess::Send[Bytes] ∈ Δ_send`. The send carries an unrestricted payload, so `Θ₀ = Θ_after = ·`. The two endpoints agree on the payload and direction by `dual(!Bytes.end) = ?Bytes.end`.
 
 | Result observed by the sender | Session after the attempt |
 |---|---|
 | `q_out(ρ) = wouldBlock` | `Σ_after = Σ₀`. The sender still owes the send. |
 | `q_out(ρ) = ok` | `Σ_after = Σ₁`. The peer still owes its receive. |
 
-These outcomes are distinct from each other and from `errMore`. This queue
-accepts a send atomically, so `errMore ∉ image(q_out_send)`. A host failure
-can still produce `fail(e)`.
+These outcomes are distinct from each other and from `errMore`. This queue accepts a send atomically, so `errMore ∉ image(q_out_send)`. A host failure can still produce `fail(e)`.
 
-The runner derivation `D_run` shows how the memory `Μ` materializes the
-frontier `f`. The routing derivation `D_route` supplies its temporal and
-policy evidence. Together they give `ρ = routeEvidence(D_run,D_route)`,
-whose control is obtained by `q_out : R_out → Ctrl[HostError]`. Caller
-ownership must come from the source resource judgment. Recovering a runner
-history from a control result requires separate route evidence.
+The runner derivation `D_run` shows how the memory `Μ` materializes the frontier `f`. The routing derivation `D_route` supplies its temporal and policy evidence. Together they give `ρ = routeEvidence(D_run,D_route)`, whose control is obtained by `q_out : R_out → Ctrl[HostError]`. Caller ownership must come from the source resource judgment. Recovering a runner history from a control result requires separate route evidence.
 
-At suspension, the continuation has no further session action
-(`sessCap(k) = id_Σ`). The pending send therefore accounts for the whole
-session transition. For the suspension `s` below, both transformers are
-known exactly.
+At suspension, the continuation has no further session action (`sessCap(k) = id_Σ`). The pending send therefore accounts for the whole session transition. For the suspension `s` below, both transformers are known exactly.
 
 ```text
 s = pending^ψ_send(sess::Send[Bytes],observe(true,frame),k)
@@ -126,8 +109,7 @@ suspSessCap(s)   = ψ_send
 
 ## Compile the send to Go
 
-The Go realization uses the exact session operation plus explicit host-pair
-decoding:
+The Go realization uses the exact session operation plus explicit host-pair decoding:
 
 ```text
 ⟦frame⟧ = frame
@@ -147,20 +129,11 @@ emit_Ω(⟦e_send⟧_C) =
       kont.Reify(kont.Perform(sess.Send[[]byte]{Value: frame}))))
 ```
 
-`decodePair_Ω` tests the returned `cove.SuspensionView` discriminator. Its
-completed branch retains the final contextual state; its suspended branch
-ignores the host zero placeholder.
+`decodePair_Ω` tests the returned `cove.SuspensionView` discriminator. Its completed branch retains the final contextual state; its suspended branch ignores the host zero placeholder.
 
-The Go compilation is admissible exactly when the following conditions
-hold together. The IR must be the `SessionPerformIR` for `D_send` shown
-above. The [send checks](#verify) must establish handler coverage, linear
-ownership, duality, the session state after each outcome, the boundary
-between runner evidence and source ownership, and the distinction between
-control results. Any coercion, ownership change, scheduling decision, use of
-runner memory, or claim of completion must be explicit.
+The Go compilation is admissible exactly when the following conditions hold together. The IR must be the `SessionPerformIR` for `D_send` shown above. The [send checks](#verify) must establish handler coverage, linear ownership, duality, the session state after each outcome, the boundary between runner evidence and source ownership, and the distinction between control results. Any coercion, ownership change, scheduling decision, use of runner memory, or claim of completion must be explicit.
 
-Finally, there must be a well-formed host manifest under which emission
-produces a checked Go target and erasing the send's session index is valid.
+Finally, there must be a well-formed host manifest under which emission produces a checked Go target and erasing the send's session index is valid.
 
 ```text
 ∃𝓗_send:HostManifest_K, g_send:Target_K.

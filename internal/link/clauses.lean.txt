@@ -1,0 +1,61 @@
+def badRows := RoleGuard.rows (RoleGuard.floorAt focus past.length) partition
+def requirements := RoleGuard.compile maximum badRows
+private theorem partitionChecked :
+    RoleGuard.check capacity start (RoleGuard.agrees focus past reference before revised)
+      (RoleGuard.floorAt focus past.length) maximum partition = true := by decide
+
+abbrev allows := Resize.Reports.permits requirements
+
+theorem guardExact {lower : RoleGuard.Point initial.size} (credible : Lifetime.Causal.Below lower maximum) :
+    allows lower = true ↔
+      RoleGuard.Safe capacity start focus past.length before revised lower :=
+  RoleGuard.exact referenceRun referenceEnd (by decide)
+    (fun run here => ⟨samePast run here,heldBound run here⟩) partitionChecked credible
+
+private theorem ceiling : Lifetime.Causal.Below maximum (RoleGuard.pos reference) := by
+  have run : Buffered.Run capacity start heldRun (after capacity start heldRun) :=
+    checked_run (by decide)
+  exact fun i => (((Buffered.prefix_iff referenceRun referenceEnd heldRun).mp ⟨_,run⟩).2.2 i).length_le
+
+def currentPublishers := RolePublishers.publishers capacity start reference maximum badRows
+theorem publisherMinimum (readers : List (Fin initial.size)) :
+    RolePublishers.Determines capacity start (RoleGuard.floorAt focus past.length)
+      maximum badRows readers ↔ currentPublishers ⊆ readers :=
+  RolePublishers.minimum referenceRun referenceEnd (fun _ => Nat.zero_le _) ceiling partitionChecked readers
+
+theorem currentAt {w u} (run : Buffered.Run capacity start w u)
+    (here : (localWord focus w).length = past.length) :
+    Resize.Reports.permits requirements
+      (RolePublishers.restrictTo currentPublishers (RoleGuard.pos w)) = true ↔
+        Equivalent (fun j => u.queues (j,focus)) before revised := by
+  have low : Lifetime.Causal.Below (RoleGuard.floorAt focus past.length) (RoleGuard.pos w) := by
+    intro i
+    by_cases eq : i = focus
+    · subst i; simp [RoleGuard.floorAt,RoleGuard.pos,here]
+    · simp [RoleGuard.floorAt,eq]
+  have high := heldBound run here
+  have now : RolePublishers.At capacity start (RoleGuard.floorAt focus past.length)
+      maximum (RoleGuard.pos w) := ⟨_,_,run,rfl,low,high⟩
+  have bound : Lifetime.Causal.Below
+      (RolePublishers.restrictTo currentPublishers (RoleGuard.pos w)) maximum := by
+    intro i
+    unfold RolePublishers.restrictTo
+    split
+    · exact high i
+    · exact Nat.zero_le _
+  have mono : ∀ x y, Lifetime.Causal.Below x y →
+      RoleGuard.agrees focus past reference before revised x = true →
+      RoleGuard.agrees focus past reference before revised y = true :=
+    fun _ _ le ok => RoleGuard.agrees_iff.mpr
+      (more_information (RoleGuard.extends_inbox le focus past reference) (RoleGuard.agrees_iff.mp ok))
+  have same := RoleGuard.reconstruct run referenceRun referenceEnd focus
+  rw [samePast run here] at same
+  unfold requirements badRows
+  rw [RoleGuard.compile_iff bound,← RolePublishers.enough referenceRun referenceEnd
+      (fun _ => Nat.zero_le _) ceiling partitionChecked (readers := currentPublishers)
+      (fun _ m => m) now,
+    RoleGuard.current mono partitionChecked run low high,RoleGuard.agrees_iff,same]
+
+#koto_audit partitionChecked
+#koto_audit publisherMinimum
+#koto_audit currentAt

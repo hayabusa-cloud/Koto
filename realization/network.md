@@ -1,11 +1,6 @@
 # Network Protocol Contracts
 
-HTTP/2, WebSocket, and QUIC models refine existing Koto planes. Koto can check
-Go implementations of HTTP/2 window arithmetic, WebSocket masking, text decoding
-and message credit, QUIC integer width selection and decoding, and borrowed
-length-prefixed QUIC payloads. Admitting a
-complete protocol binding also requires evidence for the operations below.
-[Checked operations and source identities](../refs/protocols.md#supported-go-operations)
+HTTP/2, WebSocket, and QUIC models refine existing Koto planes. Koto can check Go implementations of HTTP/2 window arithmetic, WebSocket masking, text decoding and message credit, QUIC integer width selection and decoding, and borrowed length-prefixed QUIC payloads. Admitting a complete protocol binding also requires evidence for the operations below. [Checked operations and source identities](../refs/protocols.md#supported-go-operations)
 
 | Model | Obligations of a complete binding |
 |-------|-----------------------------------|
@@ -13,19 +8,9 @@ complete protocol binding also requires evidence for the operations below.
 | WebSocket | Message assembly, fragments, masking, control and close frames, negotiated extensions, and tunnel lifetime |
 | QUIC (`zqic`) | Packet identities, stream offsets and final size, loss and retries, credit, cryptographic premises, paths, and datagram lifetime |
 
-Each model declares its exact standard/extensions, supported fragment, peer
-assumptions, wire representation, host binding, errors, admission limits, and
-observation/resource maps. Use `Δ` for operations, `Θ` for owned resources,
-`Σ` for protocol state, `Μ` for realization evidence, and `Φ` for temporal
-obligations. Payloads and control remain in `Obs`; no protocol adds a control
-constructor or a kernel plane.
+Each model declares its exact standard/extensions, supported fragment, peer assumptions, wire representation, host binding, errors, admission limits, and observation/resource maps. Use `Δ` for operations, `Θ` for owned resources, `Σ` for protocol state, `Μ` for realization evidence, and `Φ` for temporal obligations. Payloads and control remain in `Obs`; no protocol adds a control constructor or a kernel plane.
 
-HTTP/2 DATA has stream and connection flow control; control-frame resources
-need separate bounds. WebSocket messages, fragments, and transport reads have
-different boundaries; control frames may interrupt fragmented messages. QUIC
-streams deliver ordered bytes without preserving STREAM-frame boundaries.
-Optional QUIC datagrams require a separate admitted contract. See the
-[standards record](../refs/protocols.md).
+HTTP/2 DATA has stream and connection flow control; control-frame resources need separate bounds. WebSocket messages, fragments, and transport reads have different boundaries; control frames may interrupt fragmented messages. QUIC streams deliver ordered bytes without preserving STREAM-frame boundaries. Optional QUIC datagrams require a separate admitted contract. See the [standards record](../refs/protocols.md).
 
 ### Continuing an open text message
 
@@ -35,20 +20,10 @@ Two histories admit exactly the same completing suffixes when their UTF-8 state 
 
 If a successor must publish the complete message, any viable history also requires access to the original payload prefix. Even an empty final fragment distinguishes two different ASCII prefixes. For a boolean completion decision, prefixes of the same length consisting entirely of ASCII share one state. The scan visits exactly the same octets as the recognized Go loop, including the first rejecting octet. This cost counts byte inspections. Buffer copies, header parsing, callback effects and physical migration have separate costs. [Completion and publication](../Proof/WebSocketResidual.lean) · [Scan cost](../Proof/WebSocketText.lean)
 
-Substitution must preserve the application's ordering, reliability, uncertainty,
-observation, and time requirements under the selected assumptions. Acknowledgment
-at a transport layer does not establish application commitment. Reset, close,
-or cancellation does not undo already performed effects.
+Substitution must preserve the application's ordering, reliability, uncertainty, observation, and time requirements under the selected assumptions. Acknowledgment at a transport layer does not establish application commitment. Reset, close, or cancellation does not undo already performed effects.
 
 ## Host and Lifetime Evidence
 
-An admitted binding names the concrete `urex` surface or another declared host,
-its source/API revision, submission acceptance, completion identity, buffer
-loans, queue credits, and retirement events. A local protocol state transition
-does not prove that a kernel request or borrowed buffer has retired.
+An admitted binding names the concrete `urex` surface or another declared host, its source/API revision, submission acceptance, completion identity, buffer loans, queue credits, and retirement events. A local protocol state transition does not prove that a kernel request or borrowed buffer has retired.
 
-Conformance cases must cover malformed/partial input, legal state transitions,
-flow limits, partial progress, retries, and shutdown. Tests support the named
-implementation-correspondence argument; they do not replace it. Physical timing
-and zero-overhead claims require the evidence stated in the
-[realization contract](../architecture.md#evidence-and-cost).
+Conformance cases must cover malformed/partial input, legal state transitions, flow limits, partial progress, retries, and shutdown. Tests support the named implementation-correspondence argument; they do not replace it. Physical timing and zero-overhead claims require the evidence stated in the [realization contract](../architecture.md#evidence-and-cost).

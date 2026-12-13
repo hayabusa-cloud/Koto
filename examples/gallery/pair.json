@@ -1,0 +1,7 @@
+{
+  "format": "koto/link/1",
+  "roles": [
+    {"name": "Pip", "source": "visitor.koto"},
+    {"name": "Grove", "source": "guide.koto"}
+  ]
+}

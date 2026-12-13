@@ -1,0 +1,7 @@
+resource buffer scratch;
+session !Bool.!Bool.end;
+send true;
+send false;
+release scratch;
+close;
+return ();

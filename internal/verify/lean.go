@@ -102,8 +102,22 @@ func RenderUtilityBindings(ctx context.Context, certificate string, source, wasm
 
 // RenderRoleChange reopens the two manifests and their named inputs in Lean.
 func RenderRoleChange(ctx context.Context, certificate, network, request string) ([]byte, Evidence, error) {
-	target := renderedTarget{filename: "change.json"}
-	for _, path := range []string{network, request} {
+	return replayLink(ctx, certificate, "change.json", network, request)
+}
+
+// CheckDiscovery reopens the pair, policy and optional log of visible changes.
+func CheckDiscovery(ctx context.Context, certificate, network, policy, applied string) (Evidence, error) {
+	paths := []string{network, policy}
+	if applied != "" {
+		paths = append(paths, applied)
+	}
+	_, evidence, err := replayLink(ctx, certificate, "", paths...)
+	return evidence, err
+}
+
+func replayLink(ctx context.Context, certificate, filename string, paths ...string) ([]byte, Evidence, error) {
+	target := renderedTarget{filename: filename}
+	for _, path := range paths {
 		abs, err := filepath.Abs(path)
 		if err != nil {
 			return nil, Evidence{}, err
@@ -119,6 +133,13 @@ func RenderSpecialization(ctx context.Context, certificate string, image []byte)
 	target := renderedTarget{filename: "expression.json"}
 	_, err := replay(ctx, certificate, image, nil, &target)
 	return target.data, err
+}
+
+// RenderPoolPlan obtains the local instructions from the checked role slots.
+func RenderPoolPlan(ctx context.Context, certificate string) ([]byte, Evidence, error) {
+	target := renderedTarget{filename: "plan.json"}
+	evidence, err := replay(ctx, certificate, nil, nil, &target)
+	return target.data, evidence, err
 }
 
 // RenderExclusion runs the checked issuer calculation on its embedded layout.
@@ -212,10 +233,12 @@ func replay(ctx context.Context, certificate string, image, secondInput []byte, 
 		}
 		if target != nil {
 			args = append(args, target.externalInputs...)
-			args = append(args, target.filename)
+			if target.filename != "" {
+				args = append(args, target.filename)
+			}
 		}
 		err = run("", args...)
-		if err == nil && target != nil {
+		if err == nil && target != nil && target.filename != "" {
 			target.data, err = os.ReadFile(filepath.Join(dir, target.filename))
 		}
 	} else {

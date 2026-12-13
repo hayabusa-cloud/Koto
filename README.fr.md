@@ -9,11 +9,11 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [日本語](README.ja.md) | **Français**
 
-Une créatrice ajoute un tir au but à un monde partagé. Le tireur et le gardien choisissent chacun un côté. Les deux écrans doivent afficher le même résultat, même si la créatrice change ensuite la règle qui décide du but.
+Koto est un langage de programmation système pour les interactions multijoueurs. Chaque participant a son propre programme, ou *endpoint*, qui décrit les messages qu’il échange et les ressources dont il a la charge.
 
-Koto est un langage de programmation système qui permet d’écrire cette interaction participant par participant. Chaque participant a son propre programme, ou *endpoint*, qui décrit les messages qu’il échange et les ressources dont il a la charge. La règle du but se trouve chez l’arbitre. Chaque joueur envoie son choix et attend le verdict.
+Imaginez que vous ajoutiez un tir au but à un monde partagé. Le tireur et le gardien choisissent chacun un côté. Les deux écrans doivent afficher le même résultat, même si vous changez la règle qui décide du but. Écrivez la règle une seule fois, dans le programme de l’arbitre, et transmettez son verdict aux deux joueurs.
 
-Vous pouvez vérifier les trois programmes séparément, puis les relier pour voir ce que reçoit chaque joueur. La représentation intermédiaire (IR) portable qui sert à jouer la manche permet aussi de générer le programme de l’arbitre pour un serveur Go utilisant la pile `code.hybscloud.com`, et celui du tireur pour un navigateur. [Essayer le tir au but](#un-penalty-à-deux-joueurs) · [Travailler avec un agent de programmation](#travailler-avec-un-agent-de-programmation)
+Vérifiez les trois programmes séparément, puis reliez-les pour voir ce que reçoit chaque joueur. Koto peut exporter chaque programme vérifié sous forme de graphe d’instructions portable. C’est sa représentation intermédiaire (IR). Ces mêmes graphes servent à générer le code de l’arbitre pour un serveur Go qui utilise la pile `code.hybscloud.com` et celui du tireur pour le navigateur. [Essayer le tir au but](#un-penalty-à-deux-joueurs) · [Travailler avec un agent de programmation](#travailler-avec-un-agent-de-programmation)
 
 ## Installation
 
@@ -33,7 +33,7 @@ GOWORK=off go install ./cmd/koto ./cmd/koto-validate
 
 Si vous vérifiez plusieurs versions d’un programme, exécutez `export LAKE_ARTIFACT_CACHE=true` dans votre terminal. Lake pourra réutiliser la bibliothèque de preuves déjà compilée. Lean vérifiera le certificat de chaque version.
 
-Pour connecter un serveur Go au réseau, ajoutez `code.hybscloud.com/urex` au module du serveur. Cet environnement io_uring fonctionne avec Go standard ; Atomix Go est facultatif si vous recherchez les performances maximales. Linux 6.18 ou une version ultérieure est requis. [Installer le moteur d’exécution](AGENTS.md#install-the-host-runtime) · [Paquets d’E/S pour Go](https://code.hybscloud.com/)
+Pour connecter un serveur Go au réseau, ajoutez `code.hybscloud.com/urex` à son module. Il faut Linux 6.18 ou une version ultérieure avec io_uring activé. La distribution standard de Go convient. Atomix Go est facultatif. [Installer le moteur d’exécution](AGENTS.md#install-the-host-runtime) · [Paquets d’E/S pour Go](https://code.hybscloud.com/)
 
 ## Un penalty à deux joueurs
 
@@ -50,7 +50,13 @@ close;
 return goal;
 ```
 
-Lisez la première ligne du point de vue de l’arbitre. `?Bool` indique qu’il reçoit un booléen, `!Bool` qu’il en envoie un et `end` qu’il peut fermer la session. Pour un tir à gauche et un plongeon à droite, Koto relie les trois participants et reconstitue les quatre messages de la manche. [Définition de la manche](examples/penalty-kick/round.json)
+Lisez la première ligne du point de vue de l’arbitre. `?Bool` indique qu’il reçoit un booléen, `!Bool` qu’il en envoie un et `end` qu’il peut fermer la session. Depuis la racine du dépôt Koto, reliez les trois participants de la [manche d’exemple](examples/penalty-kick/round.json).
+
+```sh
+koto link -timeout 30m examples/penalty-kick/round.json
+```
+
+Le tireur vise à gauche et le gardien plonge à droite. Le tableau `messages` retrace les quatre étapes de l’action.
 
 | Message | Valeur | Sur le terrain |
 | --- | --- | --- |
@@ -88,16 +94,18 @@ Le rapport indique `Bool` pour `result_type` et `false` pour `residual.HasSessio
 
 ### Essayer un but et un arrêt
 
-Enregistrez les deux fichiers des joueurs d’après le guide, `left.koto` et `right.koto`. Exportez l’arbitre et le tireur pour jouer la manche avec les graphes que vous compilerez ensuite pour le serveur et le navigateur. Chaque `.kir` est accompagné d’un fichier `.proof.lean` qui permet de vérifier le graphe avec sa source.
+Enregistrez le joueur du guide sous le nom `left.koto`. Exportez l’arbitre et le tireur. Copiez ensuite le programme du joueur et changez la direction pour que le gardien plonge à droite. Conservez chaque graphe `.kir` avec son fichier `.proof.lean`.
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
 koto ir -o striker.kir left.koto
+sed 's/send true;/send false;/' left.koto > right.koto
 ```
 
-Pour le but, partez du fichier `round.json` du guide. L’arbitre y utilise déjà `referee.kir`. Donnez la valeur `striker.kir` au champ `source` du tireur et gardez `right.koto` pour le gardien. Pour l’arrêt, copiez le fichier sous le nom `save.json`. Dans cette copie, changez uniquement le champ `source` du gardien en `left.koto`.
+Enregistrez le fichier `round.json` du guide tel quel. Il associe les deux graphes au gardien de `right.koto`. Pour tester un arrêt, créez une seconde configuration où seul le gardien change.
 
 ```sh
+sed 's/right[.]koto/left.koto/' round.json > save.json
 koto link round.json
 koto link save.json
 ```
@@ -111,7 +119,7 @@ Les deux dernières entrées de chaque tableau `messages` indiquent les réponse
 
 Essayez `let goal = true;` dans le programme de l’arbitre. La session passe toujours la vérification. Exportez de nouveau l’arbitre et rejouez les deux tirs. Même dans `save.json`, les deux joueurs voient maintenant un but. Rétablissez `shotLeft != diveLeft`, exportez l’arbitre et rejouez l’arrêt.
 
-### Générer les programmes du serveur et du client
+### Générer le code du serveur et du client
 
 Quand les deux tirs donnent les résultats attendus, vérifiez les graphes enregistrés et leurs preuves avec les deux fichiers sources. Générez ensuite chaque programme à partir du graphe désigné dans la manche.
 
@@ -128,7 +136,7 @@ Dans le paquet Go `endpoint` que vous venez de générer, `KotoOffer` indique au
 
 Dans le navigateur, chargez `striker.wasm` ou importez le JavaScript issu de `striker.ts`. À son arrivée, transmettez la réponse de l’arbitre au joueur et affichez le verdict qu’il renvoie. Pour un client natif, `.cs` produit du code C# et `.hpp` un en-tête C++17. [Cibles pour le client](examples/penalty-kick/README.md#compile-the-striker-for-a-client)
 
-L’exemple suivant joue la manche en WebAssembly. Lancez-le, ainsi que les exemples suivants, depuis la racine d’une copie du dépôt Koto. [Guide des outils](tooling.md)
+Lancez les exemples qui suivent depuis la racine du dépôt Koto. Le premier utilise WebAssembly pour changer de tireur en cours de jeu. [Guide des outils](tooling.md)
 
 ## Changer le programme d’un joueur en cours de manche
 
@@ -163,6 +171,16 @@ save: kept original, returned false
 
 Les deux premières exécutions reproduisent le même but. Quand le rapport indique que la file contient `true`, l’hôte peut remplacer le tireur. Si la valeur reste inconnue, le programme doit encore pouvoir traiter les deux verdicts. Un `false` impose de garder le programme d’origine, car la version d’entraînement renverrait `true` pour un arrêt.
 
+## Jouer une série de tirs au but
+
+Que se passe-t-il si chaque joueur se souvient du dernier tir ? Le [gardien](examples/penalty-kick/series/keeper.koto) change de côté après un but. Le [tireur](examples/penalty-kick/series/striker.koto) change de côté après un arrêt. Aucun des deux ne compte les tirs.
+
+```sh
+koto link -repeat examples/penalty-kick/series/series.json
+```
+
+Regardez le champ `period`. Après un but, un arrêt, un autre but et un autre arrêt, les trois participants reviennent à leur instruction de départ. La [série](realization/roles.md) peut alors recommencer. Dans [Beacon](examples/beacon/README.md), l’arbitre se souvient du gagnant. Si celui-ci réclame de nouveau son prix, il reçoit le justificatif initial.
+
 ## Relier les participants d’un salon multijoueur
 
 La même commande permet de relier un salon où huit joueurs votent pour décider s’ils sont prêts à commencer. Six tables regroupent les votes deux par deux, puis l’arbitre fait redescendre la décision jusqu’aux joueurs. La description du salon nomme certains correspondants et laisse Koto déduire les autres. Exécutez un salon et comparez les messages échangés et les valeurs de retour à la prédiction de Koto. [Description du salon](examples/lobby/inferred.json) · [Arbitre](examples/lobby/referee/role.koto)
@@ -183,9 +201,19 @@ Ce salon peut aussi utiliser des files `sess` de capacité bornée. Si une file 
 
 Pour des files bornées, `koto link -fifo` calcule la plus petite capacité commune permettant au protocole fini du salon de s’achever. Avec `-placements`, vous obtenez les répartitions minimales lorsque les files peuvent avoir des capacités différentes. [Répartition de la capacité des files](realization/linking.md#buffered-delivery)
 
+### Quand les joueurs arrivent et repartent
+
+La composition du salon est fixe. Dans la [galerie](realization/discovery.md), Pip souhaite garder le même guide pendant qu’Aya et Bo s’en vont et que Cy arrive. Au début comme à la fin, Pip a la garantie d’avoir un guide de Grove. Si Cy arrive en premier, Pip pourrait entre-temps se retrouver avec un guide de Lantern.
+
+```sh
+koto link -discover examples/gallery/handoff.json examples/gallery/pair.json
+```
+
+Koto place le départ d’Aya dans `handoff.wait_for` et l’arrivée de Cy dans `handoff.hold`. Selon ce plan, Cy peut entrer dès le départ d’Aya. Bo peut partir à tout moment. [Rejouez les changements](realization/discovery.md#did-the-host-follow-the-plan) avec `-applied` et consultez `applied.enabled` pour voir lesquels l’hôte peut appliquer ensuite.
+
 ## Relier un participant à son hôte
 
-Dans le salon, on peut suivre chaque vote jusqu’à son destinataire. Sur une connexion réelle, un message peut encore occuper un tampon chez l’expéditeur alors même que son destinataire l’a lu. Un échange plus simple montre comment l’hôte détermine quand libérer ce tampon.
+Un joueur peut partir alors que le serveur est en train d’envoyer un message. Même une fois le message lu, le moteur d’exécution peut encore utiliser le tampon de l’expéditeur. Comment l’hôte sait-il quand le libérer ?
 
 ### Vérifier un programme
 

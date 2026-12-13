@@ -2,34 +2,15 @@
 
 ## What emission requires
 
-Elaboration (`C-ELAB`) requires a source derivation that is targetable under
-profile `Ω`. Emission (`C-EMIT`) binds a well-formed host manifest `𝓗` and
-requires `checkedEmission_Ω`. The compiler extracts required host operations
-from the IR and resolves emitted operations by target typing. Each adapter
-declares its profile and proof obligations. The resource and shadow mappings
-are defined on exactly the kinds admitted by `resourceInstantiable_Ω` and
-`shadowable_Ω`, respectively.
+Elaboration (`C-ELAB`) requires a source derivation that is targetable under profile `Ω`. Emission (`C-EMIT`) binds a well-formed host manifest `𝓗` and requires `checkedEmission_Ω`. The compiler extracts required host operations from the IR and resolves emitted operations by target typing. Each adapter declares its profile and proof obligations. The resource and shadow mappings are defined on exactly the kinds admitted by `resourceInstantiable_Ω` and `shadowable_Ω`, respectively.
 
-Every proof-indexed session form needs a checked IR rule. Before erasure, the
-compiler checks the exact source derivation, its argument or frame, and both
-`actionSessCap` and `suspSessCap`. An `ExecIR` requires a dispatcher
-interpretation. An `IoxPolicyIR` requires a matching source or `Expr`
-derivation. Discarding a submission with a nonidentity action or tail needs
-`abortWitness_{Ω,𝓗}`. A dispatcher resuming a nonidentity session action
-must exclude `errMore`.
+Every proof-indexed session form needs a checked IR rule. Before erasure, the compiler checks the exact source derivation, its argument or frame, and both `actionSessCap` and `suspSessCap`. An `ExecIR` requires a dispatcher interpretation. An `IoxPolicyIR` requires a matching source or `Expr` derivation. Discarding a submission with a nonidentity action or tail needs `abortWitness_{Ω,𝓗}`. A dispatcher resuming a nonidentity session action must exclude `errMore`.
 
-The rules also cover types, constraints, F-bounds, handlers in direct and loop
-form, proactors, endpoint control, systems operations and contextual
-requirements. Compilation is defined only for declared source forms. Its
-correctness obligation is to preserve the source judgment and the observed
-pair `Obs[P,E] = P × Ctrl[E]`, with ownership, scheduling, runner memory,
-coercions and terminality accounted for explicitly.
+The rules also cover types, constraints, F-bounds, handlers in direct and loop form, proactors, endpoint control, systems operations and contextual requirements. Compilation is defined only for declared source forms. Its correctness obligation is to preserve the source judgment and the observed pair `Obs[P,E] = P × Ctrl[E]`, with ownership, scheduling, runner memory, coercions and terminality accounted for explicitly.
 
 ## VI  COMPILATION  ⟦·⟧_C  (Koto → Target; Go Realization Instance)
 
-The clauses in this file give the canonical Go/runtime realization instance of
-Koto compilation. Compilation first produces typed IR and then emits only
-against a checked host manifest:
+The clauses in this file give the canonical Go/runtime realization instance of Koto compilation. Compilation first produces typed IR and then emits only against a checked host manifest:
 
 ```text
 D_K : J_K[e]
@@ -46,9 +27,7 @@ checkedEmission_Ω(⟦e⟧_C^{D_K},𝓗,g)
 g : ⟦T⟧_T
 ```
 
-`Ω` records argument/result conversion, resource flow, effect rows,
-resumption use, allocation/escape facts, and proof obligations. Target
-compilation is intentionally partial:
+`Ω` records argument/result conversion, resource flow, effect rows, resumption use, allocation/escape facts, and proof obligations. Target compilation is intentionally partial:
 
 ```text
 targetable_Ω(D_K) iff
@@ -58,17 +37,11 @@ targetable_Ω(D_K) iff
   ∧ ∀m∈conditionalMappings(D_K). witness_Ω(m)↓
 ```
 
-Missing targetability evidence or a missing, ambiguous, or stale host symbol
-blocks `(C-ELAB)` or emission; it does not reject source formation. Other
-targets are governed by `../rules/target/mapping.md` and preserve the same Koto
-judgment. The unindexed `⟦e⟧_C` notation is admissible only where the enclosing
-declarative derivation is already fixed; compilation domains, roundtrip claims,
-and closure certificates must display that derivation.
+Missing targetability evidence or a missing, ambiguous, or stale host symbol blocks `(C-ELAB)` or emission; it does not reject source formation. Other targets are governed by `../rules/target/mapping.md` and preserve the same Koto judgment. The unindexed `⟦e⟧_C` notation is admissible only where the enclosing declarative derivation is already fixed; compilation domains, roundtrip claims, and closure certificates must display that derivation.
 
 ### VI.0  Checked Host Manifest
 
-The caller-selected `𝓗` is an explicit compilation input, not ambient package
-knowledge or a repository snapshot alias:
+The caller-selected `𝓗` is an explicit compilation input, not ambient package knowledge or a repository snapshot alias:
 
 ```text
 𝓗 : HostManifest_K
@@ -132,26 +105,11 @@ checkedEmission_Ω(IR,𝓗,g) iff
   ∧ emittedHostUses(g,Ω,𝓗)=requiredHostUses(IR,Ω)
 ```
 
-`WFGoSignature` and `WFHostManifest` are the exact predicates in
-`../notation/target.md`. `IR-HOST-DIRECT` and `IR-HOST-CHILD` are the least
-inductive closure over the finite GIR tree. `resolvedHostUses(D_g)` is the
-finite set of qualified references and full structural signatures recorded by
-the target typing derivation `D_g`; `targetUseCoherent` makes that projection
-derivation-independent. Exact equality of the required and emitted sets rejects
-missing, extra, ambiguous, ill-formed, or stale host references. The manifest,
-target profile, and host typing derivation are indexed by the same `(C-EMIT)`
-inputs. Inverse recognition is checked separately by
-`closure_certificate_K`; it cannot occur inside the forward predicate used to
-define `compilerDomain(Ω,𝓗)`.
+`WFGoSignature` and `WFHostManifest` are the exact predicates in `../notation/target.md`. `IR-HOST-DIRECT` and `IR-HOST-CHILD` are the least inductive closure over the finite GIR tree. `resolvedHostUses(D_g)` is the finite set of qualified references and full structural signatures recorded by the target typing derivation `D_g`; `targetUseCoherent` makes that projection derivation-independent. Exact equality of the required and emitted sets rejects missing, extra, ambiguous, ill-formed, or stale host references. The manifest, target profile, and host typing derivation are indexed by the same `(C-EMIT)` inputs. Inverse recognition is checked separately by `closure_certificate_K`; it cannot occur inside the forward predicate used to define `compilerDomain(Ω,𝓗)`.
 
 ### VI.1  Term Compilation
 
-Monadic IR nodes retain the computation carrier from their typing derivation:
-`Eff[τ]` or `Cont[R,τ]`. The `T-CONT-*` instances retain the same fixed `R`
-through return, bind, map, and sequencing. A host manifest must supply operators
-with that exact answer type; an Eff operator does not discharge a Cont node.
-`ShiftIR` binds an affine continuation returning `Eff[R]`, and `ResetIR`
-maps `Cont[R,R]` to `Eff[R]`, matching §II.6.
+Monadic IR nodes retain the computation carrier from their typing derivation: `Eff[τ]` or `Cont[R,τ]`. The `T-CONT-*` instances retain the same fixed `R` through return, bind, map, and sequencing. A host manifest must supply operators with that exact answer type; an Eff operator does not discharge a Cont node. `ShiftIR` binds an affine continuation returning `Eff[R]`, and `ResetIR` maps `Cont[R,R]` to `Eff[R]`, matching §II.6.
 
 ```text
 ⟦()⟧                         = struct{}{}
@@ -206,15 +164,9 @@ maps `Cont[R,R]` to `Eff[R]`, matching §II.6.
   = IoxBackoffPolicyIR_{τ_e}(⟦b⟧,⟦ξ⟧_E)               (CC-EXPR-POLICY-BACKOFF)
 ```
 
-The `RecFun` node binds the function and argument in its body. Constructing
-the function runs no body code. A target may use a direct recursive call for
-a statically known function. Its environment contains only unrestricted
-captures. Computation recursion uses this node at a thunk type.
+The `RecFun` node binds the function and argument in its body. Constructing the function runs no body code. A target may use a direct recursive call for a statically known function. Its environment contains only unrestricted captures. Computation recursion uses this node at a thunk type.
 
-Each `Iox*PolicyIR` is sort-indexed over `Eff` or `Expr`, requires its matching
-policy derivation, installs the exact `policyClauses`, preserves `errMore`, and
-rejects generic-handler or value-only `IsProgress` lowering. The two images
-commute with staging:
+Each `Iox*PolicyIR` is sort-indexed over `Eff` or `Expr`, requires its matching policy derivation, installs the exact `policyClauses`, preserves `errMore`, and rejects generic-handler or value-only `IsProgress` lowering. The two images commute with staging:
 
 ```text
 ReifyIR(IoxReturnPolicyIR_{τ_e}(M))
@@ -225,15 +177,9 @@ ReifyIR(IoxBackoffPolicyIR_{τ_e}(B,M))
   ≈_Ω IoxBackoffPolicyIR_{τ_e}(B,ReifyIR(M))       (C-POLICY-STAGE)
 ```
 
-The Expr lowering implements every `TM-POLICY-*` transition. A stopping arm
-releases the eliminated target stack prefix exactly once only after its
-identity `stackCap` and `stackSessCap` premises are checked; this release does
-not consume source `Θ` or advance source `Σ`.
+The Expr lowering implements every `TM-POLICY-*` transition. A stopping arm releases the eliminated target stack prefix exactly once only after its identity `stackCap` and `stackSessCap` premises are checked; this release does not consume source `Θ` or advance source `Σ`.
 
-`HandleDeepIR`, `HandleStepIR`, and the Expr `Iox*PolicyIR` images realize the
-exact §V effect-delimiter transitions with `kont.Step` or `kont.StepExpr`;
-none invents a host handler primitive. Out-of-range target integers block
-emission.
+`HandleDeepIR`, `HandleStepIR`, and the Expr `Iox*PolicyIR` images realize the exact §V effect-delimiter transitions with `kont.Step` or `kont.StepExpr`; none invents a host handler primitive. Out-of-range target integers block emission.
 
 ### VI.2  Session Compilation
 
@@ -270,10 +216,7 @@ D_b retains both branch derivations and branchJoinΣ
       SessionBindFrameIR_{D_b}(⟦f_b⟧_F,ψ_b))                  (CC-OFFER)
 ```
 
-The indexed IR is the only compilation image of a session action. It cannot
-enter ordinary `PerformIR`. Emission is defined only after the checked erasure
-predicate has bound the IR's displayed derivation, matched the exact compiled
-payload or frame image, and proved the action and suspension ledger:
+The indexed IR is the only compilation image of a session action. It cannot enter ordinary `PerformIR`. Emission is defined only after the checked erasure predicate has bound the IR's displayed derivation, matched the exact compiled payload or frame image, and proved the action and suspension ledger:
 
 ```text
 emitSessionOp_Ω(sess::Send[τ],v)=sess.Send[⟦τ⟧_T]{Value:v}
@@ -310,10 +253,7 @@ emit_Ω(BindIR(SessionPerformIR_{D_o}(sess::Offer,(),ψ_o),
   = kont.Bind(kont.Perform(sess.Offer{}),emit_Ω(f))
 ```
 
-`emitSessionOp_Ω` is the checked, manifest-resolved partial target map above; it
-is not source syntax. Offer retains `D_o`, both branch derivations, `branchJoinΣ`,
-and `D_b` until both `ψ_o` and `ψ_b` have passed checked erasure. Thus proof
-indices erase only at typed emission, never into ordinary `PerformIR`.
+`emitSessionOp_Ω` is the checked, manifest-resolved partial target map above; it is not source syntax. Offer retains `D_o`, both branch derivations, `branchJoinΣ`, and `D_b` until both `ψ_o` and `ψ_b` have passed checked erasure. Thus proof indices erase only at typed emission, never into ordinary `PerformIR`.
 
 ### VI.3  F-Bounded Compilation
 
@@ -325,15 +265,11 @@ indices erase only at typed emission, never into ordinary `PerformIR`.
 ⟦e [σ]⟧_C = instantiate_Ω(⟦e⟧_C,⟦σ⟧_T)                           (CC-TAPP)
 ```
 
-Go admits neither generic function literals nor polymorphic function values.
-Emission of `func[T ...](...)` in expression position is forbidden. Family
-satisfaction becomes an exact Go constraint only on a named generic
-declaration; otherwise specialization is discharged before emission.
+Go admits neither generic function literals nor polymorphic function values. Emission of `func[T ...](...)` in expression position is forbidden. Family satisfaction becomes an exact Go constraint only on a named generic declaration; otherwise specialization is discharged before emission.
 
 ### VI.4  Proactor Compilation
 
-`DispatcherIR` is the target representation (`Target_K`) admitted by
-`⟦DispatcherF[α]⟧_K`.
+`DispatcherIR` is the target representation (`Target_K`) admitted by `⟦DispatcherF[α]⟧_K`.
 
 ```text
 ExecIR_Ω : DispatcherIR × GIR[⟦Eff[τ]⟧_T] ⇀ GIR[⟦τ⟧_T]
@@ -354,21 +290,11 @@ emit_Ω(StepIR_Ω(⟦ξ⟧_E))
   = decodeStep_Ω(takt.Step(emit_Ω(⟦ξ⟧_E)))
 ```
 
-`ExecIR_Ω` and `StepIR_Ω` are typed target-realization adapters. The former
-retains `D_m` plus `DispatcherInterpretation_Ω`; it is not a source `handle`.
-The latter abstracts to `stepObserve((),ξ)`. Neither licenses a new source
-loop or computation-step former.
+`ExecIR_Ω` and `StepIR_Ω` are typed target-realization adapters. The former retains `D_m` plus `DispatcherInterpretation_Ω`; it is not a source `handle`. The latter abstracts to `stepObserve((),ξ)`. Neither licenses a new source loop or computation-step former.
 
-Runner-local observation media are witnesses of `Μ`. A
-`takt.CompletionMemory` provider is selected through `takt.WithMemory`; one
-`CompletionBuf` is acquired when the runner is created, reused for every poll
-and suspension frontier, and returned by one `Release` at drain. It does not
-introduce a Koto term former or effect-row entry.
+Runner-local observation media are witnesses of `Μ`. A `takt.CompletionMemory` provider is selected through `takt.WithMemory`; one `CompletionBuf` is acquired when the runner is created, reused for every poll and suspension frontier, and returned by one `Release` at drain. It does not introduce a Koto term former or effect-row entry.
 
-Any checked proactor mapping that can abandon suspension `s` after submit
-failure `x` must discharge `submitDiscard_{Ω,𝓗}(s,x;Φ,Π)`. Identity action and tail
-need no target session operation; every other case requires both
-`SessionAbortWitness` and `abortWitness_{Ω,𝓗}(d,x)` before `(C-ELAB)`.
+Any checked proactor mapping that can abandon suspension `s` after submit failure `x` must discharge `submitDiscard_{Ω,𝓗}(s,x;Φ,Π)`. Identity action and tail need no target session operation; every other case requires both `SessionAbortWitness` and `abortWitness_{Ω,𝓗}(d,x)` before `(C-ELAB)`.
 
 ### VI.5  Type Compilation  ⟦·⟧_T
 
@@ -413,12 +339,9 @@ unfold_μ^Ω ∘ fold_μ^Ω ≈_Ω id_{⟦τ⟧_T^{Ω[α↦T_μ]}}
                                                                          (CT-FORALL)
 ```
 
-Without `emptyWitness_Ω`, bottom-type emission is blocked. A nullable or zero
-placeholder is not an empty-target witness.
+Without `emptyWitness_Ω`, bottom-type emission is blocked. A nullable or zero placeholder is not an empty-target witness.
 
-`Affine1` lowers only to a proved one-shot carrier. `(CT-REC)` requires a named
-regular target representation and checked fold/unfold adapters; equirecursive
-equality never becomes implicit target assignability.
+`Affine1` lowers only to a proved one-shot carrier. `(CT-REC)` requires a named regular target representation and checked fold/unfold adapters; equirecursive equality never becomes implicit target assignability.
 
 ### VI.6  Constraint Compilation  ⟦·⟧_K
 
@@ -431,8 +354,7 @@ equality never becomes implicit target assignability.
 ⟦Focus⟧_K                    = cove.Focus                             (CK-FOCUS)
 ```
 
-`O`, `H`, `D`, and `B` are fresh Target_K names for the compiled source
-self-type variable `α`; they do not denote source types or operation footprints.
+`O`, `H`, `D`, and `B` are fresh Target_K names for the compiled source self-type variable `α`; they do not denote source types or operation footprints.
 
 ### VI.7  Handler Compilation  ⟦·⟧_H
 
@@ -455,12 +377,7 @@ directKontHandler_Ω(D_m,h)
   default       ↦  panic("unreachable Koto handler operation")
 ```
 
-The direct image is exhaustive: `true` resumes and `false` terminates. The
-general images use the exact `clausesIR_Ω` expansion from `../notation/target.md`
-and implement `TM-RETURN-*`, `TM-HANDLE-*`, `TM-POLICY-*`, and `TM-SUSPEND`.
-Thus deep handler and retry-policy tails reinstall one delimiter, shallow tails
-stay raw, stopping policy arms discharge only checked identity tails, and
-residual effects retain the complete outer stack.
+The direct image is exhaustive: `true` resumes and `false` terminates. The general images use the exact `clausesIR_Ω` expansion from `../notation/target.md` and implement `TM-RETURN-*`, `TM-HANDLE-*`, `TM-POLICY-*`, and `TM-SUSPEND`. Thus deep handler and retry-policy tails reinstall one delimiter, shallow tails stay raw, stopping policy arms discharge only checked identity tails, and residual effects retain the complete outer stack.
 
 ### VI.8  Endpoint-Control Compilation
 
@@ -495,12 +412,9 @@ decodeIndexed_Ω(a,s) = DoneAt(a,s)  when s.Completed()
 decodeIndexed_Ω(z,s) = SuspendedAt(s) when ¬s.Completed()
 ```
 
-`outcomeJoin_{Π,W_J}` realizes the exact payload join and policy cases proved
-by `W_J`; the target profile cannot replace that witness.
+`outcomeJoin_{Π,W_J}` realizes the exact payload join and policy cases proved by `W_J`; the target profile cannot replace that witness.
 
-The suspended branches ignore the host zero placeholder `z`. The completed
-branches retain `s`, including its ambient context and remaining step index,
-so relation checking does not reconstruct context from the result payload.
+The suspended branches ignore the host zero placeholder `z`. The completed branches retain `s`, including its ambient context and remaining step index, so relation checking does not reconstruct context from the result payload.
 
 At an `Outcome[HostError]` Go boundary only, the explicit bridge is:
 
@@ -515,12 +429,7 @@ fromError_Ω(e)=wouldBlock if iox.IsWouldBlock(e)
               | fail(e)    otherwise
 ```
 
-This mapping specializes `Outcome[HostError]` to Go's `error`. Read the
-cases in order. A Go error that matches both semantic sentinels decodes
-to `wouldBlock`. To round-trip a source `fail(e)` through this mapping,
-`e` must be non-nil and match neither sentinel. For example, `fail(nil)`
-would decode as `ok`. Preserving the identity of a wrapper around a
-semantic sentinel requires a separate injective result encoding in `Ω`.
+This mapping specializes `Outcome[HostError]` to Go's `error`. Read the cases in order. A Go error that matches both semantic sentinels decodes to `wouldBlock`. To round-trip a source `fail(e)` through this mapping, `e` must be non-nil and match neither sentinel. For example, `fail(nil)` would decode as `ok`. Preserving the identity of a wrapper around a semantic sentinel requires a separate injective result encoding in `Ω`.
 
 ### VI.9  Systems Type Compilation
 
@@ -582,10 +491,7 @@ instShadow_Ω(IoVecReg)         = iobuf.IoVec under backingLifetime_Ω   (CT-IOV
 ⟦Effect⟧_T                   = func(iox.Op)                           (CT-POLICY-EFFECT)
 ```
 
-`iovecRegion_Ω` proves that the descriptor slice and every referenced backing
-region remain live for the syscall interval. `backingLifetime_Ω` proves the
-same observation obligation for one copyable descriptor; neither witness
-creates ownership.
+`iovecRegion_Ω` proves that the descriptor slice and every referenced backing region remain live for the syscall interval. `backingLifetime_Ω` proves the same observation obligation for one copyable descriptor; neither witness creates ownership.
 
 The copy adapters are explicit Target_K evidence:
 
@@ -605,9 +511,7 @@ fast-path correspondence, and latent-effect-row obligations
   = ⟦copyEngine_{P_io}(dst,src,seekCap_Ω(src))⟧_C          (CC-COPY-ENGINE)
 ```
 
-`CheckedInterfaceIR` emits a two-result host interface assertion recorded in
-`Ω`; a one-result assertion, panic path, or implicit Reader-to-Seeker coercion
-is rejected.
+`CheckedInterfaceIR` emits a two-result host interface assertion recorded in `Ω`; a one-result assertion, panic path, or implicit Reader-to-Seeker coercion is rejected.
 
 ### VI.10  Systems Operation Compilation
 
@@ -626,19 +530,9 @@ WFHostManifest(𝓗)
 ⟦perform opid(v)⟧_C = SystemCallIR(opid,⟦v⟧,Ω_sys(opid))
 ```
 
-`Ω_sys` covers the declared `fd`, `io`, `sock`, `ring`, `buf`, `timer`,
-`event`, and `sync` families. It is the sole systems emission route. Every
-resource result must be justified by the operation's total `resourceFlow` and
-`opStep`; an interface value also requires `ifaceCap_Ω` so copying the host
-interface cannot copy its underlying authority.
+`Ω_sys` covers the declared `fd`, `io`, `sock`, `ring`, `buf`, `timer`, `event`, and `sync` families. It is the sole systems emission route. Every resource result must be justified by the operation's total `resourceFlow` and `opStep`; an interface value also requires `ifaceCap_Ω` so copying the host interface cannot copy its underlying authority.
 
-For the current ring profile, manifest bindings use actual `uring` operations
-such as `SubmitExtended`, `Wait`, `AsyncCancel`, `Timeout`, `PollAdd`, and
-`PollRemove` through checked `uring.SQEContext`, CQE-buffer, token-lineage, and
-result-conversion adapters. Fictional direct methods such as `Submit`,
-`Complete`, or `Cancel` are not admissible host symbols. An arity mismatch,
-missing conversion, unproved ownership transition, or stale symbol blocks
-emission.
+For the current ring profile, manifest bindings use actual `uring` operations such as `SubmitExtended`, `Wait`, `AsyncCancel`, `Timeout`, `PollAdd`, and `PollRemove` through checked `uring.SQEContext`, CQE-buffer, token-lineage, and result-conversion adapters. Fictional direct methods such as `Submit`, `Complete`, or `Cancel` are not admissible host symbols. An arity mismatch, missing conversion, unproved ownership transition, or stale symbol blocks emission.
 
 ### VI.11  Contextual Compilation
 
@@ -717,26 +611,14 @@ witness_Ω(decodeCheckedView_Ω preserves P-COEFFECT-FOCUS)↓
 witness_Ω(decodeGuardedView_Ω preserves P-COEFFECT-FOCUS)↓
 ```
 
-The rejected branches ignore `z`; a host zero placeholder is never interpreted
-as a source `View[τ_c,τ_a]`. The compiler evaluates `x` once. The success branch
-makes `x₀` dead and transfers its focus to the returned view; the failure branch
-returns `x₀`. Target admission requires the same exact branch authority flow as
-the source sum, so neither branch may retain both values or discard both.
+The rejected branches ignore `z`; a host zero placeholder is never interpreted as a source `View[τ_c,τ_a]`. The compiler evaluates `x` once. The success branch makes `x₀` dead and transfers its focus to the returned view; the failure branch returns `x₀`. Target admission requires the same exact branch authority flow as the source sum, so neither branch may retain both values or discard both.
 
 Labels `ℓ` compile to host string constants.
 
-`Check` and `IntoView` compilation is receiver-typed. The source typing
-derivation selects exactly one concrete cove receiver method among `Checked`,
-`CheckedExpr`, `Guarded`, and `GuardedExpr`; no dynamic overloading is assumed.
+`Check` and `IntoView` compilation is receiver-typed. The source typing derivation selects exactly one concrete cove receiver method among `Checked`, `CheckedExpr`, `Guarded`, and `GuardedExpr`; no dynamic overloading is assumed.
 
-`quoteReq`/`ReifyReq` is a lossy quotation bridge: it emits one `ExprAtom` and
-does not reconstruct Boolean/pullback structure after closure reflection. A
-host nil requirement is rejected unless `NilReqAsTrue_Ω` is selected before
-quotation. `preorderHolds`, `forcingHolds`, `forcingMonotoneAt`, and `holds`
-are `Meta_K` observations and have no source-compilation clauses.
+`quoteReq`/`ReifyReq` is a lossy quotation bridge: it emits one `ExprAtom` and does not reconstruct Boolean/pullback structure after closure reflection. A host nil requirement is rejected unless `NilReqAsTrue_Ω` is selected before quotation. `preorderHolds`, `forcingHolds`, `forcingMonotoneAt`, and `holds` are `Meta_K` observations and have no source-compilation clauses.
 
-`resumePayload_R` consumes `Resumed[R]`, checks the `resumeWitness_Ω[R]`
-selected by the suspension result type, and only then erases the payload to
-`kont.Resumed`. An unchecked host assertion is not a valid source compilation.
+`resumePayload_R` consumes `Resumed[R]`, checks the `resumeWitness_Ω[R]` selected by the suspension result type, and only then erases the payload to `kont.Resumed`. An unchecked host assertion is not a valid source compilation.
 
 ---

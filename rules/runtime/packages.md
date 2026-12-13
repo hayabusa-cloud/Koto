@@ -1,9 +1,6 @@
 # Runtime Package Roles
 
-The packages below supply mechanisms for Koto targets. For each binding,
-identify the package responsible for the operation here or in a local
-correspondence note. The Koto specification defines the operation's meaning
-independently of the runtime package.
+The packages below supply mechanisms for Koto targets. For each binding, identify the package responsible for the operation here or in a local correspondence note. The Koto specification defines the operation's meaning independently of the runtime package.
 
 ## Declared Package Roles
 
@@ -28,12 +25,6 @@ independently of the runtime package.
 | `dwcas` | Double-word compare-and-swap primitive |
 | `atomix` | Lock-free atomic primitives |
 
-The multiplayer session adapter exercises `kont`, `takt`, and `sess` on each
-queue operation. Its wire host checks `cove` requirements over `tempo`
-observations before committing a message or releasing the ballot.
-[Runnable binding](../../examples/lobby/README.md#bounded-session-transport)
+The multiplayer session adapter exercises `kont`, `takt`, and `sess` on each queue operation. Its wire host checks `cove` requirements over `tempo` observations before committing a message or releasing the ballot. [Runnable binding](../../examples/lobby/README.md#bounded-session-transport)
 
-See [target mapping](../target/mapping.md) and the
-[network contract](../../realization/network.md) for correspondence requirements.
-For each intended binding, the [architecture](../../architecture.md) requires
-separate evidence that its implementation satisfies the systems contract.
+See [target mapping](../target/mapping.md) and the [network contract](../../realization/network.md) for correspondence requirements. For each intended binding, the [architecture](../../architecture.md) requires separate evidence that its implementation satisfies the systems contract.

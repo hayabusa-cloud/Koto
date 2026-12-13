@@ -1,24 +1,12 @@
 # Koto Notation
 
-Use these tables to read the [kernel judgment](kernel.md) and its rules.
-The [grammar](syntax.md) defines which expressions belong to the language.
+Use these tables to read the [kernel judgment](kernel.md) and its rules. The [grammar](syntax.md) defines which expressions belong to the language.
 
 ## Reading a judgment
 
-Every symbol has a declared sort and level. A compact judgment expands to the
-full judgment `J_K` or to one of its defined projections. For example, in
-`Γ | Θ ⊢ e @ r : T | Δ ▷ Θ'`, the two resource rows show what the role owns
-before and after evaluating `e`. The other parts of the judgment must be
-recoverable from the enclosing rule. Rule identifiers are stable.
+Every symbol has a declared sort and level. A compact judgment expands to the full judgment `J_K` or to one of its defined projections. For example, in `Γ | Θ ⊢ e @ r : T | Δ ▷ Θ'`, the two resource rows show what the role owns before and after evaluating `e`. The other parts of the judgment must be recoverable from the enclosing rule. Rule identifiers are stable.
 
-The sections below define typing and reduction notation, composition, branch
-joins, endpoint control, resource and session transitions, and the obligations
-retained by a suspension. They also specify binding, precedence and abbreviation
-expansion. The companion tables define handler and runner notation, closing
-substitutions, endpoint observations, operational equivalence, and target
-mappings. Auxiliary forms expand before typing. A session action gets its
-annotation from its typing derivation. Each new operator needs a definition
-in the existing planes that preserves their distinctions. [Abbreviations and session actions](syntax.md#i13--sugar)
+The sections below define typing and reduction notation, composition, branch joins, endpoint control, resource and session transitions, and the obligations retained by a suspension. They also specify binding, precedence and abbreviation expansion. The companion tables define handler and runner notation, closing substitutions, endpoint observations, operational equivalence, and target mappings. Auxiliary forms expand before typing. A session action gets its annotation from its typing derivation. Each new operator needs a definition in the existing planes that preserves their distinctions. [Abbreviations and session actions](syntax.md#i13--sugar)
 
 ## 0  Levels
 
@@ -32,10 +20,7 @@ Level_K =
   ⊎ Prose_K
 ```
 
-A symbol that contributes to semantics belongs to one of the first five
-levels. Give its sort, level, and expansion. `Prose_K` covers headings,
-labels, explanations, and reports of results. A rule or definition supplies
-the semantics that the prose describes.
+A symbol that contributes to semantics belongs to one of the first five levels. Give its sort, level, and expansion. `Prose_K` covers headings, labels, explanations, and reports of results. A rule or definition supplies the semantics that the prose describes.
 
 ## 1  Core Symbol Ledger
 
@@ -224,9 +209,7 @@ C ::= Eff[τ] | Cont[R,τ] | Expr[τ]
     | Token[κ] | SQE[κ]
 ```
 
-`Outcome[τ]`, `Op`, `PolicyAction`, and `Effect` are surface carriers. They do
-not create source planes. `R[κ]` is linear and belongs to `Θ`; `Shadow[κ]` is
-observation-only and may be copied.
+`Outcome[τ]`, `Op`, `PolicyAction`, and `Effect` are surface carriers. They do not create source planes. `R[κ]` is linear and belongs to `Θ`; `Shadow[κ]` is observation-only and may be copied.
 
 Constraint-family notation:
 
@@ -237,10 +220,7 @@ K ::= OpF[α,τ] | HandlerF[α,τ] | DispatcherF[α] | BackendF[α]
 Γ ⊢ σ ⊧ F
 ```
 
-`OpF`, `HandlerF`, `DispatcherF`, `BackendF`, `Ambient`, and `Focus` are family
-constraints for elaboration and target mapping. They do not form a new Koto
-plane and do not define subtyping beyond the declared family satisfaction
-judgment.
+`OpF`, `HandlerF`, `DispatcherF`, `BackendF`, `Ambient`, and `Focus` are family constraints for elaboration and target mapping. They do not form a new Koto plane and do not define subtyping beyond the declared family satisfaction judgment.
 
 Message schemas are meta-level layout declarations, not source constructors:
 
@@ -250,9 +230,7 @@ M = [(f_i : τ_i)]_{i∈I}
 elab([]) = Unit
 ```
 
-Field names and order remain available to `LayoutWitness_Ω(M)`; source typing
-sees only `τ_M`. A document must not introduce `module`, `message`, or
-`protocol` declarations as undeclared Koto object syntax.
+Field names and order remain available to `LayoutWitness_Ω(M)`; source typing sees only `τ_M`. A document must not introduce `module`, `message`, or `protocol` declarations as undeclared Koto object syntax.
 
 ### Sessions and Effects
 
@@ -266,10 +244,7 @@ G ::= p → q : τ . G
 Δ ::= ε | Δ, op : τ ⇝ σ | ρ
 ```
 
-`!` and `?` bind tighter than `;`; `⊕` and `&` bind weaker than prefix send and
-receive. Recursive binders are modulo α-equivalence. Substitution is
-capture-avoiding. Surface n-ary labeled choices elaborate to the binary core
-before projection.
+`!` and `?` bind tighter than `;`; `⊕` and `&` bind weaker than prefix send and receive. Recursive binders are modulo α-equivalence. Substitution is capture-avoiding. Surface n-ary labeled choices elaborate to the binary core before projection.
 
 ### Terms
 
@@ -283,15 +258,9 @@ e ::= x | λx:τ.e | e e | (e,e) | π₁ e | π₂ e
     | send[τ] v | recv[τ] | close
 ```
 
-`fix` constructs an unrestricted recursive function. To run a recursive
-computation, give the function a `Unit` argument and call it with `()`,
-as in `(fix (λself. λ_:Unit. m)) ()`. Its body `m` can call `self ()`
-again. The guarded handler equation `deepFix` belongs to the metatheory.
+`fix` constructs an unrestricted recursive function. To run a recursive computation, give the function a `Unit` argument and call it with `()`, as in `(fix (λself. λ_:Unit. m)) ()`. Its body `m` can call `self ()` again. The guarded handler equation `deepFix` belongs to the metatheory.
 
-The grammar above lists the core forms. The rules below also cover operations
-for observing context, checking conditions, reporting results, and reaching
-a runner boundary. These are terms. Each elaborates using the existing
-components of the judgment. [Complete term grammar](syntax.md)
+The grammar above lists the core forms. The rules below also cover operations for observing context, checking conditions, reporting results, and reaching a runner boundary. These are terms. Each elaborates using the existing components of the judgment. [Complete term grammar](syntax.md)
 
 ```text
 e_coχ ::= observe(c,v) | extract v | duplicate v | extend v f
@@ -314,9 +283,7 @@ e_coχ ::= observe(c,v) | extract v | duplicate v | extend v f
         | resumeTo(leq,s,x,c') | checkCompletedRelation(s,v,rel)
 ```
 
-Every `e_coχ` form elaborates through `χ`, `Μ`, or `Φ` as declared by
-`realization/coeffects.md`, `typing.md`, `typing/coeffects.md`, and `reduction.md`; none
-adds a source plane or endpoint-control constructor.
+Every `e_coχ` form elaborates through `χ`, `Μ`, or `Φ` as declared by `realization/coeffects.md`, `typing.md`, `typing/coeffects.md`, and `reduction.md`; none adds a source plane or endpoint-control constructor.
 
 ## 3  Judgment Notation
 
@@ -328,8 +295,7 @@ J_K =
     ; χ ; Σ ; Μ ; Φ ; Π
 ```
 
-Compact `Σ` expands to checked `Σ₀⇒Σ₁`: state-changing rules show both
-frontiers; a singleton denotes the current or identity frontier.
+Compact `Σ` expands to checked `Σ₀⇒Σ₁`: state-changing rules show both frontiers; a singleton denotes the current or identity frontier.
 
 Exact source typing projection:
 
@@ -358,11 +324,7 @@ Realization judgment:
 | `μ ; c ⊢_Μ s ⇓ r ; μ'` | The runner realizes `s` in context `c`, produces `r`, and leaves memory `μ'`. |
 | `J_K[e] ↦K J_K[e']` | The term steps and its successor satisfies the preservation conditions of the kernel rule. |
 
-`𝔈[e]` fills the hole in evaluation context `𝔈` with `e`. The conditions for
-using rule `R` are `side(R)`. A source normal form, `nf_K(e)`, is a value, a
-returned computation, or an explicit boundary `frontier_K(e)`. For example,
-`pure true` is a normal form because the computation has returned `true`.
-[Source normal forms](reduction.md#iii0--reduction-meta-notation)
+`𝔈[e]` fills the hole in evaluation context `𝔈` with `e`. The conditions for using rule `R` are `side(R)`. A source normal form, `nf_K(e)`, is a value, a returned computation, or an explicit boundary `frontier_K(e)`. For example, `pure true` is a normal form because the computation has returned `true`. [Source normal forms](reduction.md#iii0--reduction-meta-notation)
 
 ```text
 pureReturn(e) iff ∃v. e=pure v
@@ -370,8 +332,7 @@ pureReturn(e) iff ∃v. e=pure v
 
 ### Reading a typing rule
 
-The full judgment and its source projection are displayed above. The following
-judgments occur in their premises.
+The full judgment and its source projection are displayed above. The following judgments occur in their premises.
 
 | Judgment | Meaning |
 |---|---|
@@ -421,9 +382,7 @@ Derived verification:
 {P}_r e {Q}_Π  ≜  verification_projection(J_K, Obs[P,E], Π)
 ```
 
-Derived forms must expand to `J_K` or its local projection. An omitted `@ r`,
-`χ`, `Σ`, `Μ`, `Φ`, `Obs`, or `Π` must be unchanged, a declared unit, or
-explicitly supplied by the enclosing theorem.
+Derived forms must expand to `J_K` or its local projection. An omitted `@ r`, `χ`, `Σ`, `Μ`, `Φ`, `Obs`, or `Π` must be unchanged, a declared unit, or explicitly supplied by the enclosing theorem.
 
 ## 4  Endpoint-Control Notation
 
@@ -442,11 +401,7 @@ Ctrl[E] = {ok, wouldBlock, errMore} ∪ {fail(e) | e ∈ E}
 | `terminalPolicy(r,e,Π,Φ)` | The policy treats failure `e` as terminal at role `r`. |
 | `recoverableFailure(r,e,Π,Φ)` | The policy treats failure `e` as nonterminal and role `r` is still active. |
 
-The progress carrier `P` declares how to compare two progress observations.
-When it declares no coarser equivalence, `p₁ ≈_P p₂` means `p₁ = p₂`.
-Two endpoint observations agree exactly when their progress and their control
-each agree under the corresponding relation. This definition uses operational
-observations independently of membership in the logical relation.
+The progress carrier `P` declares how to compare two progress observations. When it declares no coarser equivalence, `p₁ ≈_P p₂` means `p₁ = p₂`. Two endpoint observations agree exactly when their progress and their control each agree under the corresponding relation. This definition uses operational observations independently of membership in the logical relation.
 
 ```text
 o₁ ≈_Obs^Π o₂ iff
@@ -455,9 +410,7 @@ o₁ ≈_Obs^Π o₂ iff
   ∧ π_ctrl(o₁) ≈_Π π_ctrl(o₂)
 ```
 
-No notation may introduce `timeout`, `cancelled`, `closed`, or `finalized` as a
-top-level `Ctrl[E]` constructor. Such host events are represented through
-`fail(e)`, `R_out`, `Φ`, `Obs`, and `Π` with explicit quotient evidence.
+No notation may introduce `timeout`, `cancelled`, `closed`, or `finalized` as a top-level `Ctrl[E]` constructor. Such host events are represented through `fail(e)`, `R_out`, `Φ`, `Obs`, and `Π` with explicit quotient evidence.
 
 ## 5  Resource and Runner Notation
 
@@ -478,13 +431,9 @@ id_Σ;ψ=ψ=ψ;id_Σ
   ⇒ (ψ₁;ψ₂);ψ₃=ψ₁;(ψ₂;ψ₃):Σ₀⇒Σ₃
 ```
 
-`id_Θ` and `id_Σ` are identity families at the resource or session
-frontier fixed by the enclosing derivation. Cross-plane composition is
-undefined; equality between a resource transformer and a session transformer
-is not meaningful.
+`id_Θ` and `id_Σ` are identity families at the resource or session frontier fixed by the enclosing derivation. Cross-plane composition is undefined; equality between a resource transformer and a session transformer is not meaningful.
 
-Stored-stack concatenation is a meta-level structural operator over the exact
-mixed stack sort used by the trampoline:
+Stored-stack concatenation is a meta-level structural operator over the exact mixed stack sort used by the trampoline:
 
 ```text
 σ₁,σ₂ ∈ (φ_k ⊎ EffectDelimiter_K)*
@@ -493,9 +442,7 @@ mixed stack sort used by the trampoline:
 (sf::σ₁)++σ₂=sf::(σ₁++σ₂)
 ```
 
-`P-STACK-APPEND` composes the resource transitions and applies the outer
-stack's typing rules to the open derivation produced by the inner stack.
-[Concatenation law](metatheory/properties.md#saved-stacks)
+`P-STACK-APPEND` composes the resource transitions and applies the outer stack's typing rules to the open derivation produced by the inner stack. [Concatenation law](metatheory/properties.md#saved-stacks)
 
 Resource rows:
 
@@ -524,14 +471,9 @@ branchJoinΣ({Σᵢ},Σ) iff every Σᵢ = Σ role by role after guarded unfoldi
 handlerJoinΘ({Θ_i},Θ) iff branchJoinΘ({Θ_i},Θ).
 ```
 
-A contextual observer may inspect the borrowed `x` within its scope. Storing,
-returning, duplicating, resuming, discarding, or consuming `x` would exceed
-the borrow. The observer must also prevent `x` from escaping by any other route.
+A contextual observer may inspect the borrowed `x` within its scope. Storing, returning, duplicating, resuming, discarding, or consuming `x` would exceed the borrow. The observer must also prevent `x` from escaping by any other route.
 
-`residualEffectsNamed(Δ₁,Δ₂)` requires the row union to exist and every
-retained operation label to have a single declared parameter and result
-signature. The [typing notation](#reading-a-typing-rule) gives the conditions
-for the operation and branch transitions.
+`residualEffectsNamed(Δ₁,Δ₂)` requires the row union to exist and every retained operation label to have a single declared parameter and result signature. The [typing notation](#reading-a-typing-rule) gives the conditions for the operation and branch transitions.
 
 Runner evidence:
 
@@ -572,13 +514,7 @@ discardAdmissible(s) iff
       ∧ sessCap(k)=id_Σ
 ```
 
-`readOnly(Θ)` never transfers authority. `D_route` names `f`'s `Φ`/`Π`
-obligations; neither `f` nor `closed_frontier(end)` is in `Ctrl[E]`.
-`pending^ψ` retains the `suspCap`, `actionSessCap`, and `suspSessCap` ledgers
-of the suspension from which it is observed. The abbreviation `pending` is
-valid only for an identity session action. Ordinary discard requires both the
-action proof and the stored tail to be identities; equality of their
-composition alone is not sufficient.
+`readOnly(Θ)` never transfers authority. `D_route` names `f`'s `Φ`/`Π` obligations; neither `f` nor `closed_frontier(end)` is in `Ctrl[E]`. `pending^ψ` retains the `suspCap`, `actionSessCap`, and `suspSessCap` ledgers of the suspension from which it is observed. The abbreviation `pending` is valid only for an identity session action. Ordinary discard requires both the action proof and the stored tail to be identities; equality of their composition alone is not sufficient.
 
 ## 6  Binding, Scope, and Precedence
 
@@ -588,18 +524,9 @@ Binding:
 λx:τ.e, Λα.v, μα.e, μα.S, μα.G, bind m (λx.e), case e {...}
 ```
 
-All binders are capture-avoiding and modulo α-equivalence. Type substitution,
-term substitution, session unfolding, and global-type projection preserve
-binding scope. In equations over a bind body `k = λx. e`, the meta-level
-instance `k v` denotes `e[v/x]`. Opening a stored bind or unwind body uses
-the same substitution. The function operand of `map` forms a source
-application under its typing rule.
+All binders are capture-avoiding and modulo α-equivalence. Type substitution, term substitution, session unfolding, and global-type projection preserve binding scope. In equations over a bind body `k = λx. e`, the meta-level instance `k v` denotes `e[v/x]`. Opening a stored bind or unwind body uses the same substitution. The function operand of `map` forms a source application under its typing rule.
 
-If a premise binds local resource names `B`, its residual `Θₒ` can be
-exposed to the caller only if `B ∩ dom(Θₒ) = ∅`. Each branch closes its own
-scope before joining. This condition is checked on the outgoing row. Erasing
-a still-live entry would lose its obligation. A value returned at type
-`R[κ]` carries its token to a caller that can give it a fresh name.
+If a premise binds local resource names `B`, its residual `Θₒ` can be exposed to the caller only if `B ∩ dom(Θₒ) = ∅`. Each branch closes its own scope before joining. This condition is checked on the outgoing row. Erasing a still-live entry would lose its obligation. A value returned at type `R[κ]` carries its token to a caller that can give it a fresh name.
 
 Precedence from tightest to weakest:
 
@@ -618,8 +545,7 @@ judgment turnstile ⊢ and resource transition ▷
 full-judgment separators ;
 ```
 
-When precedence could be ambiguous, use parentheses. In formal rule displays,
-prefer explicit parentheses over relying on this table.
+When precedence could be ambiguous, use parentheses. In formal rule displays, prefer explicit parentheses over relying on this table.
 
 ## 7  Abbreviation Expansion
 
@@ -632,8 +558,7 @@ prefer explicit parentheses over relying on this table.
 | `complete_K` | `complete_K(F_fin)` | The finite fragment is the default. Name the fragment for any other claim. |
 | `; Σ ;` | `; (Σ₀⇒Σ₁) ;` or `; (Σ⇒Σ) ;` | The derivation names both frontiers. Use the identity form only when the derivation establishes the identity transition. |
 
-If an admission test, theorem, or closure condition makes a claim about a
-component of the judgment, write that component in full.
+If an admission test, theorem, or closure condition makes a claim about a component of the judgment, write that component in full.
 
 ## 8  Rule-Display Schema
 
@@ -648,15 +573,9 @@ sideCondition₁ ∧ ... ∧ sideConditionₘ
 conclusion
 ```
 
-Rule and production names share one namespace. Two occurrences of the same
-identifier must refer to the same canonical rule (`stableRuleIdentifiers_K`).
-`VT-*` names value-type productions, `T-*` names typing rules, and `P-*`
-names property or proof rules.
+Rule and production names share one namespace. Two occurrences of the same identifier must refer to the same canonical rule (`stableRuleIdentifiers_K`). `VT-*` names value-type productions, `T-*` names typing rules, and `P-*` names property or proof rules.
 
-For a theorem, state its premises and the conclusion they entail. Use
-`iff` when the claim runs in both directions. A theorem cited by name needs
-a corresponding obligation in `Φ` or in the [property sheet](metatheory/properties.md).
-The following forms express non-derivability or rejection.
+For a theorem, state its premises and the conclusion they entail. Use `iff` when the claim runs in both directions. A theorem cited by name needs a corresponding obligation in `Φ` or in the [property sheet](metatheory/properties.md). The following forms express non-derivability or rejection.
 
 ```text
 notDerivable(A → B)
@@ -668,10 +587,8 @@ reject(claim)
 
 ## 9  Companion Meta-Notation
 
-The [companion notation](notation/meta.md) defines symbols for signatures,
-handlers, sessions, proof obligations, runner observations and equivalence.
+The [companion notation](notation/meta.md) defines symbols for signatures, handlers, sessions, proof obligations, runner observations and equivalence.
 
 ## 10  Target and Admission Companion
 
-The [target notation](notation/target.md) defines target mappings and the
-conditions for admitting a new abbreviation.
+The [target notation](notation/target.md) defines target mappings and the conditions for admitting a new abbreviation.

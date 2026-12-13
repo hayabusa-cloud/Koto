@@ -4,9 +4,7 @@ A lift records how a target's behavior corresponds to a Koto term and its judgme
 
 ## Naming Convention
 
-Reusable Koto-formal lifts are written under the target-owned
-documentation root when the target project supplies one. The storage root name and
-target-scope name are not part of Koto semantics:
+Reusable Koto-formal lifts are written under the target-owned documentation root when the target project supplies one. The storage root name and target-scope name are not part of Koto semantics:
 
 ```text
 {target-root}/{target-scope}/lift/{concept}.md
@@ -22,8 +20,7 @@ Examples:
 
 Rules:
 
-- `{target-scope}` = the primary target component, package, module, service, or
-  document family the term describes.
+- `{target-scope}` = the primary target component, package, module, service, or document family the term describes.
 - `{concept}` = kebab-case descriptive name, usually 2–5 words.
 - Target-local lift filenames do not repeat the target-scope name.
 - Durable evidence, decisions, and closed verdict rationale go to `notes/`, not `lift/`.
@@ -114,8 +111,7 @@ Related reusable notes:
 
 1. **Created** by design, debug, review, or investigation workflow.
 2. **Updated in place** whenever the target semantic surface changes.
-3. **Merged** when the lift has been compiled into source/docs/CI and
-   correspondence has been checked.
+3. **Merged** when the lift has been compiled into source/docs/CI and correspondence has been checked.
 4. Reusable lifts must be re-typechecked after calculus changes.
 
 ### Replacement Rules
@@ -161,5 +157,4 @@ Do not create a new lift when:
 
 - the reasoning was purely clerical and has no semantic effect;
 - the lift already exists and has not changed;
-- the artifact is only evidence, closed verdict rationale, or rationale that
-  belongs in `notes/`.
+- the artifact is only evidence, closed verdict rationale, or rationale that belongs in `notes/`.

@@ -1,0 +1,7 @@
+resource buffer ballot;
+session ?Bool.!Bool.end;
+recv Bool as ready;
+send ready;
+close;
+release ballot;
+return ready;

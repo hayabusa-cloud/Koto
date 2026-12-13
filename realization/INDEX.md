@@ -11,7 +11,13 @@ These companions connect the [source calculus](../kernel.md) to explicit executi
 | [Finite compiler](../compiler.md) | Source frontend and direct Go emission for finite sequencing and branching |
 | [Portable endpoint IR](endpoint-ir.md) | Graph exchange, independent Lean replay and direct execution |
 | [Finite branching](branching.md) | Received values, conditional source, graph correspondence and return preservation |
+| [Recurring roles](roles.md) | Executable recursive sessions with state arguments, invariants and checked back edges |
 | [Finite protocol linking](linking.md) | Inferred peer identities, joint execution from local projections and exact wire slots |
+| [Peer discovery](discovery.md) | Keep a promised peer as participants arrive, withdraw and return. [Check a handoff](discovery.md#did-the-host-follow-the-plan), [find enabled changes](discovery.md#what-can-the-host-do-next) and [replay the log in Lean](discovery.md#replay-the-log-in-lean). |
+| [Live role changes](role-guards.md) | Derive the progress condition and minimum set of current counts for a held role |
+| [Branch programs](role-branches.md) | Compile open agreement into short-circuit tests on incomplete reports |
+| [Retaining local reports](retained-reports.md) | Least information for future decisions, correlated observations and independent moves |
+| [Replanning a round](exchanges.md) | Derive the report from permitted exchanges and identify the one question a later plan can reopen |
 | [Checked specialization](specialization.md) | Named source semantics, per-program specialization checks and finite execution correspondence |
 | [Abstraction](abstraction.md) | Target-to-Koto correspondence and inverse mappings |
 | [Proactor](proactor.md) | Submission disposition and completion-memory abstraction |

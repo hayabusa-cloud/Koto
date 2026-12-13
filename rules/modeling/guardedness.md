@@ -2,8 +2,7 @@
 
 Use the canonical [session formation rules](../../metatheory/sessions-outcomes.md#vii1--duality-and-local-well-formedness): `WF_S(S) iff · ⊢ₛ S`. They check scope and guarding at every recursion binder.
 
-Guardedness must be invariant under renaming a bound variable and under
-duality. Substitution must avoid capturing variables.
+Guardedness must be invariant under renaming a bound variable and under duality. Substitution must avoid capturing variables.
 
 ## Check
 

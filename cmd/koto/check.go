@@ -4,13 +4,48 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 
 	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/verify"
 )
+
+const roleAssumption = "parser, nominal type checking and Boolean normalization correspond to the authored role"
+
+func roleChecks() []string {
+	return []string{"normalized session word and slot typing on every arm", "start and successor invariants", "same offers for every finite poll prefix in the checked model"}
+}
+
+func checkRole(ctx context.Context, path string, data []byte, role *lang.Role, image []byte, jsonOutput bool) error {
+	proof, err := verify.CheckImage(ctx, role.Certificate(role.Code, role.Image, false), image)
+	if err != nil {
+		return err
+	}
+	if !jsonOutput {
+		fmt.Printf("checked %s: role %s, %d reachable entries, %d instructions, %d wire actions per turn\n",
+			path, role.Name, role.EntryCount(), len(role.Code), role.WireActions())
+		return nil
+	}
+	var required []string
+	for _, a := range role.Program.Actions {
+		key := role.Program.BindingKey(a)
+		if !slices.Contains(required, key) {
+			required = append(required, key)
+		}
+	}
+	return writeJSON(map[string]any{
+		"format": "koto/check-role/1", "source": path, "source_sha256": verify.Digest(data),
+		"role": role.Name, "graph_nodes": len(role.Code), "reachable_entries": role.EntryCount(),
+		"wire_actions_per_turn": role.WireActions(), "retained_resources": role.Program.Resources,
+		"wire_fields":       role.WireFields(),
+		"required_bindings": required, "proof": proof, "checked": roleChecks(),
+		"assumptions": []string{roleAssumption, "host owns scheduling, custody and settlement"},
+	})
+}
 
 func reportCheck(path string, source []byte, p lang.Program, residual lang.Residual, proof verify.Evidence) error {
 	requirements := make([]string, 0)

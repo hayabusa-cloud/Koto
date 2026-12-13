@@ -2,10 +2,7 @@
 
 ## Rule
 
-State assumptions and explain the problem in ordinary English. When a claim
-depends on a type, a transition, or equivalence of observations, give the Koto
-judgment or law and the premises it uses. An implementation also needs a
-correspondence argument for its target.
+State assumptions and explain the problem in ordinary English. When a claim depends on a type, a transition, or equivalence of observations, give the Koto judgment or law and the premises it uses. An implementation also needs a correspondence argument for its target.
 
 Imported results remain external evidence until their assumptions and route into `Γ, Δ, Θ, χ, Σ, Μ, Φ, Obs, Π` are explicit. Persist only reusable framework artifacts in Koto; keep downstream implementation models with their target.
 
@@ -20,9 +17,7 @@ Imported results remain external evidence until their assumptions and route into
 | Nonblocking behavior | `wouldBlock`, `errMore`, progress, ownership, and exact-once finalization |
 | Semantic analysis | Target behavior, defects, and control-dependent performance claims |
 
-The table also applies to API design, concurrency, documentation and
-refactoring when those tasks change a semantic claim. Wording, formatting and
-path corrections can be checked against the existing rule.
+The table also applies to API design, concurrency, documentation and refactoring when those tasks change a semantic claim. Wording, formatting and path corrections can be checked against the existing rule.
 
 ## Minimum Artifact per Task Class
 
@@ -40,9 +35,7 @@ If the program or its assumptions are still unknown, state what is missing befor
 
 ## Operational Workflows
 
-State the term, local session, or global protocol the result concerns. Check
-its obligations and show how it corresponds to the design decision or target
-behavior. Save the model if another derivation can use it. [Design and review workflows](two-world.md#canonical-workflows)
+State the term, local session, or global protocol the result concerns. Check its obligations and show how it corresponds to the design decision or target behavior. Save the model if another derivation can use it. [Design and review workflows](two-world.md#canonical-workflows)
 
 ## Object Language vs. Meta-Language
 

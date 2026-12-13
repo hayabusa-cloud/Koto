@@ -1,0 +1,10 @@
+{
+  "package": "resize",
+  "machine": "Role",
+  "host": "Host",
+  "methods": {
+    "recv.bool": "ReceiveBool",
+    "close": "Close",
+    "release.scratch": "ReleaseScratch"
+  }
+}

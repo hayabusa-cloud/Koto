@@ -66,7 +66,7 @@ jobs:
           lean --version
           lake build Proof.Audit
           for example in examples/{suspension,environment,indices}.lean \
-            examples/utility-costs.lean examples/execution/{retry-policy,handoff}.lean \
+            examples/utility-costs.lean examples/gallery/Admission.lean examples/execution/{retry-policy,handoff}.lean \
             examples/penalty-kick/inequality.lean; do
             lake env lean -DwarningAsError=true "$example"
           done
@@ -86,6 +86,12 @@ jobs:
           go vet ./...
           # The proof-audit job runs this test with its own fresh proof build.
           go test -race -count=1 -coverpkg=./... -coverprofile="$RUNNER_TEMP/koto.cover" -skip '^TestWholeLibraryAudit$' ./...
+      - name: Play the series and relay across live WebAssembly changes
+        if: matrix.go-version == 'stable'
+        run: |
+          go build -o "$RUNNER_TEMP/koto" ./cmd/koto
+          PATH="$RUNNER_TEMP:$PATH" node examples/penalty-kick/series/play.mjs
+          PATH="$RUNNER_TEMP:$PATH" node examples/relay/play.mjs
       - name: Vet and race-test the multiplayer host
         working-directory: examples/lobby
         run: |
@@ -210,6 +216,12 @@ jobs:
             -expect "$RUNNER_TEMP/room.json" -transport sess -rooms 32 -handoff=true -lose-reply \
             -record-calls "$RUNNER_TEMP/sess-calls.json"
           koto link -timeout "$KOTO_PROOF_TIMEOUT" -calls "$RUNNER_TEMP/sess-calls.json" "$network" > /dev/null
+      - name: Check changing membership and replay the gallery sessions
+        if: matrix.check == 'runtime'
+        run: sh examples/gallery/play.sh
+      - name: Exercise the recurring relay on session queues
+        if: matrix.check == 'runtime'
+        run: sh examples/relay/sessions.sh
       - name: Check the framed receipt proof
         if: matrix.check == 'receipt'
         run: |

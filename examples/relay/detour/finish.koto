@@ -1,0 +1,10 @@
+role Finish {
+  session ?Bool.?Bool.?Bool.repeat;
+  start Score(false, true);
+  state Score(last: Bool, clean: Bool) {
+    recv Bool as mark;
+    recv Bool as first;
+    recv Bool as second;
+    become Score(mark, clean && (first == last) && (second != last));
+  }
+}

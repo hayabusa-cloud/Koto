@@ -2,18 +2,9 @@
 
 ## What a round trip must recover
 
-Abstraction reconstructs a Koto term and its typing derivation from a
-recognized target artifact. The rules cover types and constraints, expressions
-and statements, handlers and their effects, requirements, source and staged
-policies, session-indexed IR and systems operations. The [proactor rules](proactor.md)
-treat submission and completion memory.
+Abstraction reconstructs a Koto term and its typing derivation from a recognized target artifact. The rules cover types and constraints, expressions and statements, handlers and their effects, requirements, source and staged policies, session-indexed IR and systems operations. The [proactor rules](proactor.md) treat submission and completion memory.
 
-For each host manifest `𝓗` and profile `Ω`, the two directions have distinct
-obligations. Emitting an admitted pair `⟨D,e⟩ ∈ compilerDomain(Ω,𝓗)` and
-abstracting the result must recover a term equivalent to `e`. Conversely,
-every `g ∈ recognizedGo(Ω,𝓗)` must yield a derivation `D_g` for its inverse
-image in that same compiler domain. Re-emitting that pair must produce Go
-equivalent to `g`. Section X.3 defines both comparisons.
+For each host manifest `𝓗` and profile `Ω`, the two directions have distinct obligations. Emitting an admitted pair `⟨D,e⟩ ∈ compilerDomain(Ω,𝓗)` and abstracting the result must recover a term equivalent to `e`. Conversely, every `g ∈ recognizedGo(Ω,𝓗)` must yield a derivation `D_g` for its inverse image in that same compiler domain. Re-emitting that pair must produce Go equivalent to `g`. Section X.3 defines both comparisons.
 
 ## X  REASONING PROTOCOL
 
@@ -56,12 +47,7 @@ InverseSchemaWitness(Ω,𝓗,g,D,e) =
         =resolvedHostUses(D_g)}
 ```
 
-`δ∈XIInverseDerivation_{Ω,𝓗}(g,D,e)` iff `δ` is a finite derivation
-tree rooted at the judgment that `g` abstracts to `D:J_K[e]`, every leaf or
-internal node is an instance of exactly one displayed `AT-*`, `AK-*`, `AE-*`,
-`AS-*`, `AP-*`, `AO-*`, `IP-*`, or `AH-*` rule in §XI.1–§XI.10, and every
-premise of that rule is a child or a discharged side condition of `δ`. This
-is the least such proof relation; no prose pattern supplies a constructor.
+`δ∈XIInverseDerivation_{Ω,𝓗}(g,D,e)` iff `δ` is a finite derivation tree rooted at the judgment that `g` abstracts to `D:J_K[e]`, every leaf or internal node is an instance of exactly one displayed `AT-*`, `AK-*`, `AE-*`, `AS-*`, `AP-*`, `AO-*`, `IP-*`, or `AH-*` rule in §XI.1–§XI.10, and every premise of that rule is a child or a discharged side condition of `δ`. This is the least such proof relation; no prose pattern supplies a constructor.
 
 ```text
 conversionComplete_Ω(δ) iff
@@ -89,20 +75,13 @@ emit_Ω(⟦⟦g⟧⁻¹⟧_C^{D_g}) ≅_Go g
     ∧ ⟨D_g,⟦g⟧⁻¹⟩∈compilerDomain(Ω,𝓗)
 ```
 
-`≅_Go` is contextual equivalence over values, effects, ownership, and endpoint
-observations, not syntax identity. Outside the declared image, lifting is sound
-or undefined; a noninjective classification requires an explicit roundtrip
-schema. Compilation is indexed by the exact declarative derivation because
-session actions, certified frames, and handler selection retain proof-relevant
-data until their checked target boundary; a bare source term is not a complete
-compiler input.
+`≅_Go` is contextual equivalence over values, effects, ownership, and endpoint observations, not syntax identity. Outside the declared image, lifting is sound or undefined; a noninjective classification requires an explicit roundtrip schema. Compilation is indexed by the exact declarative derivation because session actions, certified frames, and handler selection retain proof-relevant data until their checked target boundary; a bare source term is not a complete compiler input.
 
 ---
 
 ## XI  ABSTRACTION  ⟦·⟧⁻¹  (Target → Koto; Go Realization Instance)
 
-This is the §VI inverse for the canonical Go/runtime instance selected through
-`../rules/target/mapping.md`. Reason in Koto and persist only reusable lifted terms.
+This is the §VI inverse for the canonical Go/runtime instance selected through `../rules/target/mapping.md`. Reason in Koto and persist only reusable lifted terms.
 
 ```text
 ∀𝓗:HostManifest_K.
@@ -321,16 +300,11 @@ d∈{decodeCheckedView_Ω,decodeGuardedView_Ω}
                                   = stepObserve((),⟦m⟧⁻¹)   (AE-STEP)
 ```
 
-`Check` and `IntoView` abstraction is receiver-typed. The receiver selects the
-checked or guarded decoder; a raw host pair has no source inverse because its
-unavailable zero placeholder must first be erased into the source sum.
+`Check` and `IntoView` abstraction is receiver-typed. The receiver selects the checked or guarded decoder; a raw host pair has no source inverse because its unavailable zero placeholder must first be erased into the source sum.
 
-Host observations of `Report`, `Preorder`, `Forcing`, `ForcingExpr`, or
-`Relation` lift only to `Meta_K` helpers, not source application or callable
-coercion.
+Host observations of `Report`, `Preorder`, `Forcing`, `ForcingExpr`, or `Relation` lift only to `Meta_K` helpers, not source application or callable coercion.
 
-`decodeStep_Ω` is a checked done/suspended discriminator and Unit-context
-wrapper; the raw host pair is not a source `Frontier`.
+`decodeStep_Ω` is a checked done/suspended discriminator and Unit-context wrapper; the raw host pair is not a source `Frontier`.
 
 ### XI.4  Session Abstraction
 
@@ -379,18 +353,11 @@ f_b ≜ λb.reify(case b {inl x→e₁;inr y→e₂})
                                                                   (AS-OFFER)
 ```
 
-The derivation-indexed inverses are defined only on the exact compiled source
-image and are used for compiler roundtrips before the proof record is
-forgotten. For a surface session action, the administrative
-`perform^ψ` inverse composes with `SESSION-ELAB` and `actionΣ` to recover the
-original action up to `≅`. The unindexed `Perform(sess.*)` clauses are the
-direct review lift for recognized target code; they reconstruct surface
-session actions and cannot manufacture `ψ`.
+The derivation-indexed inverses are defined only on the exact compiled source image and are used for compiler roundtrips before the proof record is forgotten. For a surface session action, the administrative `perform^ψ` inverse composes with `SESSION-ELAB` and `actionΣ` to recover the original action up to `≅`. The unindexed `Perform(sess.*)` clauses are the direct review lift for recognized target code; they reconstruct surface session actions and cannot manufacture `ψ`.
 
 ### XI.5  Proactor Abstraction
 
-The [proactor rules](proactor.md) define how to recover a proactor operation
-and account for its suspension and completion memory.
+The [proactor rules](proactor.md) define how to recover a proactor operation and account for its suspension and completion memory.
 
 ### XI.6  Systems Operation Abstraction
 
@@ -446,8 +413,7 @@ g_uring ∈ {ring.SubmitExtended(ctx), ring.Wait(cqes),
                                                                        (AS-IF)
 ```
 
-`fromError_Ω` is the explicit `Outcome[HostError]` bridge from `VI.8`. A raw
-host `error` is never inserted directly into an `Outcome` slot.
+`fromError_Ω` is the explicit `Outcome[HostError]` bridge from `VI.8`. A raw host `error` is never inserted directly into an `Outcome` slot.
 
 ### XI.8  Idiomatic Pattern Abstraction
 
@@ -460,9 +426,7 @@ host `error` is never inserted directly into an `Outcome` slot.
   = bind (perform ⟦op⟧⁻¹) (λn. ⟦rest⟧⁻¹)                     (IP-BIND-ERR)
 ```
 
-Use `IP-BIND-ERR` only when the profile `Ω` declares `Outcome[HostError]`
-and maps `fail x` to this early return. When the return needs to distinguish
-other outcomes, keep `fromError_Ω` and match every case with `match_o`.
+Use `IP-BIND-ERR` only when the profile `Ω` declares `Outcome[HostError]` and maps `fail x` to this early return. When the return needs to distinguish other outcomes, keep `fromError_Ω` and match every case with `match_o`.
 
 #### Classifying an I/O result
 
@@ -488,18 +452,9 @@ other outcomes, keep `fromError_Ω` and match every case with `match_o`.
   = BackoffPolicy_{τ_e}(b, perform ⟦op⟧⁻¹)                     (IP-BACKOFF)
 ```
 
-This loop tests `IsMore` first. To interpret it as `BackoffPolicy`, the
-dispatcher must exclude reachable errors that match both `ErrMore` and
-`ErrWouldBlock`. For example, given `errors.Join(iox.ErrWouldBlock, iox.ErrMore)`,
-the loop returns immediately. The Go decoder classifies that reply as
-`wouldBlock`, which requires a retry. A dispatcher loop that accepts such
-errors can switch on `iox.Classify(err)` to apply the declared precedence.
-[Go outcome mapping](compilation.md#vi8--endpoint-control-compilation)
+This loop tests `IsMore` first. To interpret it as `BackoffPolicy`, the dispatcher must exclude reachable errors that match both `ErrMore` and `ErrWouldBlock`. For example, given `errors.Join(iox.ErrWouldBlock, iox.ErrMore)`, the loop returns immediately. The Go decoder classifies that reply as `wouldBlock`, which requires a retry. A dispatcher loop that accepts such errors can switch on `iox.Classify(err)` to apply the declared precedence. [Go outcome mapping](compilation.md#vi8--endpoint-control-compilation)
 
-On success or `errMore`, the endpoint receives both `v` and `err`. The
-profile maps the pair to `PolicyFrontier[τ,τ_e]`. Returning just `v` when
-`iox.IsProgress(err)` is true would erase the distinction between those
-outcomes, violating `P-NO-MORE-OK`.
+On success or `errMore`, the endpoint receives both `v` and `err`. The profile maps the pair to `PolicyFrontier[τ,τ_e]`. Returning just `v` when `iox.IsProgress(err)` is true would erase the distinction between those outcomes, violating `P-NO-MORE-OK`.
 
 #### Copying a stream
 
@@ -512,9 +467,7 @@ outcomes, violating `P-NO-MORE-OK`.
   = copyEngine_{P_io,Ω}(dst,src)                                (IP-COPY)
 ```
 
-Once the profile has lowered the copy adapters, the copy engine recurs by
-calling `self ()`. Its recursive function takes a `Unit` argument and can
-be used again under `E-FIX`. [Copy engine](../metatheory/sessions-outcomes.md#viii8--copy-engine)
+Once the profile has lowered the copy adapters, the copy engine recurs by calling `self ()`. Its recursive function takes a `Unit` argument and can be used again under `E-FIX`. [Copy engine](../metatheory/sessions-outcomes.md#viii8--copy-engine)
 
 #### Holding a lock
 
@@ -535,9 +488,7 @@ be used again under `E-FIX`. [Copy engine](../metatheory/sessions-outcomes.md#vi
   = submitFrontier_Ω(loop,stepObserve((),m))                 (IP-PROACTOR)
 ```
 
-On the pending branch, the loop stores the suspension under the token
-returned by the backend. Its one-shot continuation is still available
-when the completion arrives.
+On the pending branch, the loop stores the suspension under the token returned by the backend. Its one-shot continuation is still available when the completion arrives.
 
 #### Handling a multishot completion
 
@@ -559,9 +510,7 @@ when the completion arrives.
 
 ### XI.9  Handler Reconstruction
 
-The direct handler below returns a value and a Boolean. A `true` reply
-resumes the captured code with that value. A `false` reply supplies the
-result of the handled computation.
+The direct handler below returns a value and a Boolean. A `true` reply resumes the captured code with that value. A `false` reply supplies the result of the handled computation.
 
 ```text
 ⟦ type H struct { ⟨fields⟩ }
@@ -578,9 +527,7 @@ result of the handled computation.
     when directKontHandler_Ω(D_m,h)
 ```
 
-For a session interpreter, `D_Σ` must show that each dispatch case realizes
-its elaborated action `elabΣ_D(a)`. Only `ok` advances the session, and
-the dispatcher must exclude `errMore` when `actionSessCap(s)≠id_Σ`.
+For a session interpreter, `D_Σ` must show that each dispatch case realizes its elaborated action `elabΣ_D(a)`. Only `ok` advances the session, and the dispatcher must exclude `errMore` when `actionSessCap(s)≠id_Σ`.
 
 ```text
 ⟦ type H struct { ctx *sessionContext }
@@ -592,9 +539,7 @@ the dispatcher must exclude `errMore` when `actionSessCap(s)≠id_Σ`.
   = SessionInterpreter_Ω(D_Σ)                                  (AH-SESSION)
 ```
 
-`SessionInterpreter_Ω(D_Σ)` provides target evidence. Typing a generic
-source handler still requires its own derivation of `Γ⊢h:Handler`. Wire
-encoding remains a separate effect.
+`SessionInterpreter_Ω(D_Σ)` provides target evidence. Typing a generic source handler still requires its own derivation of `Γ⊢h:Handler`. Wire encoding remains a separate effect.
 
 ```text
 ⟦ type D struct { ⟨fields⟩ }
@@ -608,13 +553,11 @@ encoding remains a separate effect.
         ; op₂(p₂) → ⟦impl₂⟧⁻¹ }                              (AH-DISPATCHER)
 ```
 
-Both host interfaces erase the payload type. Each requires the
-operation-specific witness `R` to recover that type.
+Both host interfaces erase the payload type. Each requires the operation-specific witness `R` to recover that type.
 
 ### XI.10  Effect Discovery
 
-To reconstruct a Go function's effect row `Δ`, inspect the operations it
-calls and the handlers around those calls.
+To reconstruct a Go function's effect row `Δ`, inspect the operations it calls and the handlers around those calls.
 
 | Go operation | Effect on the inferred row | Rule |
 |---|---|---|
@@ -628,14 +571,9 @@ calls and the handlers around those calls.
 | `takt.Exec(d,m)` | Require `ExecRealization_Ω(D_m,d)`. The source computation retains its row `Δ_m`. | `AD-EXEC` |
 | A call from `f` to `g` | The caller accounts for the callee's residual effects, `Δ_f ⊇ Δ_g \ handled_g`. | `AD-PROP` |
 
-To recover the Boolean result of a test as well, check which errors the
-host can return. For an error matching both sentinels, `iox.IsMore(err)`
-is true and `isMore(fromError_Ω(err))` is false. Both tests still have
-an empty effect row. [Retry example](#retrying-a-blocked-dispatch)
+To recover the Boolean result of a test as well, check which errors the host can return. For an error matching both sentinels, `iox.IsMore(err)` is true and `isMore(fromError_Ω(err))` is false. Both tests still have an empty effect row. [Retry example](#retrying-a-blocked-dispatch)
 
-Recover the ownership context `Θ` from both the Go value and its use. For
-example, a byte slice gives evidence of an owned registered buffer only when
-its provenance establishes that ownership.
+Recover the ownership context `Θ` from both the Go value and its use. For example, a byte slice gives evidence of an owned registered buffer only when its provenance establishes that ownership.
 
 | Go value and evidence | Koto representation |
 |---|---|
@@ -649,8 +587,7 @@ its provenance establishes that ownership.
 
 ### XI.11  Verification Checklist
 
-After deriving `Γ | Θ ⊢ e @ r : T | Δ ▷ Θ'` from a Go program, check the
-obligations that apply to that derivation.
+After deriving `Γ | Θ ⊢ e @ r : T | Δ ▷ Θ'` from a Go program, check the obligations that apply to that derivation.
 
 | Effects and composition | What to check |
 |---|---|

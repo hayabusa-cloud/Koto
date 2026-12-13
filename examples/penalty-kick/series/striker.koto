@@ -1,0 +1,9 @@
+role Striker {
+  session !Bool.?Bool.repeat;
+  start Kick(true);
+  state Kick(left: Bool) {
+    send left;
+    recv Bool as goal;
+    become Kick(select(goal, left, !left));
+  }
+}

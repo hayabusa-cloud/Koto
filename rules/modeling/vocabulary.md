@@ -1,9 +1,6 @@
 # Koto Modeling Vocabulary
 
-Start with the values the program handles. Then identify its effects,
-protocols and obligations, ending with the policy that interprets endpoint
-control. The [kernel](../../kernel.md) defines the judgment and the
-[notation tables](../../notation.md) give each symbol's level and meaning.
+Start with the values the program handles. Then identify its effects, protocols and obligations, ending with the policy that interprets endpoint control. The [kernel](../../kernel.md) defines the judgment and the [notation tables](../../notation.md) give each symbol's level and meaning.
 
 ## 1  Layers
 
@@ -32,29 +29,21 @@ Resource kinds `κ` refine the `Θ` row:
 ## 2  Modeling Order
 
 1. Pick the value types first; they constrain everything else.
-2. Pick the computation type next; it decides whether the work is effectful,
-   continuation-style, or represented as a defunctionalized expression.
+2. Pick the computation type next; it decides whether the work is effectful, continuation-style, or represented as a defunctionalized expression.
 3. Pick the session shape if the work involves communication.
 4. Pick the global type if the work is multi-party.
 5. List the effect row entries the work performs.
-6. List the modal/coeffect context `χ`: `View`, `Req`, `ReqExpr`,
-   `SuspensionView`, or indexed Kripke witnesses such as `World` and
-   `Relation`.
+6. List the modal/coeffect context `χ`: `View`, `Req`, `ReqExpr`, `SuspensionView`, or indexed Kripke witnesses such as `World` and `Relation`.
 7. List the constraints the work imposes on handlers, dispatchers, or backends.
 8. State the endpoint observation carrier `Obs[P,E] = P × Ctrl[E]`.
 9. State the resource ownership: who allocates, who consumes, who frees.
-10. If the work crosses a `takt` / backend boundary, state the runner memory `Μ`
-   and its size/default/release law separately from `Δ`, `Θ`, and the modal
-   layer; treat it as run-realization data, not as a source-language effect,
-   capability, or requirement.
-11. State temporal obligations `Φ`, especially retry, lineage, liveness, and
-    exact-once release obligations.
+10. If the work crosses a `takt` / backend boundary, state the runner memory `Μ` and its size/default/release law separately from `Δ`, `Θ`, and the modal layer; treat it as run-realization data, not as a source-language effect, capability, or requirement.
+11. State temporal obligations `Φ`, especially retry, lineage, liveness, and exact-once release obligations.
 12. State the endpoint-control merge policy `Π` that preserves or merges endpoint control.
 
 ## 3  Authoritative Symbols
 
-Use these symbols verbatim in Koto framework artifacts. Do not invent
-ASCII-only synonyms when the symbol is part of `../../kernel.md`.
+Use these symbols verbatim in Koto framework artifacts. Do not invent ASCII-only synonyms when the symbol is part of `../../kernel.md`.
 
 | Symbol | Meaning |
 |--------|---------|
@@ -79,21 +68,15 @@ ASCII-only synonyms when the symbol is part of `../../kernel.md`.
 - choosing `Eff[τ]` when the work is actually `Cont[R, τ]`,
 - forgetting the effect row when handlers are involved,
 - folding ambient environment context `χ` into handler constraints `K`,
-- modeling endpoint observations as plain return values instead of as
-  `Obs[P,E] = P × Ctrl[E]`,
-- treating `Outcome[τ_e]` as a source plane instead of an endpoint observation
-  projection inside `Obs[P,E]` and `Π`,
-- inventing `cancelled` / `timeout` / `failed` as extra top-level constructors
-  instead of representing those host signals inside `fail(e)`,
+- modeling endpoint observations as plain return values instead of as `Obs[P,E] = P × Ctrl[E]`,
+- treating `Outcome[τ_e]` as a source plane instead of an endpoint observation projection inside `Obs[P,E]` and `Π`,
+- inventing `cancelled` / `timeout` / `failed` as extra top-level constructors instead of representing those host signals inside `fail(e)`,
 - folding `Π` into `Σ`, `Φ`, or handler reduction,
 - treating liveness obligations `Φ` as delivered observations,
 - omitting resource ownership rules,
-- treating runner-boundary memory as if it were the same thing as `Δ`, `Θ`, or
-  the `cove` modal layer,
-- forgetting that `Μ` refines the `stepObserve` boundary and therefore belongs
-  to runner realization rather than source typing,
-- skipping constraints `K` when the model depends on a specific handler
-  or backend family.
+- treating runner-boundary memory as if it were the same thing as `Δ`, `Θ`, or the `cove` modal layer,
+- forgetting that `Μ` refines the `stepObserve` boundary and therefore belongs to runner realization rather than source typing,
+- skipping constraints `K` when the model depends on a specific handler or backend family.
 
 ## 5  Cross-References
 

@@ -11,11 +11,7 @@ Section 3.1 (p. 6) of Bauer and Pretnar reduces sequencing a returned value by s
 
 ## One-shot effect handlers
 
-Plotkin and Pretnar give exception raising the empty answer type in
-Example 2.1. Figure 4 of Xia et al. relates the continuations of a
-visible event for each possible answer. Koto also exposes the right to
-dispose of saved frames, which its runner checks independently of the
-answer type. [Handling Algebraic Effects](https://homepages.inf.ed.ac.uk/gdp/publications/handling-algebraic-effects.pdf) · [Interaction Trees](https://www.cis.upenn.edu/~stevez/papers/XZHH%2B20.pdf) · [Koto example](../examples/suspension.lean)
+Plotkin and Pretnar give exception raising the empty answer type in Example 2.1. Figure 4 of Xia et al. relates the continuations of a visible event for each possible answer. Koto also exposes the right to dispose of saved frames, which its runner checks independently of the answer type. [Handling Algebraic Effects](https://homepages.inf.ed.ac.uk/gdp/publications/handling-algebraic-effects.pdf) · [Interaction Trees](https://www.cis.upenn.edu/~stevez/papers/XZHH%2B20.pdf) · [Koto example](../examples/suspension.lean)
 
 Hillerström and Lindley distinguish the deep continuation, which reinstalls the handler, from its shallow counterpart. Tang, Hillerström, Lindley and Morris relate the permitted use of a continuation to the resources captured by it. Maillard and colleagues relate effectful computations to specification monads, including predicate transformers. Koto's operation-tree model uses these distinctions to check which source obligations survive when a handler removes a question from an endpoint. [Shallow Effect Handlers](https://dhil.net/research/papers/shallow_effect_handlers-extended-aplas2018.pdf) · [Soundly Handling Linearity](https://arxiv.org/abs/2307.09383) · [Dijkstra Monads for All](https://arxiv.org/abs/1903.01237) · [Koto correspondence](../correspondence.md)
 
@@ -47,13 +43,7 @@ Lee, Crary and Harper distinguish the safety of a mechanized internal language f
 
 ## Polymorphism, resource usage and cost
 
-Ahmed uses step-indexed relations to connect operational observations of
-recursive and polymorphic programs to their behavior in contexts. Sands,
-Gustavsson and Moran study how call-by-value equivalences change
-evaluation cost. Koto uses ordinary and recursive calls as the index
-for its unrestricted pure judgment. Its callback criterion uses two
-observations a client can make separately, acquisition and repeated use.
-[Step-Indexed Syntactic Logical Relations for Recursive and Quantified Types](https://people.mpi-sws.org/~dreyer/ats/papers/ahmed06.pdf) · [Lambda Calculi and Linear Speedups](https://research.chalmers.se/en/publication/178519) · [Koto proof](../Proof/CallbackFactory.lean)
+Ahmed uses step-indexed relations to connect operational observations of recursive and polymorphic programs to their behavior in contexts. Sands, Gustavsson and Moran study how call-by-value equivalences change evaluation cost. Koto uses ordinary and recursive calls as the index for its unrestricted pure judgment. Its callback criterion uses two observations a client can make separately, acquisition and repeated use. [Step-Indexed Syntactic Logical Relations for Recursive and Quantified Types](https://people.mpi-sws.org/~dreyer/ats/papers/ahmed06.pdf) · [Lambda Calculi and Linear Speedups](https://research.chalmers.se/en/publication/178519) · [Koto proof](../Proof/CallbackFactory.lean)
 
 Wadler derives uniform behavior from polymorphic types. Seidel and Voigtländer extend parametricity to statements about evaluation cost. Koto's identity result uses a concrete call-by-value reduction relation, a finite run on a symbolic argument and the number of ordinary and recursive calls. [Theorems for Free!, FPCA 1989](https://www.research.ed.ac.uk/en/publications/theorems-for-free/) · [Improvements for Free, QAPL 2011](https://arxiv.org/abs/1107.1203)
 
@@ -63,18 +53,6 @@ Bauer, Hofmann and Karbyshev characterize monadically parametric second-order fu
 
 ## Unary calls in WebAssembly
 
-The utility decoder reads length-delimited sections and width-bounded
-unsigned LEB128 fields, including padded encodings. A custom section
-has a UTF-8 name and opaque contents. It can appear at any section
-boundary. Omitting the import section denotes an empty import list.
-An explicit empty list encodes the vector count zero. The exported
-function gets its argument from local zero and calls imported functions
-by index. The checked fragment
-uses a single `externref → externref` signature. [Binary values](https://webassembly.github.io/spec/core/binary/values.html)
-· [Module layout](https://webassembly.github.io/spec/core/binary/modules.html)
-· [Instruction encodings](https://webassembly.github.io/spec/core/binary/instructions.html)
+The utility decoder reads length-delimited sections and width-bounded unsigned LEB128 fields, including padded encodings. A custom section has a UTF-8 name and opaque contents. It can appear at any section boundary. Omitting the import section denotes an empty import list. An explicit empty list encodes the vector count zero. The exported function gets its argument from local zero and calls imported functions by index. The checked fragment uses a single `externref → externref` signature. [Binary values](https://webassembly.github.io/spec/core/binary/values.html) · [Module layout](https://webassembly.github.io/spec/core/binary/modules.html) · [Instruction encodings](https://webassembly.github.io/spec/core/binary/instructions.html)
 
-Instantiation assigns the supplied functions to the module's imports.
-A direct call resolves its function index in that instance. Two imports
-can receive the same host function. [Module instantiation](https://webassembly.github.io/spec/core/exec/modules.html#instantiation)
-· [Execution of instructions](https://webassembly.github.io/spec/core/exec/instructions.html)
+Instantiation assigns the supplied functions to the module's imports. A direct call resolves its function index in that instance. Two imports can receive the same host function. [Module instantiation](https://webassembly.github.io/spec/core/exec/modules.html#instantiation) · [Execution of instructions](https://webassembly.github.io/spec/core/exec/instructions.html)

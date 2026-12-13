@@ -1,7 +1,8 @@
 // Copyright 2026 Hayabusa Cloud Co., Ltd.
 // SPDX-License-Identifier: MIT
 
-// Package link certifies rendezvous and buffered executions of finite endpoints.
+// Package link certifies rendezvous for finite endpoints and recurring roles.
+// Finite endpoints can also use buffered links.
 package link
 
 import (
@@ -114,6 +115,10 @@ func Prepare(path string) (Report, string, error) {
 	if err != nil {
 		return Report{}, "", err
 	}
+	return preparePairing(net)
+}
+
+func preparePairing(net network) (Report, string, error) {
 	moves, values, err := schedule(net.endpoints, net.roles)
 	if err != nil {
 		return Report{}, "", err
@@ -139,6 +144,10 @@ func load(path string) (network, error) {
 	if err != nil {
 		return network{}, err
 	}
+	return bindPeers(m, raw, func(_ int, r Role) (endpoint, error) { return readRole(path, r) })
+}
+
+func bindPeers(m Manifest, raw []byte, read func(int, Role) (endpoint, error)) (network, error) {
 	index := make(map[string]int, len(m.Roles))
 	for i, r := range m.Roles {
 		if _, found := index[r.Name]; found || strings.TrimSpace(r.Name) == "" {
@@ -148,7 +157,7 @@ func load(path string) (network, error) {
 	}
 	endpoints := make([]endpoint, len(m.Roles))
 	for i, r := range m.Roles {
-		ep, err := readRole(path, r)
+		ep, err := read(i, r)
 		if err != nil {
 			return network{}, err
 		}

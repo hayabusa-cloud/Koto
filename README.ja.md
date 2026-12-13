@@ -9,11 +9,11 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | **日本語** | [Français](README.fr.md)
 
-みんなで作るワールドに、あるプレイヤーが PK を加えます。キッカーとキーパーはそれぞれ左右どちらかを選びます。あとから得点のルールを変えても、ゴールかセーブかの判定は、両方の画面で一致してほしいものです。
+Koto は、マルチプレイヤーのやり取りを参加者ごとに記述するシステムプログラミング言語です。各参加者のプログラムを「エンドポイント」と呼びます。そこに、やり取りするメッセージと所有するリソースを記述します。
 
-Koto は、こうしたやり取りを参加者ごとに記述できるシステムプログラミング言語です。各参加者の「エンドポイント」には、やり取りするメッセージと所有するリソースを記述します。得点のルールを持つのは審判です。各選手は自分の選んだ方向を送り、判定を待ちます。
+みんなで作るワールドに PK を加えるとします。キッカーとキーパーがそれぞれ左右どちらかを選びます。あとから得点のルールを変えても、両方の画面に同じ判定が出てほしいところです。そこで、ルールは審判にだけ書き、その判定を両選手に送ります。
 
-エンドポイントを個別に検査してから 3 者をリンクすると、両選手に何が届くかを確かめられます。試しに PK をプレイしたときの移植可能な中間表現（IR）から、`code.hybscloud.com` のランタイムを使う Go サーバー向けの審判と、ブラウザー向けのキッカーを生成できます。[PK を試す](#2-人で行う-pk) · [コーディングエージェントと使う](#コーディングエージェントと使う)
+エンドポイントを個別に検査してから 3 者をリンクすると、両選手に何が届くかを確かめられます。検査したプログラムは、移植可能な命令グラフとして書き出せます。これが Koto の中間表現（IR）です。リンクに使ったグラフから、`code.hybscloud.com` のランタイムを使う Go サーバー向けの審判と、ブラウザー向けのキッカーを生成できます。[PK を試す](#2-人で行う-pk) · [コーディングエージェントと使う](#コーディングエージェントと使う)
 
 ## インストール
 
@@ -33,7 +33,7 @@ GOWORK=off go install ./cmd/koto ./cmd/koto-validate
 
 何度も書き直すときは、シェルで `export LAKE_ARTIFACT_CACHE=true` を実行すると、Lake がコンパイル済みの証明ライブラリを再利用できます。各版の証明書は、その都度 Lean が検査します。
 
-Go サーバーをネットワークに接続するには、サーバーの Go モジュールに `code.hybscloud.com/urex` を追加します。io_uring を使うこのランタイムは標準の Go で動作します。最大限の性能を求める場合は Atomix Go も選択できます。Linux 6.18 以降が必要です。[ホスト用ランタイムの導入](AGENTS.md#install-the-host-runtime) · [Go の I/O パッケージ一覧](https://code.hybscloud.com/)
+Go サーバーをネットワークに接続するには、サーバーの Go モジュールに `code.hybscloud.com/urex` を追加します。io_uring を有効にした Linux 6.18 以降が必要です。標準の Go で動作し、Atomix Go も選べます。[ホスト用ランタイムの導入](AGENTS.md#install-the-host-runtime) · [Go の I/O パッケージ一覧](https://code.hybscloud.com/)
 
 ## 2 人で行う PK
 
@@ -50,7 +50,13 @@ close;
 return goal;
 ```
 
-最初の行を審判の立場で読みます。`?Bool` は真偽値を 1 つ受け取ること、`!Bool` は 1 つ送ること、`end` はセッションを閉じられることを表します。キッカーが左に蹴り、キーパーが右に飛ぶ場合、3 者をリンクすると次の 4 件のメッセージが得られます。[ラウンドの定義](examples/penalty-kick/round.json)
+最初の行を審判の立場で読みます。`?Bool` は真偽値を 1 つ受け取ること、`!Bool` は 1 つ送ること、`end` はセッションを閉じられることを表します。Koto のリポジトリのルートで、[サンプルのラウンド](examples/penalty-kick/round.json)に参加する 3 者をリンクします。
+
+```sh
+koto link -timeout 30m examples/penalty-kick/round.json
+```
+
+キッカーは左に蹴り、キーパーは右に飛びます。`messages` 配列には次の 4 件のやり取りが記録されます。
 
 | メッセージ | 値 | プレーの内容 |
 | --- | --- | --- |
@@ -88,16 +94,18 @@ koto check -timeout 30m -json - < referee.koto
 
 ### ゴールとセーブを試す
 
-ガイドに沿って、選手のファイル `left.koto` と `right.koto` を保存します。審判とキッカーの命令グラフを書き出しておけば、サーバーとブラウザー向けにコンパイルするのと同じグラフでラウンドを試せます。各 `.kir` には、あとでソースと照合するための `.proof.lean` ファイルが付いてきます。
+ガイドの選手のプログラムを `left.koto` として保存します。審判とキッカーの命令グラフを書き出し、選手のプログラムをコピーして右に飛ぶキーパーを作ります。各 `.kir` は対応する `.proof.lean` と一緒に保管してください。
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
 koto ir -o striker.kir left.koto
+sed 's/send true;/send false;/' left.koto > right.koto
 ```
 
-ゴールにはガイドの `round.json` を使います。審判にはすでに `referee.kir` が指定されています。キッカーの `source` を `striker.kir` に設定し、キーパーには `right.koto` を使います。セーブを試すには `save.json` という名前でコピーし、コピーのキーパーの `source` だけを `left.koto` に変えます。
+ガイドの `round.json` をそのまま保存します。先ほどの 2 つのグラフにキーパーの `right.koto` を組み合わせたものです。セーブも試すために、キーパーだけを変えた組み合わせをもう 1 つ作ります。
 
 ```sh
+sed 's/right[.]koto/left.koto/' round.json > save.json
 koto link round.json
 koto link save.json
 ```
@@ -128,7 +136,7 @@ koto target -o striker.wasm striker.kir
 
 ブラウザーでは `striker.wasm` を読み込むか、`striker.ts` から生成した JavaScript をインポートします。審判から返事が届いたら選手のプログラムに渡し、その戻り値を画面に表示できます。ネイティブクライアント向けには、拡張子 `.cs` で C# のソースを、`.hpp` で C++17 のヘッダーを生成します。[クライアント向けの出力](examples/penalty-kick/README.md#compile-the-striker-for-a-client)
 
-次の例では、この PK を WebAssembly で実行します。ここから先の例は Koto のソースツリーのルートで実行してください。[ツールガイド](tooling.md)
+ここから先の例は Koto のリポジトリのルートで実行してください。まずは WebAssembly を使って、PK の途中でキッカーを交代させます。[ツールガイド](tooling.md)
 
 ## ラウンドの途中で選手のプログラムを更新する
 
@@ -163,6 +171,16 @@ save: kept original, returned false
 
 最初の 2 回は同じゴールを再現します。キューの値が `true` と報告されると、ホストはキッカーを切り替えられます。値の報告がなければ、キッカーはどちらの判定にも対応できる必要があります。`false` と報告された場合は元のキッカーを使います。練習用の版ではセーブでも `true` を返してしまうからです。
 
+## PK を続けて蹴る
+
+両選手が前の 1 本を覚えていたら、試合はどう進むでしょうか。[キーパー](examples/penalty-kick/series/keeper.koto)はゴールを決められると次に飛ぶ方向を変え、[キッカー](examples/penalty-kick/series/striker.koto)はシュートを止められると次に蹴る方向を変えます。どちらも本数は数えません。
+
+```sh
+koto link -repeat examples/penalty-kick/series/series.json
+```
+
+結果の `period` に注目してください。ゴール、セーブ、ゴール、セーブと続くと、3 者とも最初の命令に戻り、[同じ 4 本](realization/roles.md)を繰り返せます。[Beacon](examples/beacon/README.md) では、審判が勝者を覚えています。勝者が報酬をもう一度請求すると、最初に発行した受領証が返ってきます。
+
 ## マルチプレイヤーロビーをつなぐ
 
 同じ方法で、8 人がゲームを始めるかどうか投票するロビーもつなげられます。6 つの集計役がそれぞれ二つの票をまとめ、審判が木をたどって結果を全員に返します。ロビーの定義には一部の通信相手だけを指定し、残りは Koto が推論します。ロビーを一つ実行し、実際のメッセージと戻り値をリンカーの予測と照合してみましょう。[ロビーの定義](examples/lobby/inferred.json) · [審判](examples/lobby/referee/role.koto)
@@ -183,9 +201,19 @@ rooms=1 participants=15 messages=28 handoffs=6 all_ready=false
 
 有界キューを使う場合、`koto link -fifo` で有限のルームプロトコルを最後まで実行できる最小の共通容量が求まります。キューごとに容量を変えられる場合は、`-placements` で極小な容量の割り当てを列挙できます。[キュー容量の割り当て](realization/linking.md#buffered-delivery)
 
+### プレイヤーが出入りするとき
+
+ロビーの例ではメンバーが固定されていました。[ギャラリー](realization/discovery.md)では、Aya と Bo が退場し、Cy が入場します。その間も Pip は同じガイドを希望しています。入れ替わりの前も後も Pip の担当は Grove です。ところが、Cy が先に入ると、一時的に Lantern が担当する可能性があります。
+
+```sh
+koto link -discover examples/gallery/handoff.json examples/gallery/pair.json
+```
+
+Koto が選んだ計画では、Aya の退場が `handoff.wait_for` に、Cy の入場が `handoff.hold` に入ります。Aya が退場したら Cy を入れられます。Bo はいつでも退場できます。`-applied` で[変更を再生する](realization/discovery.md#did-the-host-follow-the-plan)と、ホストが次に適用できる変更が `applied.enabled` に表示されます。
+
 ## エンドポイントをホストに接続する
 
-ロビーの例では各票が誰に届くかを追えました。実際の接続では、相手がメッセージを読み終えても、送信側のバッファーをまだ使っていることがあります。もっと小さなやり取りを使って、ホストがいつバッファーを解放できるかを見ていきます。
+サーバーがメッセージを送信している間にプレイヤーが退出することもあります。相手がメッセージを読み終えても、ランタイムはまだ送信側のバッファーを使っているかもしれません。ホストはいつ解放できると判断すればよいでしょうか。
 
 ### プログラムを検査する
 

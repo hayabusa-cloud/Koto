@@ -2,31 +2,17 @@
 
 These rules extend the [core typing rules](../typing.md) to contextual operations.
 
-This file is the ordered §II.9 continuation of the Koto typing surface. It
-separates contextual and runner-boundary typing from the core declarative rules
-without introducing an alternate typing judgment.
+This file is the ordered §II.9 continuation of the Koto typing surface. It separates contextual and runner-boundary typing from the core declarative rules without introducing an alternate typing judgment.
 
 ## Typing a contextual operation
 
-An operation on a contextual value is pure except for `cove::Ask`. Its
-ambient data must be unrestricted. Reading or transforming its focus must
-respect the focus's exact usage. An affine suspension can be consumed or
-borrowed for a read whose lifetime ends before the reference escapes.
+An operation on a contextual value is pure except for `cove::Ask`. Its ambient data must be unrestricted. Reading or transforming its focus must respect the focus's exact usage. An affine suspension can be consumed or borrowed for a read whose lifetime ends before the reference escapes.
 
-The rules below cover requirements, commands, forcing, world transitions,
-step indices, guarded values, and observations at a runner boundary.
-Observing or resuming a suspension must preserve both `actionSessCap` and
-`suspSessCap`. Runner memory belongs to the realization. Effects, ownership
-and contextual evidence keep their separate roles in the judgment.
+The rules below cover requirements, commands, forcing, world transitions, step indices, guarded values, and observations at a runner boundary. Observing or resuming a suspension must preserve both `actionSessCap` and `suspSessCap`. Runner memory belongs to the realization. Effects, ownership and contextual evidence keep their separate roles in the judgment.
 
 ## II.9  Coeffects, Comonads, and Commands
 
-These rules stay pure once context is explicit. The only effectful contextual
-primitive is `ask[τ_c]`, typed by `perform cove::Ask[τ_c](())`.
-Formation supplies `ambientForm_{Ξ,Γ}(τ_c)`, so contextual structure may
-duplicate or discard only the ambient context. A carrier containing focused
-`τ_a` owns exactly `use(τ_a)` and therefore threads `Θ` whenever
-`aff(τ_a) ∨ lin(τ_a)`.
+These rules stay pure once context is explicit. The only effectful contextual primitive is `ask[τ_c]`, typed by `perform cove::Ask[τ_c](())`. Formation supplies `ambientForm_{Ξ,Γ}(τ_c)`, so contextual structure may duplicate or discard only the ambient context. A carrier containing focused `τ_a` owns exactly `use(τ_a)` and therefore threads `Θ` whenever `aff(τ_a) ∨ lin(τ_a)`.
 
 ```
   Γ ⊢ c : τ_c | ε     Γ | Θ ⊢ v : τ_a | ε ▷ Θ'
@@ -313,12 +299,7 @@ duplicate or discard only the ambient context. A carrier containing focused
     ; Σᵢ⇒Σₒ
 ```
 
-Before emitting `resumeTo`, the elaborator must establish that the
-suspension has a step available (`currentIndex(s)>0`, recorded in `Φ`) and
-that the new world extends the current one under `leq`
-(`preorderHolds(leq,currentWorld(s),c')`, witnessed in `χ`). At the host
-boundary, `resumePayload_R` consumes the indexed wrapper. Erasing it to
-`kont.Resumed` requires a checked witness for the result type `τ_r`.
+Before emitting `resumeTo`, the elaborator must establish that the suspension has a step available (`currentIndex(s)>0`, recorded in `Φ`) and that the new world extends the current one under `leq` (`preorderHolds(leq,currentWorld(s),c')`, witnessed in `χ`). At the host boundary, `resumePayload_R` consumes the indexed wrapper. Erasing it to `kont.Resumed` requires a checked witness for the result type `τ_r`.
 
 ```text
   s:IndexedSuspensionView[τ_c,τ_a;Δ] ∈ Θ     borrowχ(s,Θ)     un(τ_a)
@@ -327,13 +308,7 @@ boundary, `resumePayload_R` consumes the indexed wrapper. Erasing it to
   Γ | Θ ⊢ checkCompletedRelation(s,v,rel) : Bool | ε ▷ Θ
 ```
 
-`borrowχ(x:τ,Θ)` is a non-escaping read-only use: it cannot resume, discard,
-consume, store, return, or duplicate `x`, so the authority remains in `Θ`.
-When substitution supplies a constructed guard at a borrowed `check`, the
-rule reads the guard's policy. A named rule returns its complete report.
-[Substitution at a guard inspection](../reduction.md#iii1--β-reduction-and-structural-substitution)
-Every consuming contextual rule above transfers exactly one focused value into
-its result. In particular, each `intoView` branch has usage `use(τ_a)`:
+`borrowχ(x:τ,Θ)` is a non-escaping read-only use: it cannot resume, discard, consume, store, return, or duplicate `x`, so the authority remains in `Θ`. When substitution supplies a constructed guard at a borrowed `check`, the rule reads the guard's policy. A named rule returns its complete report. [Substitution at a guard inspection](../reduction.md#iii1--β-reduction-and-structural-substitution) Every consuming contextual rule above transfers exactly one focused value into its result. In particular, each `intoView` branch has usage `use(τ_a)`:
 
 ```text
 use(Checked[τ_c,τ_a] + View[τ_c,τ_a]) = use(τ_a)
@@ -342,8 +317,7 @@ use(Report × (Guarded[τ_c,τ_a] + View[τ_c,τ_a])) = use(τ_a)
 use(Report × (GuardedExpr[τ_c,τ_a] + View[τ_c,τ_a])) = use(τ_a)
 ```
 
-Success transfers the focus to `View`; failure returns the original guarded
-carrier. Neither branch weakens or contracts focused authority.
+Success transfers the focus to `View`; failure returns the original guarded carrier. Neither branch weakens or contracts focused authority.
 
 Contextual commands are exactly the coKleisli arrows of `View`:
 

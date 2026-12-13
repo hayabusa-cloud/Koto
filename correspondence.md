@@ -1,27 +1,33 @@
 # Checked Fragment and Correspondence
 
-The finite models below state what Koto proves about source terms, endpoints and host operations. Each model identifies its assumptions and corresponding Lean declarations. To check them, build `Proof.Audit` with the pinned Lean toolchain. [Proof validation](rules/workflow/proofs.md)
+The models below state what Koto proves about source terms, endpoints and host operations. Each model identifies its assumptions and corresponding Lean declarations. To check them, build `Proof.Audit` with the pinned Lean toolchain. [Proof validation](rules/workflow/proofs.md)
+
+## Recurring roles
+
+The [role frontend](internal/lang/role.go) checks nominal data and lowers each declaration to an open Boolean body. The [graph builder](internal/lang/role_graph.go) specializes reachable entries. The [certificate](internal/lang/role_lean.go) supplies the open bodies, the entry relation and the target graph separately.
+
+- [Role.invariant and Role.turn_contract](Proof/Role.lean) establish that a represented reentry satisfies its argument predicate. Each expanded turn follows the word, then recurs or performs ordered cleanup.
+- `Role.preserves` relates the normalized source to the target table for any finite poll sequence. `Role.poll_count` gives one offered operation per modeled poll. Reentry consumes no poll. This measures the abstract interface, with no bound on retries, instruction latency or allocation.
+- [Role.Network.recurring](Proof/RoleNetwork.lean) checks a closed synchronous schedule against each projected port list and graph. The certificate repeats a nonempty period from a common vector of addresses.
+- [Role.FIFO.horizon_iff](Proof/RoleFIFO.lean) makes one turn of the projected bit words necessary and sufficient for any positive finite horizon. `repeat_run` realizes a repeated schedule with actual bits. `complete` retains an already committed prefix. `live` and `committed_polls` give each player its original offers and one committed poll per bit across checked changes. The count excludes pending attempts, queue costs and generated instruction costs. The [linker](internal/link/recurring_fifo.go) checks nominal agreement, chooses peers and excludes reachable exits. Lean checks the supplied word directions, role tables and queue schedules.
+- [Role.FIFO.resize](Proof/RoleResize.lean) preserves an actual prefix when the next layout can carry the full protocol and fits the queues at the cut. Only the suffix runs at the new capacities. `resize_iff` proves necessity for a fixed replacement when one whole turn remains for each player. `last_turn` reconstructs an empty cut immediately before that turn using route balance. This preserves possible completion, a weaker policy than preserving every blocking observation. The host supplies a consistent cut, FIFO order, reliable committed bits and exclusive control of the current cursors.
+- For [shared slots](realization/roles.md#when-a-player-pauses), [Role.Pool](Proof/Pool.lean) checks reachability in both directions, every enabled and disabled edge and the exact continuation lengths. The linker records one parent and actor per new cut. `certify` recovers a path to every row by following these edges back to the root. A discovery edge may be suboptimal, since the policy must also work after a player has taken such a move. Lean checks that indexed lookups agree with the ordered rows at every address. `grant_iff` characterizes all moves preserving those lengths. A local rule must allow only such moves and cover every nonterminal cut. `checkPolicy_iff` proves that one scan checks both obligations. For each withheld key, `Index.justified` checks a reachable example where the move is enabled and suboptimal. By `greatest`, every safe rule must exclude that key. `Justified.clip` reuses the same examples when a smaller threshold makes more queue depths indistinguishable. `minimum` and `insufficient` decide the observation bound from the checked policy and a failed weaker observation. `maximal` rules out an early stop under any preserving policy. `erase_policy` and `erase_depth` remove redundant tests in the transition semantics. [RolePool](Proof/RolePool.lean) interprets each history over role tables and actual FIFO bits. `live` fixes the past once and derives the original source offers and one successful poll per committed bit across retries and checked replacements. The [linker](internal/link/pool.go) computes the finite graph and selects the threshold. Lean checks the emitted tables and witnesses. [PoolLocal](Proof/PoolLocal.lean) projects each role to a list of bit instructions. `Local.run_eq` proves that executing them gives exactly the restricted graph transition at every cut. In a positive certificate, `installed` checks the initial cut and `fullLength` rules out a premature stop after any reachable prefix. The `-local` command renders the same Lean value.
+- [PoolProbe](Proof/PoolProbe.lean) considers a single additional bit at one exact actor, phase and next depth. A reachable cut is stranded when moves are available but the greatest safe local policy refuses all of them. `distinguish` proves that every preserving policy must separate each such cut from every losing occurrence of the selected key. The [linker](internal/link/pool_probe.go) compares ranges of queue depths on another incident route or of spare counts at the worker. In the latter case, `workerReading` equates the count with the spare slots in a balanced cursor. For disjoint ranges, `interval` proves the exact set of thresholds and `controller` proves the rule allowing the move on the stranded side. These proofs check a proposed comparison. Absence of a suggestion carries no impossibility claim about richer observations. [Example](realization/roles.md#when-one-queue-is-insufficient)
+- [PoolShared](Proof/PoolShared.lean) lets several players use the same Boolean. The [search](internal/link/pool_shared.go) takes the union of working thresholds over moves at a stranded cut, then intersects across those cuts. The certificate checks the proposed permissions at both endpoints. `interpolate` proves that any intermediate threshold can use the upper endpoint's policy when the reading is below the threshold and the lower endpoint's policy otherwise. All players at the cut take the same branch. `blocked` excludes the two neighboring thresholds. Together these prove the exact interval for the selected reading, even for alternative policies. `allows_iff` identifies the keys where the proposed rule can change a permission. [Example](realization/roles.md#one-comparison-for-several-players) For a [sum of two depths](realization/roles.md#adding-a-seventh-slot), `listed` checks the routes are present and distinct. To exclude a simpler reading, `Shared.excludes` checks one reachable live cut. Every optimal move there has a losing occurrence with the same key and reading. Any preserving rule must allow at least one of those moves and would also allow its losing occurrence. When the linker supplies witnesses for all routes and the spare count, `requiresTwo` excludes every view computed from the local key and one fixed input. This bound allows arbitrary recoding. It concerns a common choice of input across decisions. The certificate assumes current readings at the commit and makes no claim about transport or adaptive read costs.
+- [PoolCapacity](Proof/PoolCapacity.lean) gives the worker a count of spare slots. `poll_exact` matches refusals and proves that every commit restores the capacity equation. `play_exact` lifts this to any finite list of actors. The certificate checks the starting count and applies the theorem as `capacity`. The capacity test needs only the count and the selected queue's depth. `separate` shows why a worker that cannot reread other queues must distinguish all `b + 1` possible counts for `b` spare slots if it must answer every burst of sends. This lower bound concerns physical availability across arbitrary fills. A particular game may allow fewer fills or restrict which sends can follow. The host supplies faithful route bindings, serialized commits, current observations and custody of pending data. Physical memory allocation, JSON encoding and dispatch costs lie outside these proofs.
+- `Role.Network.projected` extracts each participant's execution. [Role.Live.replay and Role.Live.commits](Proof/RoleLive.lean) justify inserting checked requests and erasing pending polls from the committed trace. `Role.Network.live` preserves the normalized source offers and projected transfers for every finite repetition. Each poll yields one offer. Installation adds no poll. The [linker](internal/link/recurring.go) instantiates the theorem for each member. It assumes fixed wiring and matching committed inputs. The host must bind each table to its source and target and retain physical custody through a change.
+- [Role.Change.common and Role.Change.safe](Proof/RoleChange.lean) connect each reported destination to a common committed path and the same offers on every future poll sequence. `Role.Change.domain` proves that a checked table contains a destination exactly when such a pair exists. `Role.Change.refused` gives a finite distinguishing suffix for each candidate at a missing row. This applies to ordinary recurring role tables under the [host observation](realization/roles.md#replacing-a-role).
+- [Role.History.source_cut and Role.History.necessary](Proof/RoleHistory.lean) relate one tagged execution to both normalized sources on the actual poll sequence. They establish exact recovery and the minimum number of tags at each old address for a fixed replacement. The host supplies both the old address and the tag from entry and updates them together.
+
+The frontend supplies name resolution, schema matching and bit encoding. The transport supplies faithful ordered transfers. The Go recognizer, native templates, host custody, polling policy and resource settlement retain their own correspondence premises. [Language and limits](realization/roles.md)
 
 ## Recursive functions and type erasure
 
 The recursive-function fragment includes Unit, unrestricted variables, pure arrows, impredicative type abstraction and application, and recursive functions. A type abstraction encloses a value. The operational terms erase parameter annotations and the choice of type argument. The typing derivation retains those types, checks each instantiation and scopes type and term variables separately. Each recursive name has its function's own type. [Recursive functions](Proof/RecursiveFunctions.lean)
 
-Every typing rule in this fragment preserves related value substitutions.
-The relation measures how many ordinary and recursive calls a returning
-source run takes. At a type variable the client may supply any
-downward-closed relation on values. At a function type the client may
-apply the functions to related values. This covers recursive calls and
-instantiation at a polymorphic type. [Fundamental theorem](Proof/PureRelation.lean)
+Every typing rule in this fragment preserves related value substitutions. The relation measures how many ordinary and recursive calls a returning source run takes. At a type variable the client may supply any downward-closed relation on values. At a function type the client may apply the functions to related values. This covers recursive calls and instantiation at a polymorphic type. [Fundamental theorem](Proof/PureRelation.lean)
 
-For closed values of type `∀α. α → α`, one application to Unit characterizes
-replacement in every typed pure client that returns Unit. For a provider
-of type `Unit → ∀α. α → α`, a client can also observe the cost of obtaining
-the callback. A replacement preserves every finite return at equal or
-lower cost exactly when it matches both acquisition and subsequent use.
-For certified terminating utilities these observations give two natural
-numbers, setup and per-call cost. Equality of both characterizes exact
-cost preservation after type erasure. [Value test](Proof/CallbackClients.lean) ·
-[Provider test](Proof/CallbackFactory.lean) · [Certificate and example](examples/pure.md#reusing-a-callback)
+For closed values of type `∀α. α → α`, one application to Unit characterizes replacement in every typed pure client that returns Unit. For a provider of type `Unit → ∀α. α → α`, a client can also observe the cost of obtaining the callback. A replacement preserves every finite return at equal or lower cost exactly when it matches both acquisition and subsequent use. For certified terminating utilities these observations give two natural numbers, setup and per-call cost. Equality of both characterizes exact cost preservation after type erasure. [Value test](Proof/CallbackClients.lean) · [Provider test](Proof/CallbackFactory.lean) · [Certificate and example](examples/pure.md#reusing-a-callback)
 
 Every step in this fragment preserves the type. Closed programs are values or can step. Steps are deterministic. A recursive function can take its own step forever. Koto substitutes the recursive closure and argument simultaneously on application. Unconditional fixed-point unfolding can place a computation where a type abstraction requires a value, even in a closed term of type Bool. [Counterexample](Proof/RecursiveSubstitution.lean) · [Source reduction](reduction.md#iii1--β-reduction-and-structural-substitution)
 
@@ -35,36 +41,9 @@ For a host that attaches persistent exclusions to every possible physical user, 
 
 ### Owned arguments and pure utility specialization
 
-For an admitted utility that finishes symbolic evaluation, the native
-target emits its remaining callbacks in source order. Decoding the
-positional instructions gives the derived role word, including every
-repeated call. Binding each distinct role once is sufficient for every
-host interpretation. A Boolean host can distinguish the removal of
-any required binding. A host that returns its call history separates
-any two different words. For WebAssembly, an independent decoder reads the
-import table, export and instructions from the emitted bytes. It recovers
-the derived role word using the source binding order. Inserting a
-well-formed custom section at a section boundary preserves the reader's
-result for the remaining sections. Before the function section, an
-omitted import section and an explicit zero import count give the same
-decoder result, even if the remaining bytes are malformed. Two successful
-projections have identical bytes exactly when their import counts and
-ordered slots agree. Renaming roles preserves the bytes exactly when it
-keeps distinct invoked roles distinct. The host supplies the corresponding
-callbacks. Native engines and text backends retain their implementation
-premises. [Layout and minimality](Proof/UtilityTarget.lean) ·
-[Byte decoding and renaming](Proof/UtilityBytes.lean) ·
-[Native calling convention](examples/pure.md#native-calls)
+For an admitted utility that finishes symbolic evaluation, the native target emits its remaining callbacks in source order. Decoding the positional instructions gives the derived role word, including every repeated call. Binding each distinct role once is sufficient for every host interpretation. A Boolean host can distinguish the removal of any required binding. A host that returns its call history separates any two different words. For WebAssembly, an independent decoder reads the import table, export and instructions from the emitted bytes. It recovers the derived role word using the source binding order. Inserting a well-formed custom section at a section boundary preserves the reader's result for the remaining sections. Before the function section, an omitted import section and an explicit zero import count give the same decoder result, even if the remaining bytes are malformed. Two successful projections have identical bytes exactly when their import counts and ordered slots agree. Renaming roles preserves the bytes exactly when it keeps distinct invoked roles distinct. The host supplies the corresponding callbacks. Native engines and text backends retain their implementation premises. [Layout and minimality](Proof/UtilityTarget.lean) · [Byte decoding and renaming](Proof/UtilityBytes.lean) · [Native calling convention](examples/pure.md#native-calls)
 
-For an existing unary WebAssembly module, each invoked import has to
-name one callback throughout the call sequence. Koto infers the least
-binding table whose entries satisfy the checked source word. Every
-valid assignment agrees with that table on its filled entries, and
-every such extension is valid at the same arity. The observation is
-the ordered sequence of named calls. If two distinct
-callback names are available and one module must serve every word of
-length `k`, its `k` calls must use distinct imports. A module calling
-`k` distinct imports attains the bound. [Principal binding and import bound](Proof/UtilityBinding.lean)
+For an existing unary WebAssembly module, each invoked import has to name one callback throughout the call sequence. Koto infers the least binding table whose entries satisfy the checked source word. Every valid assignment agrees with that table on its filled entries, and every such extension is valid at the same arity. The observation is the ordered sequence of named calls. If two distinct callback names are available and one module must serve every word of length `k`, its `k` calls must use distinct imports. A module calling `k` distinct imports attains the bound. [Principal binding and import bound](Proof/UtilityBinding.lean)
 
 The mixed checker admits one fixed elaboration across unrestricted, affine and linear type instantiations. A pure function must use an owned argument exactly once outside reusable closures. An open body may retain other owners. When two supplied names refer to the same owner, their combined demand in that body decides admissibility. Every reduction preserves the type and the precise usage of each free owner. Erasing type abstractions also preserves those usages. Abstract owned inputs are value variables in this fragment. Explicit resource operations and effectful bind have their own semantics. [Checker](Proof/PolymorphicUsage.lean) · [Direct substitution](Proof/UsageCut.lean) · [Preservation](Proof/UsagePreservation.lean)
 
@@ -105,43 +84,17 @@ A well-founded tree may ask the same operation again after resuming. Dispatch at
 
 For a closed result at a well-formed endpoint with fresh initial resources, a replacement is admitted and preserves all physical prefixes precisely when its source passes the one-shot check and its endpoint has the same normal form as the installed endpoint. The two endpoints share the loan ledger and the host can supply every legal reply. [Replacement criterion](Proof/EffectHandler.lean)
 
-For two finite endpoints, inspect the current offer or return after each
-possible reply word up to the smaller of their maximum remaining action
-depths. Agreement decides equivalence in this host model. The bound
-counts successful polls. At every positive depth there are typed
-endpoints that first disagree there. [Finite-depth adequacy](Proof/ObservationDepth.lean)
+For two finite endpoints, inspect the current offer or return after each possible reply word up to the smaller of their maximum remaining action depths. Agreement decides equivalence in this host model. The bound counts successful polls. At every positive depth there are typed endpoints that first disagree there. [Finite-depth adequacy](Proof/ObservationDepth.lean)
 
-Two well-formed input environments for the same finite source context
-give the same specialized tree for every typed role if they agree on
-each visible Boolean binding. Unit has one value. An allowed difference
-at any Boolean name is observable under one fixed contract. A role
-branches on that name, sends the selected bit, closes and returns Unit.
-This gives an exact criterion under future typed uses and preserves
-host execution with the existing loan ledger. [Open-environment theorem](examples/environment.lean)
+Two well-formed input environments for the same finite source context give the same specialized tree for every typed role if they agree on each visible Boolean binding. Unit has one value. An allowed difference at any Boolean name is observable under one fixed contract. A role branches on that name, sends the selected bit, closes and returns Unit. This gives an exact criterion under future typed uses and preserves host execution with the existing loan ledger. [Open-environment theorem](examples/environment.lean)
 
-A consumer tested with related inputs must pass at every lower proof
-index combined with every persistent extension there. A Boolean sender
-exhibits the need for the combination. Its first offer separates two
-abstractly related inputs only after both the index and the evidence
-change. Lean checks the example and the greatest stable predicate that
-implies an arbitrary local test. The recursive source checker also
-distinguishes typing the identity under an abstract input type from
-typing its concrete instance. Applying its returned callback to Unit
-separates a two-call return from a loop. [Consumer and source tests](examples/indices.lean)
+A consumer tested with related inputs must pass at every lower proof index combined with every persistent extension there. A Boolean sender exhibits the need for the combination. Its first offer separates two abstractly related inputs only after both the index and the evidence change. Lean checks the example and the greatest stable predicate that implies an arbitrary local test. The recursive source checker also distinguishes typing the identity under an abstract input type from typing its concrete instance. Applying its returned callback to Unit separates a two-call return from a loop. [Consumer and source tests](examples/indices.lean)
 
 At a typed cut, the source rule derives the continuation under a fresh answer. The finite Lean model retains a body after every operation, even when its answer type is empty. With such an operation, a handler that stops before a pure return passes, and one that abandons a close fails. The two original computations have equal operation trees once their formal answers have been replaced by functions on closed values. The extractor therefore checks the open clause exits before producing an endpoint. The emitted graph agrees with ordinary handler evaluation on all admitted programs. [Capture rule](typing.md#ii1--core) · [Separation and exact extraction](Proof/OpenHandler.lean)
 
 The open model covers finite frames, pure value expressions, Boolean branches, physical actions, forwarding, and immediate stop or resume clauses with a suffix. It requires both symbolic branches of a discarded context to be safe. Its Boolean summary decides ordinary discard. The action operands are functions of the value environment, and the extracted graph supplies the concrete endpoint and resource checks. The full source rule also needs a proof of its exact symbolic transformers for arbitrary higher-order frames, recursion and terminal abort. [Proofs](Proof/OpenHandler.lean) · [Referee example](examples/lobby/README.md#handling-each-ballot)
 
-A pending operation with an empty answer type can retain a session close.
-The finite open-frame example exhibits the operation and proves that no
-exit is enabled without an authorized disposition. An empty saved tail
-admits ordinary discard. In this model, the observations of one use
-agree exactly when all supplied replies yield the same observation, the
-ordinary discard decisions agree, and the same named exits are allowed.
-The full `LR-SVIEW` rule also has to relate result values, ownership,
-world transitions and exceptional terminal observations.
-[Open-frame example](examples/suspension.lean) · [Logical relation](metatheory/logical-relations.md#suspensions)
+A pending operation with an empty answer type can retain a session close. The finite open-frame example exhibits the operation and proves that no exit is enabled without an authorized disposition. An empty saved tail admits ordinary discard. In this model, the observations of one use agree exactly when all supplied replies yield the same observation, the ordinary discard decisions agree, and the same named exits are allowed. The full `LR-SVIEW` rule also has to relate result values, ownership, world transitions and exceptional terminal observations. [Open-frame example](examples/suspension.lean) · [Logical relation](metatheory/logical-relations.md#suspensions)
 
 ### Discard after installing another handler
 
@@ -207,28 +160,33 @@ example : deviation advance (fun _ => [.left, .right, .close]) .root [.right, .l
     some [.left] := by decide
 ```
 
+### From a global session to local types
+
+In a recurring match, the keeper sends a Boolean and receives a Boolean. The referee sees the opposite order. A spectator who never takes part projects the whole loop to `end`.
+
+```lean
+import Proof.GlobalSession
+open Koto.GlobalSession
+
+example : project (· == 0) 1 (.loop (.msg 0 1 0 (.msg 1 0 0 (.var 0)))) =
+    some (.loop (.msg .recv 0 (.msg .send 0 (.var 0)))) := by decide
+```
+
+[GlobalSession](Proof/GlobalSession.lean) implements the [projection rules](metatheory/sessions-outcomes.md#vii2--endpoint-projection--projg-r) on finite syntax, including guarded recursion. Roles and labels have numeric names. Payload IDs stand for types in a fixed context, with formation supplied by the caller. Index zero refers to the nearest recursion binder. This checker runs in Lean.
+
+`check_iff` compares the executable test with global formation. For a choice hidden from a role, both arms must project to the same type. The test checks the named roles and one fresh role. That last check matters when one arm of a loop recurs and the other ends. Every role outside the support sees the same distinction.
+
+`complete` derives the local guard at each visible loop. A role that occurs in either arm of a hidden choice inherits its guard through agreement. Consequently `projectable_iff` needs no separate assumption that the resulting endpoints are well formed. `binary` proves duality even when the sender changes. For finite Boolean endpoints, `pair_progress` connects two implementations that fit those projections to a common successful trace.
+
+The type of a receive describes the payload. For instance, if either of two players may send the next Boolean to a spectator, both branches project to the same receive at the spectator. The global type still identifies the sender in each branch. Establishing which peer supplies the message at runtime requires separate routing evidence.
+
 ### Which conversations can a typed peer observe?
 
-A bind passes its first computation’s answer to its continuation. Recording
-only possible prefix words and possible answers loses the association between
-them. When the allowed continuations can distinguish each answer by a final
-label, those separate sets suffice for every continuation exactly when every
-possible prefix can return every reachable answer. For an echo, observing a
-left request already determines the answer. Its reply must also be left.
-[Bind and observation theorems](Proof/SessionTrace.lean)
+A bind passes its first computation’s answer to its continuation. Recording only possible prefix words and possible answers loses the association between them. When the allowed continuations can distinguish each answer by a final label, those separate sets suffice for every continuation exactly when every possible prefix can return every reachable answer. For an echo, observing a left request already determines the answer. Its reply must also be left. [Bind and observation theorems](Proof/SessionTrace.lean)
 
-Given a finite binary protocol, a desired successful word and a declared
-exit, `SessionPeer.peer` either builds the complementary participant or
-proves that the word has no such peer. At an output it chooses the prescribed
-value. At an input it builds the prescribed continuation and checks that its
-other branch can reach the same exit. Two local programs agree against every
-typed peer exactly when they agree on words and returned values for which
-this construction succeeds. At a closed exit every local path has a peer.
-At a live exit, even two programs with a common working peer can differ on
-a path that no typed peer can exercise. [Construction and both directions](Proof/SessionPeer.lean)
+Given a finite binary protocol, a desired successful word and a declared exit, `SessionPeer.peer` either builds the complementary participant or proves that the word has no such peer. At an output it chooses the prescribed value. At an input it builds the prescribed continuation and checks that its other branch can reach the same exit. Two local programs agree against every typed peer exactly when they agree on words and returned values for which this construction succeeds. At a closed exit every local path has a peer. At a live exit, even two programs with a common working peer can differ on a path that no typed peer can exercise. [Construction and both directions](Proof/SessionPeer.lean)
 
-For a role that selects left and closes, synthesis produces a peer that can
-accept either label and closes in both arms.
+For a role that selects left and closes, synthesis produces a peer that can accept either label and closes in both arms.
 
 ```lean
 import Proof.SessionPeer
@@ -240,65 +198,21 @@ example : (peer (some choice) none [.output .label true, .close]).code =
     some (.input .label (.close (.ret ())) (.close (.ret ()))) := by decide
 ```
 
-The theorems cover finite, deterministic participants with Boolean payloads,
-binary labels and logical close. A Boolean message in the source session
-type has the same residual type for either payload. A binary choice may
-give its arms different residuals. The tests observe committed words and
-the program’s returned value. The operation-tree embedding represents
-labels as questions answered by the peer. The portable referee uses the
-existing Boolean send and receive instructions. A live replacement that uses this result must
-also establish how the running endpoints, pending calls and owned resources
-reach the declared cut. [Live endpoint replacement](#live-endpoint-layout-replacement)
+The theorems cover finite, deterministic participants with Boolean payloads, binary labels and logical close. A Boolean message in the source session type has the same residual type for either payload. A binary choice may give its arms different residuals. The tests observe committed words and the program’s returned value. The operation-tree embedding represents labels as questions answered by the peer. The portable referee uses the existing Boolean send and receive instructions. A live replacement that uses this result must also establish how the running endpoints, pending calls and owned resources reach the declared cut. [Live endpoint replacement](#live-endpoint-layout-replacement)
 
-The referee demonstration extracts both a handler-defined role and a
-synthesized peer to portable IR. For all four ballot pairs, specializing the
-direct peer source gives exactly the extracted endpoint program. The same
-control graph implements both. Peer search runs during derivation and adds
-no host action. The referee’s buffer release follows the four messages and
-close.
-Asynchronous delivery, productive recursion and physical ownership have
-their own proof obligations. [Referee and peer](examples/lobby/README.md#handling-each-ballot)
+The referee demonstration extracts both a handler-defined role and a synthesized peer to portable IR. For all four ballot pairs, specializing the direct peer source gives exactly the extracted endpoint program. The same control graph implements both. Peer search runs during derivation and adds no host action. The referee’s buffer release follows the four messages and close. Asynchronous delivery, productive recursion and physical ownership have their own proof obligations. [Referee and peer](examples/lobby/README.md#handling-each-ballot)
 
 ### When may another component continue on the session?
 
-A peer required to stop at a live cut can miss a difference that matters
-when the application continues. In the checked counterexample two local
-programs agree with every such peer, including one that interacts
-successfully with both. Appending the same closing continuation exposes a
-path on which they return different Booleans. [Live counterexample](Proof/SessionComposition.lean)
+A peer required to stop at a live cut can miss a difference that matters when the application continues. In the checked counterexample two local programs agree with every such peer, including one that interacts successfully with both. Appending the same closing continuation exposes a path on which they return different Booleans. [Live counterexample](Proof/SessionComposition.lean)
 
-For finite normalized behaviors, one continuation characterizes substitution
-under **all** typed continuations, including those that leave another live
-endpoint. It completes the residual protocol and returns the incoming
-answer. Run it against every closing peer and compare the committed word
-and final value. This is equivalent to equality of the two normalized trees.
-With decidable equality on returned values, a structural comparison decides
-the substitution test. Given a differing local word and answer,
-`SessionPeer.experiment` builds a closing peer that exposes the difference.
-[Criterion and executable experiment](Proof/SessionComposition.lean)
+For finite normalized behaviors, one continuation characterizes substitution under **all** typed continuations, including those that leave another live endpoint. It completes the residual protocol and returns the incoming answer. Run it against every closing peer and compare the committed word and final value. This is equivalent to equality of the two normalized trees. With decidable equality on returned values, a structural comparison decides the substitution test. Given a differing local word and answer, `SessionPeer.experiment` builds a closing peer that exposes the difference. [Criterion and executable experiment](Proof/SessionComposition.lean)
 
-The application observes the returned answer separately from the wire.
-If its contract hides values or reports only message types, the necessity
-direction needs an observation argument for that contract.
+The application observes the returned answer separately from the wire. If its contract hides values or reports only message types, the necessity direction needs an observation argument for that contract.
 
-The proof uses the fact that a communication in a finite protocol descends
-to a strict subprotocol. Starting at the entry, the first visit to the
-declared residual recovers the original prefix. The suffix returns the
-original answer, and its actions are already prescribed by the residual.
-The referee’s cut after two ballots is an example.
-[Referee cut](examples/lobby/referee/handler.lean) · [Recurrent protocol states](Proof/ProtocolOrbit.lean)
+The proof uses the fact that a communication in a finite protocol descends to a strict subprotocol. Starting at the entry, the first visit to the declared residual recovers the original prefix. The suffix returns the original answer, and its actions are already prescribed by the residual. The referee’s cut after two ballots is an example. [Referee cut](examples/lobby/referee/handler.lean) · [Recurrent protocol states](Proof/ProtocolOrbit.lean)
 
-Consider a protocol in which each ballot lets the local role start another
-round or close. In the same two-round conversation, a component can return
-before the first ballot or after the first decision. A peer that starts
-with a different ballot distinguishes the programs. Here the first visit
-to the ballot state cannot locate the cut. One closing continuation still
-characterizes substitution for all finite local components at that state.
-Its path through the first input arm at every branch takes a fixed number
-of steps and returns the incoming answer. That depth identifies the original
-return nodes in the completed behavior tree. A peer can exercise any finite
-path by sending its ballots in order. The example checks both executions and
-the universal substitution criterion in Lean. [Repeated ballot rounds](examples/lobby/rounds.lean)
+Consider a protocol in which each ballot lets the local role start another round or close. In the same two-round conversation, a component can return before the first ballot or after the first decision. A peer that starts with a different ballot distinguishes the programs. Here the first visit to the ballot state cannot locate the cut. One closing continuation still characterizes substitution for all finite local components at that state. Its path through the first input arm at every branch takes a fixed number of steps and returns the incoming answer. That depth identifies the original return nodes in the completed behavior tree. A peer can exercise any finite path by sending its ballots in order. The example checks both executions and the universal substitution criterion in Lean. [Repeated ballot rounds](examples/lobby/rounds.lean)
 
 ### Ordered release and worker handoff
 
@@ -312,20 +226,9 @@ For a surviving custodian, erasing grants, refused proposals and retries with sp
 
 ## Protocol operations and host observations
 
-Quoting a total requirement produces an atom whose function tests the original
-requirement at its argument. The closed requirement fragment has a total
-Boolean interpretation for each well-typed value, including short-circuit
-combinations and pullbacks between different ambient types. Lean checks that
-the quoted atom has the required type and returns that same decision at every
-input. The lobby compares the non-nil Go adapter's decisions with actual
-ballot sends and releases before and after close. [Source reduction](reduction.md#iii11--coeffects-comonads-and-commands) · [Proof](Proof/RequirementQuote.lean) · [Go observations](examples/lobby/wire/requirement_test.go)
+Quoting a total requirement produces an atom whose function tests the original requirement at its argument. The closed requirement fragment has a total Boolean interpretation for each well-typed value, including short-circuit combinations and pullbacks between different ambient types. Lean checks that the quoted atom has the required type and returns that same decision at every input. The lobby compares the non-nil Go adapter's decisions with actual ballot sends and releases before and after close. [Source reduction](reduction.md#iii11--coeffects-comonads-and-commands) · [Proof](Proof/RequirementQuote.lean) · [Go observations](examples/lobby/wire/requirement_test.go)
 
-For a local guard with an owned focus, a borrowed `check` reads its policy.
-The substitution proof covers a single bound guard, a return that moves it,
-and inspection sequences that choose the next expression from each answer.
-It preserves the entire sequence of Booleans or named reports and the returned
-guard. Literal substitution is typable in this fragment exactly when the body
-has no borrow of the replaced name. [Four guard forms and proof](Proof/GuardRead.lean)
+For a local guard with an owned focus, a borrowed `check` reads its policy. The substitution proof covers a single bound guard, a return that moves it, and inspection sequences that choose the next expression from each answer. It preserves the entire sequence of Booleans or named reports and the returned guard. Literal substitution is typable in this fragment exactly when the body has no borrow of the replaced name. [Four guard forms and proof](Proof/GuardRead.lean)
 
 A source join of two failure reports uses the payload algebra selected by its policy. For related executions, the outcome join preserves the value relation exactly when the payload merges preserve it and the two policies give related results for `wouldBlock` joined with `errMore`. For a representation change these conditions are equivalent to preservation of every finite batch. A lawful merge on closed `Unit → Unit` values can violate them and turn a one-call return into divergence. These statements cover the join primitive and its call-by-value counterexample. The full fundamental theorem also needs the other source rules. [Checked join theorems](Proof/OutcomeJoin.lean) · [Policy rules](metatheory/sessions-outcomes.md#viii22--payload-join-and-source-witness)
 
@@ -351,128 +254,87 @@ Given the original borrowers' demand at the decision, `CapturedRelease.Admission
 
 ## Linked execution and kernel judgments
 
-The [finite link model](realization/linking.md) checks a joint history for
-independently authored endpoint sources. `Link.compose_iff` equates a joint
-execution with its legal per-role replays. `Link.source_return` recovers the
-original source execution. `Link.follow_cost` counts logical wire slots.
-For a complete linked run, `Link.prefix_iff` characterizes every possible
-commitment prefix by its projections. `Link.replacement_iff` characterizes
-when changing one role preserves those prefixes and every final result with
-the other roles fixed. [Schedule model](Proof/LinkSchedule.lean)
-For a partial wiring, the certificate reconstructs send and receive slots
-from those same initial sessions and peer vectors. It exhibits a matching
-that respects every hint. `Wiring.forced` proves every compatible matching
-agrees with the resolved peer at each end. [Wiring model](Proof/Wiring.lean)
+The [finite link model](realization/linking.md) checks a joint history for independently authored endpoint sources. `Link.compose_iff` equates a joint execution with its legal per-role replays. `Link.source_return` recovers the original source execution. `Link.follow_cost` counts logical wire slots. For a complete linked run, `Link.prefix_iff` characterizes every possible commitment prefix by its projections. `Link.replacement_iff` characterizes when changing one role preserves those prefixes and every final result with the other roles fixed. [Schedule model](Proof/LinkSchedule.lean) For a partial wiring, the certificate reconstructs send and receive slots from those same initial sessions and peer vectors. It exhibits a matching that respects every hint. `Wiring.forced` proves every compatible matching agrees with the resolved peer at each end. [Wiring model](Proof/Wiring.lean)
 
-For a queued role change, the linker certifies that every interleaving reaching
-the supplied commit counts has the same role histories and queue contents.
-It checks both compiled addresses against the focus role's actual past. The
-remaining comparison uses only the disclosed sender prefixes. On acceptance
-every future bounded-room schedule preserves all queue contents and observed
-roles. The independent reader binds the manifests, cut and source files to
-that decision. Capturing the live deployment and transferring host custody
-are premises. [Linker command and proof scope](realization/linking.md#replacing-a-role-when-some-inputs-are-already-queued)
+For [peer discovery](realization/discovery.md), `Discovery.forced_iff` characterizes the least protected set for a given roster. `append_iff` requires a common boundary across sites. `representative` reduces all independently admitted rosters to one place per kind. `through_changes` preserves the guarantee along accepted event prefixes. `finished` connects the selected host to the linked observations of independent pairs. Go encodes the input, and the host binds the identities, event order and individual session owners. [Proof](Proof/Discovery.lean)
 
-A progress report can establish that another role enqueued a required
-message. For each disclosure, the certificate produces alternatives from
-reachable bounded executions. At a held receiver, satisfying the clauses
-is necessary and sufficient to guarantee the requested queue prefixes at
-every cut compatible with the reports. A rejected combination admits a
-reachable cut missing one prefix. [Local limits](Proof/ObserverSchedule.lean) · [Exact report criterion](Proof/Disclosure.lean)
+For a [batch of changes](realization/discovery.md#which-changes-have-to-wait), `Discovery.Batch.replay_iff` equates safety of the roster tests with safety under actual membership steps for each permitted prefix. `commit` recovers the valid book and forced peer. `minimum` bounds the number of withdrawals and publications separately for every fixed relation of waits from withdrawals to publications. For a [recorded log](realization/discovery.md#did-the-host-follow-the-plan), `inOrder_iff` reduces all prefix tests to the first held publication. `atEachPrefix` supplies the two premises of `commit` for any cut. [Barriers](Proof/DiscoveryBarrier.lean) · [Replay](Proof/DiscoveryHandoff.lean)
 
-For completed native histories, `CallHistory.readRooms_iff` accounts for
-every room in the parsed file. Success requires the observed peer calls,
-resource releases and returns to replay at the source and each occurrence
-to admit a common commitment time. The host supplies faithful entry and
-return marks on a shared order within each room. [File reader and theorem](Proof/CallHistory.lean)
+For the [enabled changes](realization/discovery.md#what-can-the-host-do-next), `enabled_iff` characterizes a legal one-event extension under the chosen plan. `enabled_order` admits every sequence drawn from that list without repeating an ID. This makes it the largest set the host can take in arbitrary order. Any larger set would allow an excluded event first. `enabled_second` releases all remaining changes after the host takes the full list. `enabled_empty_iff` characterizes completion.
 
-With a bounded FIFO per directed route, a send and its receive are separate
-observable turns. A complete reference fixes the exact queued values at
-every reachable set of local positions. The cut test checks which positions
-can occur together. The replacement theorem characterizes simultaneous
-changes of endpoints and capacities that preserve all finite prefixes and
-states at rest. The linker supplies executions for the least uniform
-capacity or for every minimal allocation of directed slots. Lean checks a
-complete run at each reported allocation and a stalled run for each required
-capacity increase. It proves that these checks decide completion for every
-assignment of natural queue sizes. Host timing, unsuccessful polls, byte framing and kernel
-completion are outside these observations. [Buffered delivery](realization/linking.md#buffered-delivery)
-· [Schedule proofs](Proof/BufferedSchedule.lean)
+With `-applied`, [`HandoffInput.check_iff`](Proof/DiscoveryInput.lean) characterizes agreement between the Lean decoding of the policy and log bytes and the typed certificate input. The exported `fileAccepted` theorem recovers the final book and the guarantee at every prefix of that decoded log. The reader uses Lean's UTF-8 and JSON libraries. Go still encodes the linked pair, proposes the plan and computes the certificate digest. The host enforces and records visibility and keeps previously admitted sessions live.
 
-`QueuedReplacement.indistinguishable_iff` decides open-role replacement
-from partial knowledge of the incoming FIFO words. The returned witness
-names the ports and values that distinguish the candidates. At unchanged
-capacities, `transfer` preserves the exact queued values and every role's
-observed action or return, peer offer, ownership and session state after
-each committed prefix. `futures` preserves all subsequent schedules,
-including at a deadlock. These results apply without a completing room
-execution. The host supplies the current queues.
-[Replacement from queued inputs](realization/linking.md#replacing-a-role-when-some-inputs-are-already-queued)
+For a queued role change, the linker certifies that every interleaving reaching the supplied commit counts has the same role histories and queue contents. It checks both compiled addresses against the focus role's actual past. The remaining comparison uses only the disclosed sender prefixes. On acceptance every future bounded-room schedule preserves all queue contents and observed roles. The independent reader binds the manifests, cut and source files to that decision. Capturing the live deployment and transferring host custody are premises. [Linker command and proof scope](realization/linking.md#replacing-a-role-when-some-inputs-are-already-queued)
 
-`Collection.full_snapshot` proves that collecting prefixes one sender
-at a time reaches the same decision as inspecting the whole finite
-snapshot. `entry_cost` counts exactly the fresh FIFO entries disclosed
-along the way. A refusal carries a distinguishing history still possible
-at the actual cut. [Report collection](Proof/ReportCollection.lean)
+A progress report can establish that another role enqueued a required message. For each disclosure, the certificate produces alternatives from reachable bounded executions. At a held receiver, satisfying the clauses is necessary and sufficient to guarantee the requested queue prefixes at every cut compatible with the reports. A rejected combination admits a reachable cut missing one prefix. [Local limits](Proof/ObserverSchedule.lean) · [Exact report criterion](Proof/Disclosure.lean)
 
-For finitely many published incoming words, `Contexts.contextual_iff`
-characterizes the check by agreement in every bounded room with legal,
-initially fitting queues and independently well-typed test peers. The
-construction reaches different views on the same schedule. Each peer
-can close its session. The theorem starts at the supplied cut and
-observes the endpoint's source state. Reachability from a prescribed
-global protocol and observation solely through wire messages require
-additional arguments. [Testing contexts](Proof/QueuedContexts.lean)
+With `derive` enabled, the linker instead asks which reports imply open agreement at every compatible held cut. For clauses, Go proposes a partition. Lean checks the lower corners and capped executions, derives the clauses and emits the decision. `RoleGuard.exact` covers all credible lower reports. `RolePublishers.minimum` concerns exact decisions from current counts. `RoleGuard.placement_iff` separates the old room's capacity conditions from open agreement at the installation cut. `RoleGuard.zero_overhead` counts ordered tests in a branch language. The host reads JSON and owns deployment and report collection. [Semantics and examples](realization/role-guards.md)
 
-With the installed roles fixed, the linker also checks changes from an
-actual running cut. It replays the ordered messages at the cut, then
-delays each receiver in turn to measure incoming queue depths and find
-sends held at full queues. `Resize.all_resizes` proves that the reported
-bounds admit exactly the assignments that fit the pending values and
-preserve all remaining commitment prefixes and stopped states. The old
-execution may end in deadlock. [Live queue sizes](realization/linking.md#resizing-the-queues-of-a-running-room)
-· [Checked theorem](Proof/ResizeCheck.lean)
+With `branches`, Go supplies a capped execution for each pending send. Lean compares the residuals and uses `LeastCut.least` to compile each required threshold independently. `RoleFormula.guard_iff` proves the same contract without enumerating rejecting cuts. The generated `programExact` connects a run of the emitted program to that contract. `positiveExact` gives the same criterion for the existence of a passing path whose positive observations are justified, even with missing replies. `RoleBranches.zero_overhead` preserves the ordered tests of the simplified formula. `RolePairs.optimal` and `RolePairs.exponential` bound two representations of an independent family. The native lobby test checks the JSON reader and installed machines on a concrete room. [Derivation and boundaries](realization/role-branches.md)
 
-For a room with fixed participants, the linker can also emit a table for
-choosing a width from reports collected at different times. Each row is
-sized by the greatest reachable queue depth. `Reports.one_width` proves
-that testing a requested width accepts exactly the changes safe for every
-compatible execution. `LiveRun.preserves` permits a different report for
-each changed lane and committed turns between changes. The ballot example
-also checks that turns avoiding a held lane preserve its ordered contents
-while a worker replaces its storage. [Capacity monitor](Proof/CapacityMonitor.lean)
-· [Live installation](Proof/LiveInstallation.lean) · [Disjoint turns](examples/lobby/testdata/ballots/transfer.lean)
+Across a family of held histories, `ReportKernel.least_iff` tests which distinctions the sites can forget together. `ReportSpace.universal_iff` reduces existence for every function on the observable tuples to existence for their individual recognition tests. `ReportTable.lower` implements the independent two-site case. The regional lobby checks six role images. [Port support](examples/port-support.lean) separates a feasible queue order from local replay and exact FIFO balance. `Support.at_hold` proves uniqueness at fixed local counts. [Producer support](examples/lobby/testdata/views/Producers.lean) derives the possible rooms from any joint restriction on the eight program choices. `Regions.support` witnesses every vote combination from empty queues. `Producers.silent_iff` characterizes when a public restriction at the last table permits a constant decision. `Producers.resize_iff` transfers queue authorization across rosters for the original referee. `Producers.live_result` checks the exact stopped state after authorized changes. `Regions.install_iff` characterizes replacement and resizing at the held referee. `Regions.live_minimal` derives the same least reports for preservation of the whole room. The Go driver checks the messages and returns on real sessions. [Reports and host assumptions](realization/retained-reports.md)
 
-The [custody model](Proof/Ownership.lean) represents claims as a list so that
-two identical claims in the same frame remain distinguishable occurrences.
-`Ownership.owner_count` proves the prefix invariant from unique initial
-claims across suspension, resume, offer, acceptance, retry and release.
-An acquisition needs a token absent from the live claims. Mapping a reused
-physical handle to a fresh generation is a host obligation.
-[Request loan lifetimes](realization/lifetime.md) have their own model.
+With [optional reports](examples/optional-reports.lean), `Notice.solvable_iff` characterizes eventual safe decisions when the observer sees growing evidence but receives no end marker. `Notice.earliest` covers monitors that remember every sample. `Notice.mandatory_iff` reduces the timed problem to `ReportKernel.Works` on pairs of comparable completions. In the [lobby](examples/lobby/testdata/views/Invitations.lean), `specialization` verifies the report search and `principal` proves minimality against arbitrary encodings of the permitted input. [Invitations.execute](examples/lobby/testdata/views/reports.lean) connects the two compiled answers to same-capacity replacement in the held room. The [session replay](examples/lobby/testdata/views/invitations_test.go) tests Go and the exported data. Registration accuracy, an unchanged roster and delivery of any requested vote are host assumptions.
 
-[Constructor inference](Proof/Principal.lean) proves that the synthesized
-scheme describes exactly the ground types admitted by the declarative rules
-for Unit, Boolean, pairs and injections. [Ground progress](Proof/Ground.lean)
-proves progress for paths projecting typed input resources after substitution
-and exhibits an open projection that cannot step. Extending these proofs to
-all the kernel's effects, sessions, recursion and runner controls is open.
+When an optional table can disappear from play, [participation](examples/participation.lean) proves the trailing omission obstruction, the exact waiting-state bound (`budget_iff`) and the stable interleaving criterion (`placement_iff`). The distinct alphabet results `binary_impossible` and `three` assume independent votes, one stationary symbol per vote and an irrevocable answer. `tradeoff` rules out a ternary alphabet when the last block uses all waiting states and an earlier voter can be absent. `packed` gives the matching four-symbol construction at full capacity.
 
-The first mechanization covers a finite sequencing fragment, `F_seq`. It
-contains closed `Unit`/`Bool` values, qualified resource-release operations,
-and send/receive/close at one finite session. It uses the installed toolchain
-pinned by [lean-toolchain](lean-toolchain), with no external dependencies.
+[Port support](examples/port-support.lean) checks the schedule independently of its data. `labeled_run` uses a common transformation at both ends of each route and checks each endpoint on the resulting word. Queues start and finish empty. Given a complete run to a stopped room, `observed_iff` lifts every prefix of a filtered local word to a run and excludes any other observations at that site.
+
+[Attendance](examples/lobby/testdata/views/Attendance.lean) instantiates these results with the compiled roles. `all_plays`, `retained` and `result` identify the terminal room, named ports and answers of the remaining tables and players. The referee's own ports change. `covers` realizes every abstract vote pattern. `late_order` and `early_order` distinguish the two receive orders even for a timed observer. `memory`, `alphabet`, `observes` and `lookup` connect the bounds and emitted tables to the actual receives. `live` preserves earlier answers and a completing suffix after finite authorized FIFO changes. It assumes a fixed roster and continuous observer custody.
+
+The [session test](examples/lobby/testdata/views/attendance_test.go) compares the generated rooms with the original. The model covers committed actions. The Go host, report delivery, physical storage and recovery remain separate obligations.
+
+[Order](examples/lobby/testdata/views/Order.lean) proves that two waiting states, three symbols and at least two optional voters force a unique transition table up to renaming. `fits_iff` characterizes the orders on distinct slots. [Precedence](examples/lobby/testdata/views/Precedence.lean) uses two chains and bounds on the required voters following each optional slot. `compiled` checks the chosen order and observer. `impossible` rules out every legal interleaving after a rejection when at least two slots are optional. `free_iff` gives the exact count when the chains have no cross edges.
+
+[Ballot](examples/lobby/testdata/views/Ballot.lean) shares the queue and endpoint checks between Attendance and [SixTables](examples/lobby/testdata/views/SixTables.lean). In the latter, `covers` constructs lineups for every permitted play and `lineup_bound` transfers the lower bound. `runs` supplies a complete execution with empty queues at both ends. `retained` checks each surviving participant's local word under stable names, except for the referee's changed ports. `observes` preserves published decisions across authorized resizes. `lookup` checks all three emitted controllers. The [session test](examples/lobby/testdata/views/order_test.go) compares the same player choices on the generated Go endpoints.
+
+[Switch](examples/lobby/testdata/views/Switch.lean) separates transfer at a known point from transfer when several points look alike. `known_cut` gives a construction for any two exact observers of the participation contract. `Compile.compile_iff` decides whether each old state has a common target for a group of switch points. `hidden` rules out an unsignaled switch for the two placements of the second optional vote, even with a freely chosen three-state ternary target.
+
+[LiveOrder](examples/lobby/testdata/views/LiveOrder.lean) instantiates the lower bound on actual lineups. `signal_iff` characterizes all sufficient signals for the modular counter. With the original bit and three symbols, `unmarked_iff` gives the exact four-state minimum when the switch point is hidden. `counter_lookup` and `transfer_lookup` check the emitted tables. `reachable` identifies the switch points by commit count. `install` preserves the entire buffered prefix by changing only the referee's remaining peers. `continued` proves agreement for every published verdict, existence of a completion and the final room at any stop. It does not require identical future receive order at the referee or establish scheduler fairness.
+
+[Repeated](examples/lobby/testdata/views/Repeated.lean) proves `placement` for any graph of the three lobby observers. `initial_change` forces the target's initial state at the start of a round. `selective` reduces arbitrary permissions to a single candidate state per edge. `optimal_cells` minimizes static cost with a separate nonnegative price per edge and old state on a finite list covering the vertices.
+
+[OrderRoom](examples/lobby/testdata/views/OrderRoom.lean) connects each read to the actual port commits. `advance_room` realizes the next slot from any installed prefix. `histories` characterizes reachable states in both directions. `installed_cells` gives the same bound even when permissions apply only on reachable histories and the verdict is required only at a stopped room. `finish_installed` also covers earlier verdicts and the existence of a completion after any finite sequence of changes.
+
+[OrderTables](examples/lobby/testdata/views/OrderTables.lean) checks the two optimal placements. `lookup` validates every index into the emitted tables before JSON serialization. `size` counts 34 entries per placement and proves that at least four distinct pairs of edge and old state need access to the cut.
+
+For different shapes, [the queue comparison](examples/resize-equivalence.lean) takes two checked sets of receiver schedules. `Comparison.complete` characterizes equality of their authorization decisions for every proposal in a domain with a greatest report below every feasible bound. This includes unrestricted reports, a common ceiling and snapshots that both rooms can produce. `Layout.later` identifies the continuations after a snapshot. `counterexample` returns a single route, width and report in the selected domain.
+
+`Comparison.tags` characterizes which versions can share a tag. For a finite group, `decoder_iff` proves the executable decoder correct exactly when the pairwise checks pass. `fusion` tests whether approval can persist as counts rise. `RoundTrip.separation` proves that agreement on shared snapshots alone cannot guarantee this persistence, even with dual sessions and identical message order. `compiled` preserves both the answer and the ordered comparisons of the direct guard. The [two-role specialization](examples/lobby/testdata/resize/guards.lean) proves exactness and a lower bound of two role observations on the two specified versions. The [replay](examples/lobby/resize.sh) tests the Go printer and host against the generated machines. The proof covers the branch tree for joint snapshots of versions A and B.
+
+For [reads during play](examples/lobby/testdata/resize/Collect.lean), `Collection.generated` characterizes reports by the final room of a single execution. `possible` supplies a run for every admitted report. `authorization` proves that testing all compatible executions gives the original width judgment. `erase` projects the sampling procedure on the same execution word.
+
+For a fixed proposal, `Plan.check_iff` decides whether some monotone guard can preserve the full decisions across a finite catalog using only the chosen roles. `Layout.byLane` and `Plan.uniform_iff` lift the test to every proposal with a single choice of senders. `Plan.reduced` relates the decision to the actual reduced reports. `visible` excludes hidden probes and `compiled` preserves the result and comparison trace. In the ballot, `choices` and `one_read` establish the one-count guards for growth and retirement in versions A and C under player-first sampling. `report_exact` checks the three-valued report for arbitrary capacities. `least` and `three` show that all three values occur and are necessary if the host knows only the report and the request. `prediction` specifies the cells compared with Go. These proofs assume truthful reports from the same installation and the stated sampling discipline. Collection costs, delivery, the Go printer and physical installation remain outside the proof.
+
+On a supplied finite set of inputs, [the support example](examples/exchange-support.lean) derives the unconditional cuts. `ExchangeSupport.product_iff` relates closure to the cells' projections. For a legal menu, `check_iff` tests all future contexts using legal partners. `direct_reads` counts source label reads for a fixed plan. Discovering the set of inputs from arbitrary programs is a separate problem.
+
+For independent inputs, `ReportExchange.supports_iff` and `horizon` characterize the reports that preserve a decision under repeated exchanges. `direct` compiles a fixed tree to one source address per output position. `ReportMenus.realize`, `least` and `image_iff` derive the information required before choosing which positions may move. The [closure example](examples/replanning.lean) allows further changes at every individually movable position. It derives the possible states and separates them by future observations, treating all permanently fixed tables as one joint bit.
+
+In the lobby, `Regions.reservation_iff` and `Regions.replanned_iff` connect the two decisions to preservation with actual FIFO heads and the capacity test. `Replan.need_iff` gives opposing possible rosters when another observation is needed. `Replan.minimal` separates 24 reachable states of a compositional evaluator. For every plan, [Replan.eval_eq and Replan.read_eq](examples/lobby/testdata/views/Replan.lean) prove that the table lookups succeed and return the model's encoded state and decision. A successful lookup can still leave the vote unknown. With queue capacities unchanged, [Regions.known_iff](examples/lobby/testdata/views/reports.lean) characterizes when all compatible rooms agree on whether replacement preserves the contract. If they disagree, the host needs a truthful fixed-table vote for this round to decide. Without that evidence it keeps the original referee. The in-process Go replay compares every initialization, update and observation of the `tempo` residual with the exported tables. Serialization and Go execution are tested separately from the Lean proof. [Model, cost boundary and replay](realization/exchanges.md)
+
+For completed native histories, `CallHistory.readRooms_iff` accounts for every room in the parsed file. Success requires the observed peer calls, resource releases and returns to replay at the source and each occurrence to admit a common commitment time. The host supplies faithful entry and return marks on a shared order within each room. [File reader and theorem](Proof/CallHistory.lean)
+
+With a bounded FIFO per directed route, a send and its receive are separate observable turns. A complete reference fixes the exact queued values at every reachable set of local positions. The cut test checks which positions can occur together. The replacement theorem characterizes simultaneous changes of endpoints and capacities that preserve all finite prefixes and states at rest. The linker supplies executions for the least uniform capacity or for every minimal allocation of directed slots. Lean checks a complete run at each reported allocation and a stalled run for each required capacity increase. It proves that these checks decide completion for every assignment of natural queue sizes. Host timing, unsuccessful polls, byte framing and kernel completion are outside these observations. [Buffered delivery](realization/linking.md#buffered-delivery) · [Schedule proofs](Proof/BufferedSchedule.lean)
+
+`QueuedReplacement.indistinguishable_iff` decides open-role replacement from partial knowledge of the incoming FIFO words. The returned witness names the ports and values that distinguish the candidates. At unchanged capacities, `transfer` preserves the exact queued values and every role's observed action or return, peer offer, ownership and session state after each committed prefix. `futures` preserves all subsequent schedules, including at a deadlock. These results apply without a completing room execution. The host supplies the current queues. [Replacement from queued inputs](realization/linking.md#replacing-a-role-when-some-inputs-are-already-queued)
+
+`Collection.full_snapshot` proves that collecting prefixes one sender at a time reaches the same decision as inspecting the whole finite snapshot. `entry_cost` counts exactly the fresh FIFO entries disclosed along the way. A refusal carries a distinguishing history still possible at the actual cut. [Report collection](Proof/ReportCollection.lean)
+
+For finitely many published incoming words, `Contexts.contextual_iff` characterizes the check by agreement in every bounded room with legal, initially fitting queues and independently well-typed test peers. The construction reaches different views on the same schedule. Each peer can close its session. The theorem starts at the supplied cut and observes the endpoint's source state. Reachability from a prescribed global protocol and observation solely through wire messages require additional arguments. [Testing contexts](Proof/QueuedContexts.lean)
+
+With the installed roles fixed, the linker also checks changes from an actual running cut. It replays the ordered messages at the cut, then delays each receiver in turn to measure incoming queue depths and find sends held at full queues. `Resize.all_resizes` proves that the reported bounds admit exactly the assignments that fit the pending values and preserve all remaining commitment prefixes and stopped states. The old execution may end in deadlock. [Live queue sizes](realization/linking.md#resizing-the-queues-of-a-running-room) · [Checked theorem](Proof/ResizeCheck.lean)
+
+For a room with fixed participants, the linker can also emit a table for choosing a width from reports collected at different times. Each row is sized by the greatest reachable queue depth. `Reports.one_width` proves that testing a requested width accepts exactly the changes safe for every compatible execution. `LiveRun.preserves` permits a different report for each changed lane and committed turns between changes. The ballot example also checks that turns avoiding a held lane preserve its ordered contents while a worker replaces its storage. [Capacity monitor](Proof/CapacityMonitor.lean) · [Live installation](Proof/LiveInstallation.lean) · [Disjoint turns](examples/lobby/testdata/ballots/transfer.lean)
+
+The [custody model](Proof/Ownership.lean) represents claims as a list so that two identical claims in the same frame remain distinguishable occurrences. `Ownership.owner_count` proves the prefix invariant from unique initial claims across suspension, resume, offer, acceptance, retry and release. An acquisition needs a token absent from the live claims. Mapping a reused physical handle to a fresh generation is a host obligation. [Request loan lifetimes](realization/lifetime.md) have their own model.
+
+[Constructor inference](Proof/Principal.lean) proves that the synthesized scheme describes exactly the ground types admitted by the declarative rules for Unit, Boolean, pairs and injections. [Ground progress](Proof/Ground.lean) proves progress for paths projecting typed input resources after substitution and exhibits an open projection that cannot step. Extending these proofs to all the kernel's effects, sessions, recursion and runner controls is open.
+
+The first mechanization covers a finite sequencing fragment, `F_seq`. It contains closed `Unit`/`Bool` values, qualified resource-release operations, and send/receive/close at one finite session. It uses the installed toolchain pinned by [lean-toolchain](lean-toolchain), with no external dependencies.
 
 ## Source Fragment
 
-For [portable endpoint images](realization/endpoint-ir.md), `Branch.matchCode_iff`
-checks that the supplied graph represents the specialized source at address zero.
-`EndpointImage.covers_iff` characterizes coverage of every serialized address
-by the finite source paths. The graph recovered from Go must equal the supplied
-graph, including successor addresses. The independent Lean reader checks the
-on-disk instructions and source bytes against the proved definitions. Encoding
-the textual witness as a Lean surface term still relies on Koto's frontend.
-[Image checker](Proof/EndpointImage.lean)
+For [portable endpoint images](realization/endpoint-ir.md), `Branch.matchCode_iff` checks that the supplied graph represents the specialized source at address zero. `EndpointImage.covers_iff` characterizes coverage of every serialized address by the finite source paths. The graph recovered from Go must equal the supplied graph, including successor addresses. The independent Lean reader checks the on-disk instructions and source bytes against the proved definitions. Encoding the textual witness as a Lean surface term still relies on Koto's frontend. [Image checker](Proof/EndpointImage.lean)
 
 ```text
 v ::= () | true | false
@@ -483,18 +345,9 @@ a ::= perform fd::Close(x) | perform buf::BufFree(x)
     | send[τ] v | recv[τ] | close
 ```
 
-The initial `Θ` is a finite row of distinct named `R[Fd]` and `R[BufReg]`
-authorities. `Γ` is empty, `Σ` contains at most one role, and `Δ` contains the
-qualified operations appearing in `e`. Receives discard their unrestricted
-payload through `then`. There is no resource acquisition, delegation, branch,
-recursion, arbitrary handler, or parallel execution in this fragment.
+The initial `Θ` is a finite row of distinct named `R[Fd]` and `R[BufReg]` authorities. `Γ` is empty, `Σ` contains at most one role, and `Δ` contains the qualified operations appearing in `e`. Receives discard their unrestricted payload through `then`. There is no resource acquisition, delegation, branch, recursion, arbitrary handler, or parallel execution in this fragment.
 
-`χ` is the unit requirement. `Μ` supplies abstract action-attempt evidence,
-without a physical host interpretation. `Π` preserves the four control cases.
-`Φ` contains local safety obligations and optional bounded-response premises.
-The original completion result assumes a finite sequence of successful
-actions. The polling extension below adds a conditional attempt bound;
-neither result supplies scheduler fairness or a physical deadline.
+`χ` is the unit requirement. `Μ` supplies abstract action-attempt evidence, without a physical host interpretation. `Π` preserves the four control cases. `Φ` contains local safety obligations and optional bounded-response premises. The original completion result assumes a finite sequence of successful actions. The polling extension below adds a conditional attempt bound; neither result supplies scheduler fairness or a physical deadline.
 
 ## Encoding
 
@@ -513,23 +366,13 @@ neither result supplies scheduler fairness or a physical deadline.
 | `Flat`, `lower`, `Flat.raise` | Ordered action list with unrestricted final value and exact reconstruction |
 | `Machine`, `MachineStep`, `MachineRun` | Program-counter execution and its view as the unconsumed source suffix |
 
-The action boundary includes argument consumption and the operation's declared
-resource flow. It does not identify `State.owned` with the intermediate
-post-argument row used by `opStep`. Lean checks the explicit fragment
-relations in the table. A mechanized embedding into the full calculus
-remains a separate proof obligation.
+The action boundary includes argument consumption and the operation's declared resource flow. It does not identify `State.owned` with the intermediate post-argument row used by `opStep`. Lean checks the explicit fragment relations in the table. A mechanized embedding into the full calculus remains a separate proof obligation.
 
-Only a witnessed `Action.Valid` commitment removes an action and updates its
-frontiers. `wouldBlock`, live `errMore`, and recoverable `fail(e)` attempts in
-this model retain the action, resources, and session. Their progress payload
-may differ. This is an admitted noncommitting fragment, not a classification
-of every host error or partial operation. An action's `ok` does not mean the
-whole program or session has terminated.
+Only a witnessed `Action.Valid` commitment removes an action and updates its frontiers. `wouldBlock`, live `errMore`, and recoverable `fail(e)` attempts in this model retain the action, resources, and session. Their progress payload may differ. This is an admitted noncommitting fragment, not a classification of every host error or partial operation. An action's `ok` does not mean the whole program or session has terminated.
 
 ## Checked Theorems
 
-Declarations below are in namespace `Koto.Sequence` in
-[Preservation.lean](Proof/Preservation.lean), over [Core.lean](Proof/Core.lean).
+Declarations below are in namespace `Koto.Sequence` in [Preservation.lean](Proof/Preservation.lean), over [Core.lean](Proof/Core.lean).
 
 | Declaration | Conclusion |
 |-------------|------------|
@@ -542,12 +385,9 @@ Declarations below are in namespace `Koto.Sequence` in
 | `Session.dual_involutive` | Finite duality is involutive |
 | `control_does_not_determine_progress` | Each control value admits observations with distinct progress values |
 
-`successful_completion` is existential. It supplies a possible all-successful
-trace; it does not show that every environment or schedule completes. The
-model allows indefinite noncommitting attempts.
+`successful_completion` is existential. It supplies a possible all-successful trace; it does not show that every environment or schedule completes. The model allows indefinite noncommitting attempts.
 
-The [composition](Proof/Composition.lean) and [lowering](Proof/Lowering.lean)
-modules add these checked results:
+The [composition](Proof/Composition.lean) and [lowering](Proof/Lowering.lean) modules add these checked results:
 
 | Declaration | Conclusion |
 |-------------|------------|
@@ -559,175 +399,58 @@ modules add these checked results:
 | `MachineRun.source_run`, `source_machine_run` | Finite traces correspond in both directions with identical observations |
 | `checked_machine_preserves` | A checked source retains its type and residual obligations through every admitted machine run |
 
-The converse is relative to a matching machine view; it does not identify a
-suffix with a unique whole program or program-counter position. Static action
-cost excludes host retries and physical execution costs. No fairness, timing,
-or infinite-trace correspondence theorem is claimed.
+The converse is relative to a matching machine view; it does not identify a suffix with a unique whole program or program-counter position. Static action cost excludes host retries and physical execution costs. No fairness, timing, or infinite-trace correspondence theorem is claimed.
 
-The [compiler](compiler.md) implements a textual frontend, direct concrete-host
-Go emission, whole-function target recognition, actual host signature checking,
-and per-program Lean certificates. Parsing, encoding, target recognition, and
-Go/host execution remain in the declared trust boundary. These components are
-tested implementations, not mechanized Go semantics or a full compiler proof.
-Compiler/checker allocations occur only during development-time processing.
+The [compiler](compiler.md) implements a textual frontend, direct concrete-host Go emission, whole-function target recognition, actual host signature checking, and per-program Lean certificates. Parsing, encoding, target recognition, and Go/host execution remain in the declared trust boundary. These components are tested implementations, not mechanized Go semantics or a full compiler proof. Compiler/checker allocations occur only during development-time processing.
 
 ## Request Lifetime Extension
 
-[Lifetime.lean](Proof/Lifetime.lean) adds a separate finite host ledger using
-the existing resource carrier. It proves executable-checker correspondence,
-well-formedness and live-loan safety over traces, persistence without terminal
-completion, and necessity of each borrower's terminal event before retirement.
-Cancellation requests and cancellation-control completions cannot discharge a
-distinct target's loan. State merging requires explicit cross-ledger safety.
+[Lifetime.lean](Proof/Lifetime.lean) adds a separate finite host ledger using the existing resource carrier. It proves executable-checker correspondence, well-formedness and live-loan safety over traces, persistence without terminal completion, and necessity of each borrower's terminal event before retirement. Cancellation requests and cancellation-control completions cannot discharge a distinct target's loan. State merging requires explicit cross-ledger safety.
 
 For fixed finite event words with a common loan inventory, the [release composition theorem](realization/retirement.md) characterizes every accepted interleaving by local acceptance and the foreign terminal prefixes at release. The compiled table attains the least number of independent counter reads on every passing input and can be transferred after an acknowledged prefix.
 
 For separately enforced occurrence prerequisites, the [causal checker](realization/causality.md) preserves the ledger decision at every consistent pre-release cut. Its finite selector attains the least number of single-counter reads at the proposed passing cut. The reuse theorem checks an installed fast path against changed prerequisites and bounds for the same table and counter meanings. Coherent capture and enforcement of prerequisites are host obligations.
 
-The [lifetime correspondence](realization/lifetime.md) fixes event meanings,
-urex source mapping, physical correlation premises, and remaining obligations.
-This model does not extend the frontend grammar or establish a concrete host
-simulation. Its operation and resource identities must be faithfully supplied
-by an adapter; kernel behavior and completeness of the loan inventory remain
-outside the mechanized result.
+The [lifetime correspondence](realization/lifetime.md) fixes event meanings, urex source mapping, physical correlation premises, and remaining obligations. This model does not extend the frontend grammar or establish a concrete host simulation. Its operation and resource identities must be faithfully supplied by an adapter; kernel behavior and completeness of the loan inventory remain outside the mechanized result.
 
 ## Coupled Execution Extension
 
-[Execution.lean](Proof/Execution.lean) connects the source configuration and
-host ledger. Admissions require current source authority; successful source
-release requires loan clearance. Host events stutter the source, and all
-noncommitting polls preserve both states. Projection theorems recover source
-and lifetime runs. Combined preservation retains typing, well-formedness,
-loan safety, and source ownership for every live loan. A further theorem
-constructs a corresponding flat machine run with identical observations.
+[Execution.lean](Proof/Execution.lean) connects the source configuration and host ledger. Admissions require current source authority; successful source release requires loan clearance. Host events stutter the source, and all noncommitting polls preserve both states. Projection theorems recover source and lifetime runs. Combined preservation retains typing, well-formedness, loan safety, and source ownership for every live loan. A further theorem constructs a corresponding flat machine run with identical observations.
 
-The [trace command](realization/execution.md) checks supplied events and an
-exact proposed final state using that model. Capture completeness, physical
-identities, operation-specific terminality, and host refinement remain premises.
-This connects the two mechanized models without proving the Go/kernel bridge.
+The [trace command](realization/execution.md) checks supplied events and an exact proposed final state using that model. Capture completeness, physical identities, operation-specific terminality, and host refinement remain premises. This connects the two mechanized models without proving the Go/kernel bridge.
 
 ## Conditional Polling Extension
 
-[Progress.lean](Proof/Progress.lean) adds an executable per-action noncommit
-budget over the same observation list. A decreasing potential bounds every
-admitted prefix by `actions × (limit + 1)`. Reaching that bound implies source
-completion, and arbitrarily long admitted polling runs are impossible.
-Prefix composition carries remaining credit; lowering and coupled execution
-inherit the same bound. A separate theorem bounds any observation charge
-under an explicit per-poll ceiling.
+[Progress.lean](Proof/Progress.lean) adds an executable per-action noncommit budget over the same observation list. A decreasing potential bounds every admitted prefix by `actions × (limit + 1)`. Reaching that bound implies source completion, and arbitrarily long admitted polling runs are impossible. Prefix composition carries remaining credit; lowering and coupled execution inherit the same bound. A separate theorem bounds any observation charge under an explicit per-poll ceiling.
 
-At a worker change, the checked schedule determines the remaining credit.
-A finite policy over packet costs fits every modeled continuation of a pending
-action exactly when its maximum wait count from the chosen state fits that
-credit. Returning eliminates further source polls. The trace command reads the
-proposed entry and edges and reports that maximum. Every finite maximum has
-a witness in the packet model. An unbounded result admits a finite window
-exceeding each proposed allowance. On rejection, the certificate follows
-the displayed edges in order. A closed walk with a positive charge can be
-repeated at the same endpoint and loans for every repetition count.
-[Finite policy](Proof/RetryPolicy.lean) · [Ticketed execution](Proof/CutoverProgress.lean) · [Policy-file reader](Proof/RetryRequest.lean) · [Counterexample correspondence](Proof/RetryWitness.lean)
+At a worker change, the checked schedule determines the remaining credit. A finite policy over packet costs fits every modeled continuation of a pending action exactly when its maximum wait count from the chosen state fits that credit. Returning eliminates further source polls. The trace command reads the proposed entry and edges and reports that maximum. Every finite maximum has a witness in the packet model. An unbounded result admits a finite window exceeding each proposed allowance. On rejection, the certificate follows the displayed edges in order. A closed walk with a positive charge can be repeated at the same endpoint and loans for every repetition count. [Finite policy](Proof/RetryPolicy.lean) · [Ticketed execution](Proof/CutoverProgress.lean) · [Policy-file reader](Proof/RetryRequest.lean) · [Counterexample correspondence](Proof/RetryWitness.lean)
 
-The [polling contract](realization/progress.md) gives exact theorem names,
-premises, and trace fields. The trace tool submits its counts, remaining
-credit, and natural-number bounds to Lean. This checks a supplied finite
-prefix, not future host compliance. Scheduling, elapsed time, physical loan
-capture, and Go execution remain separate correspondence obligations.
+The [polling contract](realization/progress.md) gives exact theorem names, premises, and trace fields. The trace tool submits its counts, remaining credit, and natural-number bounds to Lean. This checks a supplied finite prefix, not future host compliance. Scheduling, elapsed time, physical loan capture, and Go execution remain separate correspondence obligations.
 
 ## Simultaneous endpoint arguments
 
-A binary join supplies both incoming vectors in their predecessor scope.
-For admitted vectors, `align_iff_moves` characterizes exactly when both edges
-assign the same source owners to the same parameter names in declaration
-order. The compiler then binds the owners once and selects each scalar
-value. It checks the guard and every operand, including an unused Unit
-argument on an untaken edge. [Reference elaborator](Proof/JoinArguments.lean) · [Selection rule](Proof/JoinSelection.lean)
+A binary join supplies both incoming vectors in their predecessor scope. For admitted vectors, `align_iff_moves` characterizes exactly when both edges assign the same source owners to the same parameter names in declaration order. The compiler then binds the owners once and selects each scalar value. It checks the guard and every operand, including an unused Unit argument on an untaken edge. [Reference elaborator](Proof/JoinArguments.lean) · [Selection rule](Proof/JoinSelection.lean)
 
-For arbitrary nested joins, `JoinSoundness.elaboration` proves that the
-reference and compact ownership elaborators have the same admission domain.
-Every pair of resulting programs has the same all-arm typing result,
-including its residual session and owners, and specializes to the same
-endpoint for every modeled scalar valuation. `original_contract` applies
-this theorem to a compact certificate. `all_authored_paths` additionally
-recovers an ownership derivation and an ordered physical release sequence
-for every route of the original source. These results concern the finite
-endpoint syntax after parsing. [Whole-program proof](Proof/JoinSoundness.lean) · [Ownership paths](Proof/OwnedSurface.lean)
+For arbitrary nested joins, `JoinSoundness.elaboration` proves that the reference and compact ownership elaborators have the same admission domain. Every pair of resulting programs has the same all-arm typing result, including its residual session and owners, and specializes to the same endpoint for every modeled scalar valuation. `original_contract` applies this theorem to a compact certificate. `all_authored_paths` additionally recovers an ownership derivation and an ordered physical release sequence for every route of the original source. These results concern the finite endpoint syntax after parsing. [Whole-program proof](Proof/JoinSoundness.lean) · [Ownership paths](Proof/OwnedSurface.lean)
 
-For an injective reassignment of the starting inventory, a typed endpoint
-retains its exact return contract precisely when the set of surviving owners
-is invariant. Filtering the caller's declaration order recovers their original
-order. For a fixed closed continuation, two assignments give the same future
-offers and returns precisely when they agree on each reachable release operand.
-For example, two orders for releasing both buffers have the same empty exit
-ledger. Their first release distinguishes them at a live cut.
-[Derivation transport and both criteria](Proof/OwnerRenaming.lean)
+For an injective reassignment of the starting inventory, a typed endpoint retains its exact return contract precisely when the set of surviving owners is invariant. Filtering the caller's declaration order recovers their original order. For a fixed closed continuation, two assignments give the same future offers and returns precisely when they agree on each reachable release operand. For example, two orders for releasing both buffers have the same empty exit ledger. Their first release distinguishes them at a live cut. [Derivation transport and both criteria](Proof/OwnerRenaming.lean)
 
-For wide images the certificate checks every lexical ownership route, projects
-the admitted ordinary program, then compares it with the submitted instruction
-at each reachable address. An in-graph predecessor of lower rank witnesses
-reachability for each nonentry address, including in reordered images.
-[Indexed graph admission](Proof/GraphAdmission.lean) · [Exhaustive lexical checks](Proof/PathAdmission.lean)
+For wide images the certificate checks every lexical ownership route, projects the admitted ordinary program, then compares it with the submitted instruction at each reachable address. An in-graph predecessor of lower rank witnesses reachability for each nonentry address, including in reordered images. [Indexed graph admission](Proof/GraphAdmission.lean) · [Exhaustive lexical checks](Proof/PathAdmission.lean)
 
-At an existing direct address, `Block.reuse_iff` characterizes when a second
-instantiation of the same residual shape can use that address. All its sent
-and returned scalar values and all its physical release operands must agree.
-[Layout theorem](Proof/JoinArguments.lean) · [Executable example](examples/joins/vote.koto)
+At an existing direct address, `Block.reuse_iff` characterizes when a second instantiation of the same residual shape can use that address. All its sent and returned scalar values and all its physical release operands must agree. [Layout theorem](Proof/JoinArguments.lean) · [Executable example](examples/joins/vote.koto)
 
 ## Acceptance and Remaining Scope
 
-The [received-value extension](realization/branching.md), `F_branch`, adds
-source typing, conservative sequencing embedding, graph checking, finite
-machine/source correspondence and exact returned-value evidence in
-[Branch.lean](Proof/Branch.lean). Its theorem map and separate assumptions are
-documented there. [BranchLaws.lean](Proof/BranchLaws.lean) supplies finite
-composition, resource framing, both directions of execution correspondence and
-conditional polling bounds. [BranchMachine.lean](Proof/BranchMachine.lean)
-checks exact graph execution positions. [BranchExecution.lean](Proof/BranchExecution.lean)
-couples the same receive replies to the shared lifetime ledger and proves
-joint preservation and terminal-release necessity.
+The [received-value extension](realization/branching.md), `F_branch`, adds source typing, conservative sequencing embedding, graph checking, finite machine/source correspondence and exact returned-value evidence in [Branch.lean](Proof/Branch.lean). Its theorem map and separate assumptions are documented there. [BranchLaws.lean](Proof/BranchLaws.lean) supplies finite composition, resource framing, both directions of execution correspondence and conditional polling bounds. [BranchMachine.lean](Proof/BranchMachine.lean) checks exact graph execution positions. [BranchExecution.lean](Proof/BranchExecution.lean) couples the same receive replies to the shared lifetime ledger and proves joint preservation and terminal-release necessity.
 
-[Conservativity.lean](Proof/Conservativity.lean) connects the two fragments:
-sequencing embedding is injective, preserves composition and action depth,
-and commutes with the coupled single-step and finite-report executors.
-Both accepted and rejected reports retain their meaning, including exact
-source residuals and the lifetime ledger. The
-[branching theorem map](realization/branching.md#control-graph-and-proofs)
-states the correspondence and its scope.
+[Conservativity.lean](Proof/Conservativity.lean) connects the two fragments: sequencing embedding is injective, preserves composition and action depth, and commutes with the coupled single-step and finite-report executors. Both accepted and rejected reports retain their meaning, including exact source residuals and the lifetime ledger. The [branching theorem map](realization/branching.md#control-graph-and-proofs) states the correspondence and its scope.
 
-[Surface.lean](Proof/Surface.lean) adds independent semantics for immutable named
-values, pure local definitions and Boolean conditionals. The [specialization contract](realization/specialization.md)
-connects those semantics to the finite tree and graph, including noncommitting
-environments and exact returned values. Every new branching certificate checks
-the proposed specialization. [SurfaceTyping.lean](Proof/SurfaceTyping.lean)
-checks all source arms, Boolean operands, immutable binding types and name
-freshness, including unused definitions. Its typing theorem constructs a specialization and
-proves that every related tree preserves the source contract. Parsing and
-direct source encoding remain separate trust premises. The [shared receive proof](Proof/SharedReceive.lean)
-establishes that lexical agreement preserves the exact closed program and that
-checking its compact representation reaches precisely the same image addresses.
+[Surface.lean](Proof/Surface.lean) adds independent semantics for immutable named values, pure local definitions and Boolean conditionals. The [specialization contract](realization/specialization.md) connects those semantics to the finite tree and graph, including noncommitting environments and exact returned values. Every new branching certificate checks the proposed specialization. [SurfaceTyping.lean](Proof/SurfaceTyping.lean) checks all source arms, Boolean operands, immutable binding types and name freshness, including unused definitions. Its typing theorem constructs a specialization and proves that every related tree preserves the source contract. Parsing and direct source encoding remain separate trust premises. The [shared receive proof](Proof/SharedReceive.lean) establishes that lexical agreement preserves the exact closed program and that checking its compact representation reaches precisely the same image addresses.
 
-The [library entrypoint](Proof.lean) imports every accepted module. The
-separate [audit target](Proof/Audit.lean) checks every imported project
-theorem, including private and generated declarations, on the pinned toolchain.
-Its permitted transitive axioms are
-`{propext, Classical.choice, Quot.sound}`; no project axiom or `sorryAx` is
-permitted. [Proof acceptance](rules/workflow/proofs.md) governs the gate.
+The [library entrypoint](Proof.lean) imports every accepted module. The separate [audit target](Proof/Audit.lean) checks every imported project theorem, including private and generated declarations, on the pinned toolchain. Its permitted transitive axioms are `{propext, Classical.choice, Quot.sound}`; no project axiom or `sorryAx` is permitted. [Proof acceptance](rules/workflow/proofs.md) governs the gate.
 
-A fresh copy containing only this repository's files, without build caches,
-passed the pinned build and audit. Disposable rejection probes confirmed that
-the gate rejects a private theorem using `sorryAx`, a transitive foreign axiom,
-an unused project axiom, a missing required theorem, and replacement of a
-required theorem by a definition. These are validation cases for the gate;
-they are not part of the accepted proof library.
+A fresh copy containing only this repository's files, without build caches, passed the pinned build and audit. Disposable rejection probes confirmed that the gate rejects a private theorem using `sorryAx`, a transitive foreign axiom, an unused project axiom, a missing required theorem, and replacement of a required theorem by a definition. These are validation cases for the gate; they are not part of the accepted proof library.
 
-Eleven central sequencing theorem roots and their dependencies also passed the default
-Lean kernel, Lean paranoid, lean4lean, nanoda, con-leche, and con-ron using the
-pinned toolchain. The [replay recipe](rules/workflow/proofs.md#selected-kernel-replay)
-fixes that selection. This is additional kernel evidence, not independent
-validation that the statements capture the intended systems behavior. That
-selected external replay predates the lifetime and coupled execution extensions; those modules are
-covered by the pinned Lean build and whole-library axiom audit.
+Eleven central sequencing theorem roots and their dependencies also passed the default Lean kernel, Lean paranoid, lean4lean, nanoda, con-leche, and con-ron using the pinned toolchain. The [replay recipe](rules/workflow/proofs.md#selected-kernel-replay) fixes that selection. This is additional kernel evidence, not independent validation that the statements capture the intended systems behavior. That selected external replay predates the lifetime and coupled execution extensions; those modules are covered by the pinned Lean build and whole-library axiom audit.
 
-Full-calculus soundness, mechanized frontend/Go/host refinement, physical
-resource-retirement refinement, protocol conformance, real-time bounds, and general
-physical cost preservation remain separate obligations. No runtime package
-is certified by this fragment.
+Full-calculus soundness, mechanized frontend/Go/host refinement, physical resource-retirement refinement, protocol conformance, real-time bounds, and general physical cost preservation remain separate obligations. No runtime package is certified by this fragment.

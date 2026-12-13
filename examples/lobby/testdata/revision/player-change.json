@@ -3,5 +3,5 @@
   "role": "player1",
   "source": "declined.koto",
   "cut": "player-cut.json",
-  "reports": {"table3": 1}
+  "derive": true
 }

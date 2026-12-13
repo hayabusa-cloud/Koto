@@ -1,0 +1,10 @@
+role Pair {
+  session !Bool.?Bool.!Bool.repeat;
+  start Pass(false);
+  state Pass(last: Bool) {
+    send last;
+    recv Bool as mark;
+    send mark;
+    become Pass(mark);
+  }
+}

@@ -2,11 +2,7 @@
 
 ## Principle
 
-Specify higher-order behavior in Cont-world. To run it through the Expr
-machine, show that staging produces an expression `ξ` in finitely many
-steps. A well-typed recursive computation can keep evaluating at this point.
-`reflect` takes a completed expression back to a computation whose behavior
-can be compared with the original. [Staging domains](../../realization/runner.md#iv0--staging-domains)
+Specify higher-order behavior in Cont-world. To run it through the Expr machine, show that staging produces an expression `ξ` in finitely many steps. A well-typed recursive computation can keep evaluating at this point. `reflect` takes a completed expression back to a computation whose behavior can be compared with the original. [Staging domains](../../realization/runner.md#iv0--staging-domains)
 
 ## The Two Worlds
 
@@ -40,32 +36,15 @@ can be compared with the original. [Staging domains](../../realization/runner.md
 
 ## Constraints
 
-1. **Design in Cont first.** Every async process, protocol, or effect begins as
-   a Cont-world computation. Expr-world is a refinement step, not a starting
-   point.
+1. **Design in Cont first.** Every async process, protocol, or effect begins as a Cont-world computation. Expr-world is a refinement step, not a starting point.
 
-2. **Check what each round trip preserves.** For each host manifest satisfying
-   `WFHostManifest(𝓗)` and each `⟨D,e⟩ ∈ compilerDomain(Ω,𝓗)`, the target must
-   realize the behavior specified by that derivation. Starting with a typed
-   expression `ξ`, reflection followed by reification must reach its normal
-   form, `reify(reflect(ξ)) ↦* nf_E(ξ)`. Starting with a computation
-   `m` in the staging domain, the reverse trip must preserve observable
-   behavior, `reflect(reify(m)) ≅ m`.
+2. **Check what each round trip preserves.** For each host manifest satisfying `WFHostManifest(𝓗)` and each `⟨D,e⟩ ∈ compilerDomain(Ω,𝓗)`, the target must realize the behavior specified by that derivation. Starting with a typed expression `ξ`, reflection followed by reification must reach its normal form, `reify(reflect(ξ)) ↦* nf_E(ξ)`. Starting with a computation `m` in the staging domain, the reverse trip must preserve observable behavior, `reflect(reify(m)) ≅ m`.
 
-3. **Effects declare intent, handlers interpret.** An effect operation
-   (`perform op(v)`) is a statement of need, not an action. The handler,
-   dispatcher, backend, or endpoint decides how to fulfill it. This separation
-   is what makes Cont-world a specification language.
+3. **Effects declare intent, handlers interpret.** An effect operation (`perform op(v)`) is a statement of need, not an action. The handler, dispatcher, backend, or endpoint decides how to fulfill it. This separation is what makes Cont-world a specification language.
 
-4. **Cont-world is the formal authority for reviews and reasoning.** When
-   analyzing correctness, composability, or protocol adherence, reason about
-   the Cont-world program. Expr-world is verified by the directional
-   normalization and observational-equivalence laws.
+4. **Cont-world is the formal authority for reviews and reasoning.** When analyzing correctness, composability, or protocol adherence, reason about the Cont-world program. Expr-world is verified by the directional normalization and observational-equivalence laws.
 
-5. **Cross the checked Expr boundary for allocation-sensitive realization.**
-   When closure escape cannot be discharged, reify the affected computation,
-   select an explicit frame realization, and verify its allocation and cost
-   obligations. Expr representation alone does not prove zero allocation.
+5. **Cross the checked Expr boundary for allocation-sensitive realization.** When closure escape cannot be discharged, reify the affected computation, select an explicit frame realization, and verify its allocation and cost obligations. Expr representation alone does not prove zero allocation.
 
 ## Equational Reasoning Tools
 
@@ -77,10 +56,7 @@ rightUnitAdmissible(m) ⇒ bind m pure ≅ m
 assocAdmissible(m,f,g,χ,Φ) ⇒ bind (bind m f) g ≅ bind m (λx. bind (f x) g)
 ```
 
-Left identity opens the scoped continuation by capture-avoiding substitution.
-For example, if the body is `pure fd`, opening it preserves its owned handle.
-The premises on right identity and associativity specify which continuations,
-contexts and scheduler interleavings admit the equations under `CUT`.
+Left identity opens the scoped continuation by capture-avoiding substitution. For example, if the body is `pure fd`, opening it preserves its owned handle. The premises on right identity and associativity specify which continuations, contexts and scheduler interleavings admit the equations under `CUT`.
 
 ### Effect Laws (`kont` bridge)
 
@@ -101,22 +77,13 @@ dual(!τ.S) = ?τ.dual(S)
 dual(?τ.S) = !τ.dual(S)
 ```
 
-For well-formed payload types `τ₁` and `τ₂`, a role with type
-`!τ₁.?τ₂.end` sends a value of type `τ₁` and then receives one of type `τ₂`. Its peer has
-type `?τ₁.!τ₂.end` and performs the matching receive and send in that order.
+For well-formed payload types `τ₁` and `τ₂`, a role with type `!τ₁.?τ₂.end` sends a value of type `τ₁` and then receives one of type `τ₂`. Its peer has type `?τ₁.!τ₂.end` and performs the matching receive and send in that order.
 
 ### Endpoint-Control Algebra (`iox` bridge)
 
-With a witness `W_E : OutcomeJoinCarrier_Π[E]`, `ok` is the identity for
-the join. For example, `ok ⊔ₒ^Π wouldBlock = wouldBlock`.
+With a witness `W_E : OutcomeJoinCarrier_Π[E]`, `ok` is the identity for the join. For example, `ok ⊔ₒ^Π wouldBlock = wouldBlock`.
 
-When one endpoint reports `wouldBlock` and another reports `errMore`, the
-progress policy selects `errMore` and the defer policy selects `wouldBlock`.
-The strict policy selects the failure class `fail_cf` after failure payloads
-are erased. To produce a result in `Ctrl[E]`, its witness must also supply
-the least failure payload `s`, giving `fail(s)`. A source term that joins
-two outcomes needs the type-indexed witness `OutcomeJoinWitness_Π[τ_e]`.
-[Merge policies and payloads](../../metatheory/sessions-outcomes.md#viii22--payload-join-and-source-witness)
+When one endpoint reports `wouldBlock` and another reports `errMore`, the progress policy selects `errMore` and the defer policy selects `wouldBlock`. The strict policy selects the failure class `fail_cf` after failure payloads are erased. To produce a result in `Ctrl[E]`, its witness must also supply the least failure payload `s`, giving `fail(s)`. A source term that joins two outcomes needs the type-indexed witness `OutcomeJoinWitness_Π[τ_e]`. [Merge policies and payloads](../../metatheory/sessions-outcomes.md#viii22--payload-join-and-source-witness)
 
 ## Related Guidance
 

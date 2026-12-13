@@ -1,0 +1,8 @@
+{
+  "format": "koto/link/1",
+  "roles": [
+    {"name": "Ada", "source": "lead.koto", "peers": ["Cy", "Bo", "Bo"]},
+    {"name": "Bo", "source": "partner.koto", "peers": ["Cy", "Cy", "Ada", "Ada"]},
+    {"name": "Cy", "source": "finish.koto", "peers": ["Ada", "Bo", "Bo"]}
+  ]
+}

@@ -1,52 +1,16 @@
 # Koto Formal Properties
 
-This file is the theorem sheet for the minimal Koto calculus. It records the
-properties that make the calculus correct without turning metatheory into new
-source syntax.
+This file is the theorem sheet for the minimal Koto calculus. It records the properties that make the calculus correct without turning metatheory into new source syntax.
 
-The checked fragments cover finite endpoint sequencing, branching, release and
-local sessions. A separate unrestricted polymorphic fragment establishes progress,
-preservation and exact call counts under type erasure with recursive functions.
-Its pure-arrow extension checks each formed usage under type abstraction and
-preserves every free owner's demand along every finite reduction. For opaque
-inputs it characterizes which input can return and which calls a certified
-specialization eliminates. [Scope and proofs](../correspondence.md#owned-arguments-and-pure-utility-specialization)
-The ground binding fragment proves lexical scope, conservation, executable
-residual inference and erasure of the scope check. Its symbolic plan preserves
-the returned value, residual ownership and ordered releases under every
-kind-preserving assignment. With distinct incoming handles the caller recovers
-the residual by removing the returned and released identities from its input row.
-The returned value and release order thus decide equivalence on a fixed,
-well-formed schema. Plans compose at a lexical bind and lower to one endpoint
-instruction per release. With a single admitted request borrowing at most one
-input, consecutive successful-poll counts distinguish all unequal release words.
-[Ownership plan](../Proof/OwnershipPlan.lean) · [Host observation](../Proof/LoanObservation.lean)
-The full-calculus obligations below remain open.
+The checked fragments cover finite endpoint sequencing, branching, release and local sessions. A separate unrestricted polymorphic fragment establishes progress, preservation and exact call counts under type erasure with recursive functions. Its pure-arrow extension checks each formed usage under type abstraction and preserves every free owner's demand along every finite reduction. For opaque inputs it characterizes which input can return and which calls a certified specialization eliminates. [Scope and proofs](../correspondence.md#owned-arguments-and-pure-utility-specialization) The ground binding fragment proves lexical scope, conservation, executable residual inference and erasure of the scope check. Its symbolic plan preserves the returned value, residual ownership and ordered releases under every kind-preserving assignment. With distinct incoming handles the caller recovers the residual by removing the returned and released identities from its input row. The returned value and release order thus decide equivalence on a fixed, well-formed schema. Plans compose at a lexical bind and lower to one endpoint instruction per release. With a single admitted request borrowing at most one input, consecutive successful-poll counts distinguish all unequal release words. [Ownership plan](../Proof/OwnershipPlan.lean) · [Host observation](../Proof/LoanObservation.lean) The full-calculus obligations below remain open.
 
-For finite open handler bodies, the checked extractor admits a closed
-endpoint exactly when every reached clause exit is permitted and the
-erased tree yields that endpoint. The proof covers forwarding through a
-delimiter, one-shot resumption and operations with an empty answer type.
-[Open-frame proofs](../Proof/OpenHandler.lean)
+For finite open handler bodies, the checked extractor admits a closed endpoint exactly when every reached clause exit is permitted and the erased tree yields that endpoint. The proof covers forwarding through a delimiter, one-shot resumption and operations with an empty answer type. [Open-frame proofs](../Proof/OpenHandler.lean)
 
 ## What the proofs must establish
 
-The statements below are the proof obligations for the full calculus. They
-start with well-formed judgments and structural rules, including framing,
-substitution at a bind, branch and handler joins, and elaboration of auxiliary
-forms before typing. Preservation covers source steps, runner steps, policy
-staging and session transitions. It includes the resource and session
-transformers of frames, delimiters, saved stacks and suspensions. Ordinary
-discard needs identity transitions. A session abort requires a witness for
-that disposition and those exact contexts.
+The statements below are the proof obligations for the full calculus. They start with well-formed judgments and structural rules, including framing, substitution at a bind, branch and handler joins, and elaboration of auxiliary forms before typing. Preservation covers source steps, runner steps, policy staging and session transitions. It includes the resource and session transformers of frames, delimiters, saved stacks and suspensions. Ordinary discard needs identity transitions. A session abort requires a witness for that disposition and those exact contexts.
 
-The remaining obligations concern progress, observations and scheduler
-evidence, checking and elaboration, the fundamental theorem and adequacy,
-composition, parametricity, and the stated impossibility results. Extensions
-must preserve consistency and conservativity. Normalization, equivalence,
-projection, algorithmic completeness and full abstraction have the finite
-scope stated with each theorem. Each named property below requires proof
-under its own premises. [Mechanized fragments](../correspondence.md)
+The remaining obligations concern progress, observations and scheduler evidence, checking and elaboration, the fundamental theorem and adequacy, composition, parametricity, and the stated impossibility results. Extensions must preserve consistency and conservativity. Normalization, equivalence, projection, algorithmic completeness and full abstraction have the finite scope stated with each theorem. Each named property below requires proof under its own premises. [Mechanized fragments](../correspondence.md)
 
 For the `T-JOIN` case of `P-FUND`, a well-formed source policy supplies the selected payload merge and the [two compatibility obligations](sessions-outcomes.md#viii22--payload-join-and-source-witness). The kernel-checked criterion applies to arbitrary payload relations, including those used at higher-order types. [Join theorem](../Proof/OutcomeJoin.lean)
 
@@ -63,14 +27,9 @@ R_out = runnerTemporalEvidence(readOnly(Θ), Μ, Φ, Π)
 q_out : R_out → Ctrl[E]
 ```
 
-`R_out` is proof-only runner-temporal evidence under the endpoint quotient. It
-may inspect `readOnly(Θ)` to prove retry, lineage, and finalization
-obligations, but it cannot own, split, synthesize, or consume source authority.
-It does not extend source syntax or `Ctrl[E]`.
+`R_out` is proof-only runner-temporal evidence under the endpoint quotient. It may inspect `readOnly(Θ)` to prove retry, lineage, and finalization obligations, but it cannot own, split, synthesize, or consume source authority. It does not extend source syntax or `Ctrl[E]`.
 
-`WF_K(J_K)` states when the judgment is well formed. In particular, the
-source term must justify the transition from `Σ₀` to `Σ₁`, and both its
-incoming and remaining owned resources must have a linear or affine type.
+`WF_K(J_K)` states when the judgment is well formed. In particular, the source term must justify the transition from `Σ₀` to `Σ₁`, and both its incoming and remaining owned resources must have a linear or affine type.
 
 ```text
 WF_K(J_K) iff
@@ -95,13 +54,9 @@ WF_K(J_K) iff
   ∧ explicit(Γ,Δ,Θ,χ,(Σ₀⇒Σ₁),Μ,Φ,Obs,Π)
 ```
 
-Each property below requires premises that imply `WF_K(J_K)`.
-For a derivation using `T-JOIN`, `policy(Π)` includes the [source admission of its selected join](sessions-outcomes.md#viii22--payload-join-and-source-witness) at the payload type of that occurrence.
+Each property below requires premises that imply `WF_K(J_K)`. For a derivation using `T-JOIN`, `policy(Π)` includes the [source admission of its selected join](sessions-outcomes.md#viii22--payload-join-and-source-witness) at the payload type of that occurrence.
 
-The judgment and its observations use exactly the nine components in
-`Planes_K`. A proof world, a typing derivation, or a bound on recursion
-helps describe them without adding a component. `noExtraKernelPlane` also
-requires every admitted extension to identify which existing components it uses.
+The judgment and its observations use exactly the nine components in `Planes_K`. A proof world, a typing derivation, or a bound on recursion helps describe them without adding a component. `noExtraKernelPlane` also requires every admitted extension to identify which existing components it uses.
 
 ```text
 Planes_K = {Γ,Δ,Θ,χ,Σ,Μ,Φ,Obs,Π}
@@ -130,11 +85,7 @@ noExtraKernelPlane iff
 
 ### Continuation frames
 
-A frame's typing derivation determines which resources and session states
-the code expects when it resumes, and which it leaves when it finishes. A
-bind frame carrying a session annotation `ψ` must record that same transition.
-The [symbol table](../notation.md#1--core-symbol-ledger) names this law and the
-four related obligations below.
+A frame's typing derivation determines which resources and session states the code expects when it resumes, and which it leaves when it finishes. A bind frame carrying a session annotation `ψ` must record that same transition. The [symbol table](../notation.md#1--core-symbol-ledger) names this law and the four related obligations below.
 
 ```text
 ∀D_φ,φ,f,ψ,Θᵢ,Θₒ,Σᵢ,Σₒ.
@@ -147,9 +98,7 @@ four related obligations below.
 
 ### Handler delimiters
 
-A deep or shallow handler delimiter preserves the resource row. Apply
-its staged typing rule to the open body. The resulting session transition
-includes the clauses selected at the body's operation cuts.
+A deep or shallow handler delimiter preserves the resource row. Apply its staged typing rule to the open body. The resulting session transition includes the clauses selected at the body's operation cuts.
 
 ```text
 ∀D,hd,h,h_s.
@@ -159,9 +108,7 @@ includes the clauses selected at the body's operation cuts.
 
 ### Policy delimiters
 
-The policy obligation has three parts. First, each delimiter handles
-`WouldBlock` and `More`, preserves resources, and leaves the session at the
-output state specified by its derivation.
+The policy obligation has three parts. First, each delimiter handles `WouldBlock` and `More`, preserves resources, and leaves the session at the output state specified by its derivation.
 
 ```text
 ∀D,pd,τ_e,y,b.
@@ -175,9 +122,7 @@ output state specified by its derivation.
                iox::More[policyInputType(D)]}
 ```
 
-A return policy stops at either operation. A yield or backoff policy stops
-at `More`. In each case, the frames it skips must leave both the resources
-and the session unchanged.
+A return policy stops at either operation. A yield or backoff policy stops at `More`. In each case, the frames it skips must leave both the resources and the session unchanged.
 
 ```text
 ∀D,pd,op,τ,τ_e,y,b,σ,σ_i,σ_o.
@@ -189,9 +134,7 @@ and the session unchanged.
   ⇒ stackCap(σ_i)=id_Θ ∧ stackSessCap(σ_i)=id_Σ
 ```
 
-On `WouldBlock`, a yield or backoff policy calls `w ()` before resuming.
-Type-check that sequence with the captured frames and the policy delimiter
-in the saved continuation.
+On `WouldBlock`, a yield or backoff policy calls `w ()` before resuming. Type-check that sequence with the captured frames and the policy delimiter in the saved continuation.
 
 ```text
 ∀D,pd,w,τ,τ_e,Γ,σ,σ_i,σ_o.
@@ -207,12 +150,7 @@ in the saved continuation.
 
 ### Saved stacks
 
-The empty stack preserves the open computation. To join two stacks, feed
-the first stack's entire typed result to the second. A handler may
-interpret a question that the first stack forwarded. Two computations can
-have the same effect row and bare session trace while asking their
-questions at different points. The location determines which choices the
-peer sees under a handler. The resource rows still compose at the cut.
+The empty stack preserves the open computation. To join two stacks, feed the first stack's entire typed result to the second. A handler may interpret a question that the first stack forwarded. Two computations can have the same effect row and bare session trace while asking their questions at different points. The location determines which choices the peer sees under a handler. The resource rows still compose at the cut.
 
 ```text
 stackCap([])=id_Θ
@@ -222,18 +160,11 @@ stackSessCap(σ)=transformer(plugDeriv(D_a,σ))
 cap(k_σ)=stackCap(σ)       sessCap(k_σ)=stackSessCap(σ)
 ```
 
-`D_a` is the derivation at the fresh formal answer for this cut. Keep
-its resource binding, session state and reply dependencies when joining
-the stacks. [Definition of the two ledgers](../realization/runner.md)
+`D_a` is the derivation at the fresh formal answer for this cut. Keep its resource binding, session state and reply dependencies when joining the stacks. [Definition of the two ledgers](../realization/runner.md)
 
 ### Suspended operations
 
-Suppose a sender at `!Bool.end` suspends on its send, with a `close` still
-to run. The pending action takes the sender to `end` when the send succeeds.
-The whole suspension also accounts for the close, which removes the role
-from the session. This is the difference between `actionSessCap(s)` and
-`suspSessCap(s)`. The equations apply to both the suspension and its pending
-view. [Typing rules for send and close](../typing.md#ii5--sessions)
+Suppose a sender at `!Bool.end` suspends on its send, with a `close` still to run. The pending action takes the sender to `end` when the send succeeds. The whole suspension also accounts for the close, which removes the role from the session. This is the difference between `actionSessCap(s)` and `suspSessCap(s)`. The equations apply to both the suspension and its pending view. [Typing rules for send and close](../typing.md#ii5--sessions)
 
 ```text
 ∀op,v,k,c,ψ,Θ₀,Θ₁,Θ₂,Σ₀,Σ₁,Σ₂.
@@ -249,9 +180,7 @@ view. [Typing rules for send and close](../typing.md#ii5--sessions)
 
 ## 1  Structural Soundness
 
-The structural operations available in one part of the judgment do not
-automatically apply in another. For example, an ordinary variable in `Γ`
-can be used twice. An owned handle in `Θ` cannot.
+The structural operations available in one part of the judgment do not automatically apply in another. For example, an ordinary variable in `Γ` can be used twice. An owned handle in `Θ` cannot.
 
 | Component | Permitted structural operations |
 |---|---|
@@ -300,16 +229,9 @@ un(τ_c)
 ∧ use(Report×(GuardedExpr[τ_c,τ_a]+View[τ_c,τ_a]))=use(τ_a)
 ```
 
-`P-COEFFECT-FOCUS` permits comonadic duplication of ambient `τ_c`, never of
-focused `τ_a`. Consuming contextual rules thread `Θ`; `borrowχ(x:τ,Θ)` is the
-only nonconsuming observation of a contextual carrier in `Θ` and preserves it
-exactly. An `intoView` success returns the focus under `View`; failure returns
-the original carrier, so no branch replaces focused authority with `Unit`.
+`P-COEFFECT-FOCUS` permits comonadic duplication of ambient `τ_c`, never of focused `τ_a`. Consuming contextual rules thread `Θ`; `borrowχ(x:τ,Θ)` is the only nonconsuming observation of a contextual carrier in `Θ` and preserves it exactly. An `intoView` success returns the focus under `View`; failure returns the original carrier, so no branch replaces focused authority with `Unit`.
 
-Koto defines auxiliary types such as `Reader` and `Resumed[τ]` before a
-compiler selects a target. A target profile must show how each host value
-it admits can be used at one of those types. The finite map `auxElab_Ω`
-gives the correspondence.
+Koto defines auxiliary types such as `Reader` and `Resumed[τ]` before a compiler selects a target. A target profile must show how each host value it admits can be used at one of those types. The finite map `auxElab_Ω` gives the correspondence.
 
 ```text
 auxElab_Ω = {
@@ -323,16 +245,9 @@ auxElab_Ω = {
 }
 ```
 
-The source rules must define how to form every type in `Aux_K` independently
-of the target. The image of `auxElab_Ω` must be exactly `Aux_K`. For each
-host entry, the profile must identify one source type, give a witness for
-the mapping, and preserve the type's usage class. It must also make any
-ownership transfer, use of runner memory, or scheduling assumption explicit.
+The source rules must define how to form every type in `Aux_K` independently of the target. The image of `auxElab_Ω` must be exactly `Aux_K`. For each host entry, the profile must identify one source type, give a witness for the mapping, and preserve the type's usage class. It must also make any ownership transfer, use of runner memory, or scheduling assumption explicit.
 
-For example, the host type `kont.Resumed` erases the payload type. To use
-one of its values as `Resumed[τ]`, the profile must supply
-`resumeWitness_Ω[τ]` showing that `resumePayload_τ` can recover a payload
-of type `τ`. The source program has no implicit conversion for this step.
+For example, the host type `kont.Resumed` erases the payload type. To use one of its values as `Resumed[τ]`, the profile must supply `resumeWitness_Ω[τ]` showing that `resumePayload_τ` can recover a payload of type `τ`. The source program has no implicit conversion for this step.
 
 Frame:
 
@@ -346,9 +261,7 @@ e does not mention Θ₂
   ; χ ; (ψ:Σ₀⇒Σ₁) ; Μ ; Φ ; Π
 ```
 
-Stored-stack concatenation acts by composition on open typing derivations.
-In this rule the same frame witnesses and fresh binders are used on both
-sides, up to renaming.
+Stored-stack concatenation acts by composition on open typing derivations. In this rule the same frame witnesses and fresh binders are used on both sides, up to renaming.
 
 ```text
 stackCap(σ₁):Θ₀⇒Θ₁          stackCap(σ₂):Θ₁⇒Θ₂
@@ -358,13 +271,7 @@ stackCap(σ₁++σ₂)=stackCap(σ₁);stackCap(σ₂):Θ₀⇒Θ₂
 plugDeriv(D,σ₁++σ₂)=D₂
 ```
 
-Induction on `σ₁` proves the rule. In the nonempty case both sides apply
-the same frame rule to `D` before using the induction hypothesis.
-Taking `D=D_a` and projecting `transformer(D₂)` gives the session ledger
-of the joined stack. This also applies when `splitHandler` or `splitPolicy`
-separates a prefix, its delimiter and an outer stack. Operational
-correspondence requires the typing rule for each such frame to agree with
-its runner transition. [Finite stack proof](../Proof/SavedStack.lean)
+Induction on `σ₁` proves the rule. In the nonempty case both sides apply the same frame rule to `D` before using the induction hypothesis. Taking `D=D_a` and projecting `transformer(D₂)` gives the session ledger of the joined stack. This also applies when `splitHandler` or `splitPolicy` separates a prefix, its delimiter and an outer stack. Operational correspondence requires the typing rule for each such frame to agree with its runner transition. [Finite stack proof](../Proof/SavedStack.lean)
 
 Cut / bind admissibility:
 
@@ -398,8 +305,7 @@ handlerJoinΘ({Θ_i},Θ)
 ∀i. branchJoinΘ({Θ_i,Θ},Θ)
 ```
 
-`P-HANDLER-JOIN` also requires each clause to account for every token in
-`Θ`. A clause cannot create, drop, or duplicate one of those tokens.
+`P-HANDLER-JOIN` also requires each clause to account for every token in `Θ`. A clause cannot create, drop, or duplicate one of those tokens.
 
 ```text
 k:τ_k∈Θ_k     aff(τ_k)     cap(k)=·⇒·
@@ -409,10 +315,7 @@ handlerExit(k,Θ_k,Θ')
 k∉dom(Θ') ∧ Θ'=Θ_k\{k:τ_k} ∧ Σ_after=Σ_before
 ```
 
-A captured continuation with a nonempty resource capability or nonidentity
-`sessCap` may leave a handler only by one resume or a named terminal
-`sessionAbort`; affine discharge alone cannot weaken either residual
-transformer.
+A captured continuation with a nonempty resource capability or nonidentity `sessCap` may leave a handler only by one resume or a named terminal `sessionAbort`; affine discharge alone cannot weaken either residual transformer.
 
 Suspension disposition is likewise explicit:
 
@@ -438,9 +341,7 @@ discard_d(s) consumes s once
 ∧ declaredAuthorityFlow(Θᵢ,Θ')
 ```
 
-`P-DISCARD-ID` releases only target frame storage. `P-DISCARD-ABORT` consumes
-source session/resource obligations only through its named witness; endpoint
-failure alone proves neither rule.
+`P-DISCARD-ID` releases only target frame storage. `P-DISCARD-ABORT` consumes source session/resource obligations only through its named witness; endpoint failure alone proves neither rule.
 
 ## 2  Soundness
 
@@ -457,9 +358,7 @@ WF_K(J_K')
 ∧ noCollapse(Δ',Θ',χ',Μ',Σ',Φ',Obs,Π')
 ```
 
-`P-PRES-CARRIER` is the global subject-reduction theorem. The source,
-endpoint-control, realization, and adequacy clauses below are projections of this
-carrier theorem onto one semantic face.
+`P-PRES-CARRIER` is the global subject-reduction theorem. The source, endpoint-control, realization, and adequacy clauses below are projections of this carrier theorem onto one semantic face.
 
 Source preservation:
 
@@ -498,10 +397,7 @@ s=Suspend^ψ(op,v,k_σ)
 ∧ suspCap(s)=Θ₀⇒Θ₂
 ```
 
-The theorem composes the operation's resource transition with the exact
-stored-tail transformer. Thus neither the request-carried authorities nor an
-enclosing continuation frame disappear when reification stops at an unhandled
-operation.
+The theorem composes the operation's resource transition with the exact stored-tail transformer. Thus neither the request-carried authorities nor an enclosing continuation frame disappear when reification stops at an unhandled operation.
 
 Session suspension preservation:
 
@@ -518,10 +414,7 @@ s = Suspend^ψₕ(op,v,k_σₕ)
 ∧ suspSessCap(s)=ψₕ;stackSessCap(σₕ)
 ```
 
-Here `σ` and `σₕ` range over the mixed stack from §V: ordinary continuation
-frames and proof-indexed effect delimiters. Thus a residual session action
-cannot lose an enclosing handler or policy boundary, or its `sessCap`, on
-suspension.
+Here `σ` and `σₕ` range over the mixed stack from §V: ordinary continuation frames and proof-indexed effect delimiters. Thus a residual session action cannot lose an enclosing handler or policy boundary, or its `sessCap`, on suspension.
 
 Policy delimiters are session-neutral:
 
@@ -534,12 +427,7 @@ sessCap(pd)=policyBoundarySess(D_P)=id_{Σ₁}
 ∧ ψ;sessCap(pd)=ψ
 ```
 
-`P-PRES-POLICY-SESSION` also requires every retry arm to resume its affine
-continuation once with transformer `ψ`. An arm that stops requires
-`sessCap(k)=id_Σ`. Every clause exit must satisfy `branchJoinΣ` at `Σ₁`.
-The policy wrapper contributes no session action. All nonidentity flow
-remains in `ξ` and its captured frames, so `TM-SUSPEND-Σ` composes an
-enclosed session action with the policy boundary exactly once.
+`P-PRES-POLICY-SESSION` also requires every retry arm to resume its affine continuation once with transformer `ψ`. An arm that stops requires `sessCap(k)=id_Σ`. Every clause exit must satisfy `branchJoinΣ` at `Σ₁`. The policy wrapper contributes no session action. All nonidentity flow remains in `ξ` and its captured frames, so `TM-SUSPEND-Σ` composes an enclosed session action with the policy boundary exactly once.
 
 Policy staging preserves the dedicated source derivation:
 
@@ -555,8 +443,7 @@ D_P : Γ ⊢ PolicyCtx[m] : Eff[PolicyFrontier[τ,τ_e]] | Δ_P ; ψ
 ∧ reflect ξ_P ↦ PolicyCtx[reflect ξ]
 ```
 
-An unrelated residual effect retains the policy boundary in its affine
-continuation:
+An unrelated residual effect retains the policy boundary in its affine continuation:
 
 ```text
 D_P : Γ ⊢ PolicyCtx[m] : Eff[PolicyFrontier[τ,τ_e]] | Δ_P ; ψ
@@ -573,11 +460,7 @@ reify_{D_P}(PolicyCtx[m]) ↦* ξ_P
       = plugStack(wrapPolicy(pd,plugStack(ExprPure(a),σ_i)),σ_o)
 ```
 
-`P-PRES-POLICY-FRONTIER` is the policy case of total reification. The stopped
-iox arms may remove their captured prefix only under the identity
-`stackCap`/`stackSessCap` premises of `TM-POLICY-*-WB/MORE`; the retry arms
-consume the rewrapped continuation once. No residual operation can erase the
-policy wrapper.
+`P-PRES-POLICY-FRONTIER` is the policy case of total reification. The stopped iox arms may remove their captured prefix only under the identity `stackCap`/`stackSessCap` premises of `TM-POLICY-*-WB/MORE`; the retry arms consume the rewrapped continuation once. No residual operation can erase the policy wrapper.
 
 Source progress:
 
@@ -597,27 +480,18 @@ WF_K(J_K)    closing_K(γ;Γ|Θ) in a compatible input world    u = e[γ]
 value(u) ∨ pureReturn(u) ∨ (∃u'. u ↦ u') ∨ frontier_K(u)
 ```
 
-`P-JOIN-TOTAL` follows by the finite canonical-outcome cases in §III.9; the
-failure/failure case uses the payload join carried by
-`OutcomeJoinWitness_Π[τ_e]`. Thus algebraic commutativity is not an operational
-premise of progress.
+`P-JOIN-TOTAL` follows by the finite canonical-outcome cases in §III.9; the failure/failure case uses the payload join carried by `OutcomeJoinWitness_Π[τ_e]`. Thus algebraic commutativity is not an operational premise of progress.
 
-The closing assignment supplies typed values for ordinary variables and the exact
-disjoint authority required by each resource variable, including operation tokens.
-For example, the open projection `π₁ x` can take its projection step once its
-pair has been supplied. The input world accounts for its resource-bearing component.
+The closing assignment supplies typed values for ordinary variables and the exact disjoint authority required by each resource variable, including operation tokens. For example, the open projection `π₁ x` can take its projection step once its pair has been supplied. The input world accounts for its resource-bearing component.
 
-`T-JOIN` remains compositional under `Γ`; reduction totality is a
-closed-instance theorem:
+`T-JOIN` remains compositional under `Γ`; reduction totality is a closed-instance theorem:
 
 ```text
 Γ ⊢ o_i : Outcome[τ_e] | ε ∧ value(o_i) ∧ closing_K(γ;Γ|·)
   ⇒ ∅ ⊢ o_i[γ] : Outcome[τ_e] | ε ∧ value(o_i[γ])
 ```
 
-Hence `J-FAIL-MERGE` applies exactly when both payloads already inhabit
-`Val_K(τ_e)`; a payload that depends on `Γ` enters that carrier only after a
-closing instance.
+Hence `J-FAIL-MERGE` applies exactly when both payloads already inhabit `Val_K(τ_e)`; a payload that depends on `Γ` enters that carrier only after a closing instance.
 
 `wouldBlock` is a visible guarded frontier, not stuckness and not completion.
 
@@ -671,19 +545,9 @@ q_out(ρ) = ctrl(localObs(e,r))
                            ∧ liveFrontier(e,r) ∧ ¬finalized(ρ))
 ```
 
-The runner can record what an operation is waiting for, which request is
-still live, and how it finished. Its evidence in `R_out` can distinguish
-success, failure, cancellation, timeout, close, and finalization. The endpoint
-receives the control result `q_out(ρ)`. For example, `wouldBlock` tells the
-caller it can retry with the same authority. Several histories can give that
-answer, so the caller cannot reconstruct the history from the result.
+The runner can record what an operation is waiting for, which request is still live, and how it finished. Its evidence in `R_out` can distinguish success, failure, cancellation, timeout, close, and finalization. The endpoint receives the control result `q_out(ρ)`. For example, `wouldBlock` tells the caller it can retry with the same authority. Several histories can give that answer, so the caller cannot reconstruct the history from the result.
 
-To establish `terminalCtrl(r,c,ρ,Π,Φ)`, use the route evidence for the same
-policy. For `ok`, show that the operation has completed. For `fail(x)`, show
-that the policy treats this failure as terminal for role `r`. Ending the
-session and draining the runner each require their own evidence. Abandoning
-a nonidentity session transition requires a `SessionAbortWitness`. The
-runner releases its slab at drain under `MR-CLOSE`.
+To establish `terminalCtrl(r,c,ρ,Π,Φ)`, use the route evidence for the same policy. For `ok`, show that the operation has completed. For `fail(x)`, show that the policy treats this failure as terminal for role `r`. Ending the session and draining the runner each require their own evidence. Abandoning a nonidentity session transition requires a `SessionAbortWitness`. The runner releases its slab at drain under `MR-CLOSE`.
 
 Realization preservation:
 
@@ -699,14 +563,9 @@ reify_{J_K}(e) ↦* ξ ∧ canonical(ξ)
   ∧ (f=done(v,completed(c_f)) ⇒ Θ_f=Θ' ∧ Σ_f=Σ₁)
 ```
 
-`Μ` preserves the abstraction relation. It never changes `τ`, `Δ`, `Θ`, `χ`,
-or `Σ`: any `Θ_f/Σ_f` transition is represented by the typed frontier, not
-supplied by `Μ`. A realized frontier forms `ρ ∈ R_out` only through
-`MR-ROUTE`; `P-RUN-CTRL` is the only admitted projection into endpoint-facing
-control. Only explicit `MR-CLOSE`, outside `stepObserve`, closes `slab_m`.
+`Μ` preserves the abstraction relation. It never changes `τ`, `Δ`, `Θ`, `χ`, or `Σ`: any `Θ_f/Σ_f` transition is represented by the typed frontier, not supplied by `Μ`. A realized frontier forms `ρ ∈ R_out` only through `MR-ROUTE`; `P-RUN-CTRL` is the only admitted projection into endpoint-facing control. Only explicit `MR-CLOSE`, outside `stepObserve`, closes `slab_m`.
 
-Adequacy uses the value, term, and computation relations defined in
-[the logical relation](logical-relations.md):
+Adequacy uses the value, term, and computation relations defined in [the logical relation](logical-relations.md):
 
 ```text
 D : J_K[e]
@@ -739,23 +598,11 @@ algorithmicDerive(e, Γ, Θ, Σ₀, r) ⇓ (S,D)
 ∧ θ(D) elaborates to a declarative derivation
 ```
 
-The algorithm synthesizes one principal judgment scheme up to renaming fresh
-metavariables. Variables already fixed by the input stay rigid. An instance
-must satisfy the scheme's formation, effect and linearity constraints. For
-`inl ()`, the principal result is `∀α. Unit + α` over formed alternative
-types. Both `Unit + Unit` and `Unit + Bool` use the same derivation scheme.
+The algorithm synthesizes one principal judgment scheme up to renaming fresh metavariables. Variables already fixed by the input stay rigid. An instance must satisfy the scheme's formation, effect and linearity constraints. For `inl ()`, the principal result is `∀α. Unit + α` over formed alternative types. Both `Unit + Unit` and `Unit + Bool` use the same derivation scheme.
 
-Algorithmic procedures are admissible only as checking and elaboration
-evidence. They do not create source syntax, hidden coercions, hidden ownership,
-hidden handler coverage, hidden runner memory, hidden terminality, or endpoint-control
-constructors.
+Algorithmic procedures are admissible only as checking and elaboration evidence. They do not create source syntax, hidden coercions, hidden ownership, hidden handler coverage, hidden runner memory, hidden terminality, or endpoint-control constructors.
 
-To establish `VerificationEvidence(V)`, identify the artifact, its
-specification, and the class of properties checked. Record the model or
-semantics, method, toolchain, assumptions, and fragment or bound. The record
-must identify at least one existing kernel plane and use only those planes
-(`∅ ≠ planeRoute(V) ⊆ Planes_K`). It must account for coercions, ownership,
-scheduling, runner memory, and terminality wherever the claim relies on them.
+To establish `VerificationEvidence(V)`, identify the artifact, its specification, and the class of properties checked. Record the model or semantics, method, toolchain, assumptions, and fragment or bound. The record must identify at least one existing kernel plane and use only those planes (`∅ ≠ planeRoute(V) ⊆ Planes_K`). It must account for coercions, ownership, scheduling, runner memory, and terminality wherever the claim relies on them.
 
 ```text
 VerificationEvidence(V)
@@ -766,22 +613,15 @@ preserves(q_out : R_out → Ctrl[E])
 admissibleEvidence_K(V)
 ```
 
-`P-VERIFY-ADM` applies to formal verification, model checking, theorem
-proving, compiler correctness, and verified systems. For example, admitting
-a model-checking result for a bounded fragment carries its bound and
-assumptions into Koto. A claim about the whole system needs its own proof.
+`P-VERIFY-ADM` applies to formal verification, model checking, theorem proving, compiler correctness, and verified systems. For example, admitting a model-checking result for a bounded fragment carries its bound and assumptions into Koto. A claim about the whole system needs its own proof.
 
 ## 3  Completeness Boundary
 
 Completeness is indexed by `F_fin`, defined in the [kernel's metatheoretic contract](../kernel.md#4--metatheoretic-contract). The obligations below use that exact fragment and its bound.
 
-The canonical abbreviation `complete_K(F_fin)` is exactly the conjunction of
-`P-NORM-FIN`, `P-EQ-COMP-FIN`, `P-PROJ-COMP-FIN`, `P-ALG-COMP-FIN`, and
-`P-FA-FIN`.
+The canonical abbreviation `complete_K(F_fin)` is exactly the conjunction of `P-NORM-FIN`, `P-EQ-COMP-FIN`, `P-PROJ-COMP-FIN`, `P-ALG-COMP-FIN`, and `P-FA-FIN`.
 
-`P-ALG-SOUND` is the soundness half of algorithmic typing; it is global for
-successful admitted algorithms. `P-ALG-COMP-FIN` is the completeness half and
-remains scoped to `F_fin`.
+`P-ALG-SOUND` is the soundness half of algorithmic typing; it is global for successful admitted algorithms. `P-ALG-COMP-FIN` is the completeness half and remains scoped to `F_fin`.
 
 Finite-fragment normalization:
 
@@ -808,6 +648,8 @@ G finite ∧ WF_projectable(G)
 ∀r∈roles(G). proj(G,r) defined and dual-compatible where required
 ```
 
+The [projection proof](../correspondence.md#from-a-global-session-to-local-types) derives local formation for every role and duality for two-party sessions. Payload equality and formation use a fixed signature.
+
 Algorithmic completeness for the finite rule set:
 
 ```text
@@ -827,10 +669,7 @@ e₁,e₂ ∈ F_fin
 ⟦e₁⟧ = ⟦e₂⟧ ⇔ e₁ ≈ctx e₂
 ```
 
-Outside `F_fin`, Koto claims soundness, adequacy, simulation, may/must/fair
-testing, valid-reordering equivalence, or refinement. It does not claim a
-complete decision procedure for all higher-order handlers, recursive services,
-dynamic role participation, unbounded proof search, or fair infinite runs.
+Outside `F_fin`, Koto claims soundness, adequacy, simulation, may/must/fair testing, valid-reordering equivalence, or refinement. It does not claim a complete decision procedure for all higher-order handlers, recursive services, dynamic role participation, unbounded proof search, or fair infinite runs.
 
 ## 4  Conservativity and Consistency
 
@@ -844,10 +683,7 @@ K_core + X ⊢ φ
 K_core ⊢ φ
 ```
 
-`P-CONS-EXT` says that extensions may add named evidence, new routed syntax, and
-theorems about the extended language, but they cannot prove new old-language
-facts, equalities, coercions, ownership transfers, scheduler facts, runner-memory
-facts, or terminality claims over `K_core`.
+`P-CONS-EXT` says that extensions may add named evidence, new routed syntax, and theorems about the extended language, but they cannot prove new old-language facts, equalities, coercions, ownership transfers, scheduler facts, runner-memory facts, or terminality claims over `K_core`.
 
 Consistency / nontriviality:
 
@@ -865,12 +701,7 @@ notDerivable(ok = wouldBlock)
                from admitted initial ownership)
 ```
 
-`P-CONSIST` states what a well-formed kernel judgment rules out. For
-example, learning that a read would block gives the observer neither a
-completion nor ownership of the handle. The distinction applies throughout
-execution. Starting from admitted ownership, even a computation that
-never returns may have at most one independently usable claim to a token
-at each reachable step. [Ownership and endpoint laws](#6--parametricity-and-impossibility)
+`P-CONSIST` states what a well-formed kernel judgment rules out. For example, learning that a read would block gives the observer neither a completion nor ownership of the handle. The distinction applies throughout execution. Starting from admitted ownership, even a computation that never returns may have at most one independently usable claim to a token at each reachable step. [Ownership and endpoint laws](#6--parametricity-and-impossibility)
 
 ## 5  Composability
 
@@ -905,9 +736,7 @@ SessPair_K(J₁,J₂) =
           ; χ_i ; (Σ_i⇒Σ_i') ; Μ_i ; Φ_i ; Π
 ```
 
-`SessPair_K` is a proof record over two full kernel derivations, not a source
-parallel term or a scheduler. Each sorted operator is partial on its displayed
-premise and preserves the kernel-plane partition.
+`SessPair_K` is a proof record over two full kernel derivations, not a source parallel term or a scheduler. Each sorted operator is partial on its displayed premise and preserves the kernel-plane partition.
 
 Term composition:
 
@@ -947,14 +776,7 @@ SessPair_K(J_p,J_q) ↓
 ∧ localObs(p,r) ⊗_Obs^Π localObs(q,r') ∈ Obs[P_p×P_q,E]
 ```
 
-`SessPair_K` records the two derivations and their joined evidence. Two
-successful closes leave both exit maps empty. At a live cut the two residual
-protocols must be dual. Each role may return its own unrestricted value.
-For example, the referee returns a Boolean and its synthesized peer returns
-Unit. Keeping those values adds no resource to either residual row. Pairing
-owned results would also require joining their returned authority.
-An application can require exact dual languages or a relation on the two
-values in addition to matching the exchanges. [Session pairing](sessions-outcomes.md#pairing-two-session-derivations)
+`SessPair_K` records the two derivations and their joined evidence. Two successful closes leave both exit maps empty. At a live cut the two residual protocols must be dual. Each role may return its own unrestricted value. For example, the referee returns a Boolean and its synthesized peer returns Unit. Keeping those values adds no resource to either residual row. Pairing owned results would also require joining their returned authority. An application can require exact dual languages or a relation on the two values in addition to matching the exchanges. [Session pairing](sessions-outcomes.md#pairing-two-session-derivations)
 
 Runner composition:
 
@@ -988,10 +810,7 @@ Runner-control composition:
   π_cf(q_out(ρ₁)) ⊔_cf^Π π_cf(q_out(ρ₂))
 ```
 
-`P-COMP-RUN-CTRL` is defined only when the runner evidence is composable and
-`Π` declares the quotient merge. It cannot synthesize a failure payload,
-lineage, ownership, cancellation authority, or terminality from endpoint
-control. Payload lifting remains confined to `P-COMP-OUT`.
+`P-COMP-RUN-CTRL` is defined only when the runner evidence is composable and `Π` declares the quotient merge. It cannot synthesize a failure payload, lineage, ownership, cancellation authority, or terminality from endpoint control. Payload lifting remains confined to `P-COMP-OUT`.
 
 Runner schedule quotient:
 
@@ -1004,10 +823,7 @@ scheduleIndependentSafety(ρ₁,ρ₂,Φ)
 q_out(ρ₁) ≈_Π q_out(ρ₂)
 ```
 
-`P-RUN-SCHED-QUOT` is a bounded observational collapse theorem. It applies only
-when `Φ` proves schedule-independent safety for the compared route evidence and
-`Π` declares the quotient. It is not a determinization theorem for arbitrary
-nondeterministic computation.
+`P-RUN-SCHED-QUOT` is a bounded observational collapse theorem. It applies only when `Φ` proves schedule-independent safety for the compared route evidence and `Π` declares the quotient. It is not a determinization theorem for arbitrary nondeterministic computation.
 
 Endpoint-control composition:
 
@@ -1022,8 +838,7 @@ obs₁ ⊗_Obs^Π obs₂ =
 ∧ ctrl(obs₁ ⊗_Obs^Π obs₂) = ctrl(obs₁) ⊔ₒ^Π ctrl(obs₂)
 ```
 
-No composition theorem may transfer authority between `Δ`, `Θ`, `χ`, `Σ`, `Μ`,
-`Φ`, `Obs`, and `Π` implicitly.
+No composition theorem may transfer authority between `Δ`, `Θ`, `χ`, `Σ`, `Μ`, `Φ`, `Obs`, and `Π` implicitly.
 
 ## 6  Parametricity and Impossibility
 
@@ -1047,29 +862,14 @@ notDerivable(endpointCtrlRewrite(errMore,ok)
              without successorTerminalOkEvidence)          (P-NO-MORE-OK)
 ```
 
-An independently usable owner occurrence carries the right to dispose of or
-transfer the token. Count every such occurrence in an active value, a stored
-continuation, or an in-flight handoff, including repeated occurrences at the
-same location. A transport escrow carries the single pending right until one
-recipient accepts it. Access under a loan contributes no independent owner.
-The initial environment must assign distinct claims. Each admitted source,
-runner and host transition must preserve the bound, including nonreturning
-execution prefixes. The [finite custody proof](../Proof/Ownership.lean)
-establishes these cases for explicit movement between custody locations.
+An independently usable owner occurrence carries the right to dispose of or transfer the token. Count every such occurrence in an active value, a stored continuation, or an in-flight handoff, including repeated occurrences at the same location. A transport escrow carries the single pending right until one recipient accepts it. Access under a loan contributes no independent owner. The initial environment must assign distinct claims. Each admitted source, runner and host transition must preserve the bound, including nonreturning execution prefixes. The [finite custody proof](../Proof/Ownership.lean) establishes these cases for explicit movement between custody locations.
 
-`endpointCtrlRewrite` ranges only over rewrites claimed to preserve endpoint
-observations. Ordinary case analysis may construct another `Ctrl[E]`, but it
-acquires no endpoint-preservation theorem without the named successor evidence.
-The canonical projection `π_ctrl` remains total; it erases the `P` component and
-cannot reconstruct distinct payloads.
+`endpointCtrlRewrite` ranges only over rewrites claimed to preserve endpoint observations. Ordinary case analysis may construct another `Ctrl[E]`, but it acquires no endpoint-preservation theorem without the named successor evidence. The canonical projection `π_ctrl` remains total; it erases the `P` component and cannot reconstruct distinct payloads.
 
-These impossibility results are part of the calculus identity. Removing one
-requires changing a kernel plane or an endpoint-control distinction, so it is not a
-presentation-only edit.
+These impossibility results are part of the calculus identity. Removing one requires changing a kernel plane or an endpoint-control distinction, so it is not a presentation-only edit.
 
 ## 7  Extension Admissibility
 
 Every proposed extension `X` uses the exact `admissible_K(X)` predicate in the [kernel's admission test](../kernel.md#3--admission-test).
 
-If any premise fails, `X` remains a proof artifact, implementation detail,
-external model, or non-authoritative mapping note.
+If any premise fails, `X` remains a proof artifact, implementation detail, external model, or non-authoritative mapping note.

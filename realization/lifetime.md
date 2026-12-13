@@ -1,17 +1,10 @@
 # Checked Request Lifetimes
 
-The [Lean lifetime ledger](../Proof/Lifetime.lean) formalizes the resource
-retirement obligation at the host boundary. The [coupled execution model](execution.md)
-connects this ledger to the executable `F_seq` source fragment. Applying the
-ledger's laws to urex requires a correspondence between host events and
-ledger transitions.
+The [Lean lifetime ledger](../Proof/Lifetime.lean) formalizes the resource retirement obligation at the host boundary. The [coupled execution model](execution.md) connects this ledger to the executable `F_seq` source fragment. Applying the ledger's laws to urex requires a correspondence between host events and ledger transitions.
 
 ## State and Events
 
-`Key = (token, generation)` identifies one admitted operation. `Loans` maps each
-key to its borrowed resources, using the same `Resource` carrier as the finite
-source fragment. A finite `State` records issued keys, live keys, observed
-results, cancellation requests, and retired resources.
+`Key = (token, generation)` identifies one admitted operation. `Loans` maps each key to its borrowed resources, using the same `Resource` carrier as the finite source fragment. A finite `State` records issued keys, live keys, observed results, cancellation requests, and retired resources.
 
 | Event | Admission and effect |
 |-------|----------------------|
@@ -22,16 +15,9 @@ results, cancellation requests, and retired resources.
 | `cqe q false` | Observe terminal completion; remove only this full key's live loans |
 | `release r` | Require no live request borrowing `r` and no previous retirement |
 
-Cancellation control requests have their own keys and are admitted separately.
-Their CQEs follow the same completion rule. An unknown or already-retired key
-is rejected by this checker. A concrete adapter may ignore its application
-effect, but must separately justify any cleanup for that event.
+Cancellation control requests have their own keys and are admitted separately. Their CQEs follow the same completion rule. An unknown or already-retired key is rejected by this checker. A concrete adapter may ignore its application effect, but must separately justify any cleanup for that event.
 
-`result` records a value becoming available; it promises no authoritative remote
-outcome. A CQE that supplies both a result and terminality can be represented by
-consecutive result and terminal events under serialized dispatch. An adapter
-must account for callback loans during that interval. Failure to submit creates
-no `admit` event only when the host establishes that no external work was accepted.
+`result` records a value becoming available; it promises no authoritative remote outcome. A CQE that supplies both a result and terminality can be represented by consecutive result and terminal events under serialized dispatch. An adapter must account for callback loans during that interval. Failure to submit creates no `admit` event only when the host establishes that no external work was accepted.
 
 ## Checked Laws
 
@@ -49,8 +35,7 @@ Run(L,s,events,s') ∧ Safe(L,s)
   ⇒ cqe(q,false)∈events
 ```
 
-The second theorem applies to every live borrower individually: completion of
-one request does not discharge another request's loan to the same resource.
+The second theorem applies to every live borrower individually: completion of one request does not discharge another request's loan to the same resource.
 
 | `Koto.Lifetime` declaration | Result |
 |-----------------------------|--------|
@@ -64,10 +49,7 @@ one request does not discharge another request's loan to the same resource.
 | `generation_separates`, `unknown_completion_rejected` | Distinct generations are distinct model identities; unknown identities cannot complete |
 | `safe_merge_iff` | Merging safe ledgers additionally requires both cross-ledger loan/retirement conditions |
 
-The module includes checked accepted/rejected traces for early retirement after
-cancellation and result delivery, `MORE`, terminal completion, repeated release,
-and readmission of retired storage. Merge safety is a state property; no general
-interleaving, parallel composition, or online migration theorem is claimed.
+The module includes checked accepted/rejected traces for early retirement after cancellation and result delivery, `MORE`, terminal completion, repeated release, and readmission of retired storage. Merge safety is a state property; no general interleaving, parallel composition, or online migration theorem is claimed.
 
 ## urex Correspondence
 
@@ -83,35 +65,14 @@ The following operations in `urex v0.1.1` supply the host events for the model.
 | `Runtime.rememberRoute`, `handleExtCQE` | Keep the receive buffer reachable through the request route until its terminal completion |
 | `Runtime.recycleCompletionExt` | No ExtSQE recycling while `HasMore` is true |
 
-The source refinement checks the stream publication and retirement operations
-listed in the lifetime references. Relating every concrete runtime transition
-to a ledger step remains a host obligation. The stream backend attaches the
-generation after looking up the raw CQE's token. The host must preserve request
-identity across ExtSQE and token reuse, including when a machine generation
-counter wraps. [Source inputs and checked operations](../refs/lifetimes.md)
+The source refinement checks the stream publication and retirement operations listed in the lifetime references. Relating every concrete runtime transition to a ledger step remains a host obligation. The stream backend attaches the generation after looking up the raw CQE's token. The host must preserve request identity across ExtSQE and token reuse, including when a machine generation counter wraps. [Source inputs and checked operations](../refs/lifetimes.md)
 
-`Θ` retains resource authority, `Μ` supplies the observed completion evidence,
-and `Φ` contains loan safety. The ledger supplies no new source semantic plane.
-For a generated `release` action, the host must establish this retirement
-obligation in addition to the frontend's logical ownership contract. The
-current compiler does not infer a host's loan inventory. `koto trace` checks
-reported admissions and source releases against supplied loans; the producer
-must still establish physical correspondence and completeness.
+`Θ` retains resource authority, `Μ` supplies the observed completion evidence, and `Φ` contains loan safety. The ledger supplies no new source semantic plane. For a generated `release` action, the host must establish this retirement obligation in addition to the frontend's logical ownership contract. The current compiler does not infer a host's loan inventory. `koto trace` checks reported admissions and source releases against supplied loans; the producer must still establish physical correspondence and completeness.
 
 ## Host assumptions
 
-Every external borrower must appear in `Loans`, including any retained callback
-or operation-specific notification obligation. The map is immutable for a key.
-Dispatch is serialized, full keys are never readmitted, and resource identities
-are not reused after retirement within this ledger lifetime. The model tracks
-retirement, not read/write exclusivity or buffer contents.
+Every external borrower must appear in `Loans`, including any retained callback or operation-specific notification obligation. The map is immutable for a key. Dispatch is serialized, full keys are never readmitted, and resource identities are not reused after retirement within this ledger lifetime. The model tracks retirement, not read/write exclusivity or buffer contents.
 
-Physical terminality must come from the selected operation's contract. A send
-result, zero-copy notification, multishot termination, and provided-buffer lease
-have different meanings. This model does not provide those complete operation
-profiles. Kernel behavior, tracing/GC reachability, partial submission, concrete
-shutdown, no-alias/wraparound, and host-to-model simulation remain explicit
-implementation obligations. There is no deadline or eventual-completion claim.
-These proofs add no runtime machinery to emitted Go.
+Physical terminality must come from the selected operation's contract. A send result, zero-copy notification, multishot termination, and provided-buffer lease have different meanings. This model does not provide those complete operation profiles. Kernel behavior, tracing/GC reachability, partial submission, concrete shutdown, no-alias/wraparound, and host-to-model simulation remain explicit implementation obligations. There is no deadline or eventual-completion claim. These proofs add no runtime machinery to emitted Go.
 
 A live ledger covers requests already admitted. [Outstanding permissions](admission.md) determine when release is safe while other workers can still admit requests.

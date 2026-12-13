@@ -40,7 +40,7 @@ def observe (k : Inbox) (c : Endpoint) : List Port → Option View
 
 def Equivalent (k : Inbox) (c d : Endpoint) := ∀ w, observe k c w = observe k d w
 
-private def ports : Option Offer → List Port
+def ports : Option Offer → List Port
   | none => []
   | some .localAction => [.localAction]
   | some (.send i v) => [.send i v]
@@ -66,6 +66,56 @@ private theorem smaller {k c p t} (h : step k c p = some t) : t.program.depth < 
     | @receive _ _ _ _ _ bit _ => cases bit <;> simp [Branch.Program.depth] <;> omega
     | wait _ pending => contradiction
   exact lt (tick_source (committed h)) rfl
+
+theorem tick_smaller {c p t} (h : tick c p = some t) :
+    t.program.depth < c.program.depth := by
+  apply smaller (k := fun _ => []) (p := p)
+  have allow : permits (fun _ => []) p = true := by cases p <;> rfl
+  simpa only [step,allow,ite_true] using h
+
+def nextPair (k : Inbox) : Option Endpoint → Option Endpoint → Prop
+  | none, none => True
+  | some c, some d => Equivalent k c d
+  | _, _ => False
+
+private theorem after_port (k : Inbox) (c d : Endpoint) (p : Port) :
+    (∀ ps, observe k c (p :: ps) = observe k d (p :: ps)) ↔
+      permits k p = false ∨ nextPair (remaining k p) (tick c p) (tick d p) := by
+  cases allow : permits k p with
+  | false => simp [observe,step,allow]
+  | true =>
+    cases l : tick c p <;> cases r : tick d p
+    · simp [observe,step,allow,l,r,nextPair]
+    · constructor
+      · intro same
+        have bad := same []
+        simp [observe,step,allow,l,r] at bad
+      · simp [nextPair]
+    · constructor
+      · intro same
+        have bad := same []
+        simp [observe,step,allow,l,r] at bad
+      · simp [nextPair]
+    · simp [observe,step,allow,l,r,nextPair,Equivalent]
+
+/-- To agree on every experiment the two roles must agree here, and
+each offered port must be excluded by the queue or have agreeing tails. -/
+theorem unfold_iff (k : Inbox) (c d : Endpoint) :
+    Equivalent k c d ↔ view c = view d ∧ ∀ p ∈ ports c.offer,
+      permits k p = false ∨ nextPair (remaining k p) (tick c p) (tick d p) := by
+  constructor
+  · exact fun eq => ⟨Option.some.inj (eq []),fun p _ => (after_port ..).mp (fun ps => eq (p::ps))⟩
+  · rintro ⟨now,rest⟩ (_ | ⟨p,ps⟩)
+    · exact congrArg some now
+    by_cases mem : p ∈ ports c.offer
+    · exact (after_port ..).mpr (rest p mem) ps
+    have sameOffer : c.offer = d.offer := congrArg View.offer now
+    cases left : step k c p with
+    | some t => exact False.elim (mem (listed left))
+    | none =>
+      cases right : step k d p with
+      | some t => exact False.elim (mem (sameOffer ▸ listed right))
+      | none => simp [observe,left,right]
 
 private inductive Trial (P : Prop) (Bad : List Port → Prop) where
   | same (proof : P)

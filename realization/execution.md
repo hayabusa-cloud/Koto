@@ -1,22 +1,10 @@
 # Checked Source Execution and Loans
 
-[Execution.lean](../Proof/Execution.lean) and
-[BranchExecution.lean](../Proof/BranchExecution.lean) couple sequencing and
-branching source machines with the [request-lifetime ledger](lifetime.md). The command
-`koto trace -events trace.json source.koto` checks a reported finite execution
-against both models and submits its exact final state to a fresh Lean build.
-It does not run the host or capture events automatically.
+[Execution.lean](../Proof/Execution.lean) and [BranchExecution.lean](../Proof/BranchExecution.lean) couple sequencing and branching source machines with the [request-lifetime ledger](lifetime.md). The command `koto trace -events trace.json source.koto` checks a reported finite execution against both models and submits its exact final state to a fresh Lean build. It does not run the host or capture events automatically.
 
 ## Coupled Contract
 
-An execution state contains a `Sequence.Config` or `Branch.Config` and a `Lifetime.State`.
-Host events leave the source unchanged. Admission requires every declared loan
-to be backed by current source authority. A successful source action advances
-the source; a successful `release` also retires the resource in the ledger.
-Host events cannot independently release source authority. Noncommitting
-observations retain both states, including when their progress is nonzero.
-Replay starts at source entry with an empty request ledger. Importing a
-mid-execution checkpoint is outside this trace format.
+An execution state contains a `Sequence.Config` or `Branch.Config` and a `Lifetime.State`. Host events leave the source unchanged. Admission requires every declared loan to be backed by current source authority. A successful source action advances the source; a successful `release` also retires the resource in the ledger. Host events cannot independently release source authority. Noncommitting observations retain both states, including when their progress is nonzero. Replay starts at source entry with an empty request ledger. Importing a mid-execution checkpoint is outside this trace format.
 
 ```text
 Owned(L,c) := ∀q∈c.lifetime.live, ∀r∈L(q), r∈c.source.state.owned
@@ -34,22 +22,13 @@ check(p,s)=some out ∧ Execution.Run(L,((p,s),empty),events,c)
 | `Run.lowered` | A corresponding flat machine run has exactly the reported source observations |
 | `source_release_clear`, `release_requires_terminal` | Source release requires no live borrower; each initially live loan needs its own intervening terminal event |
 
-These are finite safety and correspondence results. The optional
-[polling extension](progress.md) adds a conditional attempt bound; it supplies
-no physical execution deadline. Source completion can retain resource
-authority, a session, and live host requests.
+These are finite safety and correspondence results. The optional [polling extension](progress.md) adds a conditional attempt bound; it supplies no physical execution deadline. Source completion can retain resource authority, a session, and live host requests.
 
-`Koto.BranchExecution` supplies the same step/run acceptance, source/lifetime
-projections, joint preservation and terminal-release results for received-value
-decisions. Its source projection retains each receive reply. The separate
-[graph replay](../Proof/BranchMachine.lean) checks exact target positions.
+`Koto.BranchExecution` supplies the same step/run acceptance, source/lifetime projections, joint preservation and terminal-release results for received-value decisions. Its source projection retains each receive reply. The separate [graph replay](../Proof/BranchMachine.lean) checks exact target positions.
 
 ## Trace Input
 
-The input is one JSON object with `requests` and `events` arrays. Empty arrays
-are allowed. Optional `max_noncommitting` declares a per-action polling budget
-under the [progress contract](progress.md#check-a-trace-budget).
-Each request declares an immutable full key and named loans:
+The input is one JSON object with `requests` and `events` arrays. Empty arrays are allowed. Optional `max_noncommitting` declares a per-action polling budget under the [progress contract](progress.md#check-a-trace-budget). Each request declares an immutable full key and named loans:
 
 ```json
 {
@@ -62,14 +41,9 @@ Each request declares an immutable full key and named loans:
 }
 ```
 
-Here the source's first action is `release payload`. See the
-[executable example](../examples/execution/README.md) for cancellation and
-nonterminal completions.
+Here the source's first action is `release payload`. See the [executable example](../examples/execution/README.md) for cancellation and nonterminal completions.
 
-Tokens and generations are nonzero unsigned 64-bit integers. Keys cannot be
-declared twice or admitted twice, even after completion. Each loan names an
-initially declared source resource; duplicate or unknown loans are rejected.
-Use `loans: []` for a control request with no tracked resource loans.
+Tokens and generations are nonzero unsigned 64-bit integers. Keys cannot be declared twice or admitted twice, even after completion. Each loan names an initially declared source resource; duplicate or unknown loans are rejected. Use `loans: []` for a control request with no tracked resource loans.
 
 | Event kind | Required fields | Meaning |
 |------------|-----------------|---------|
@@ -79,12 +53,7 @@ Use `loans: []` for a control request with no tracked resource loans.
 | `cqe` | `token`, `generation`, `more` | Keep the request live when `more` is true; finish only this full key otherwise |
 | `poll` | `progress`, `control` | Attempt the current source action; advance exactly once on `ok` |
 
-`poll` control is `ok`, `wouldBlock`, `errMore`, or `fail`. `fail` additionally
-requires unsigned 64-bit `error`; other controls forbid it. `progress` is an
-unsigned 64-bit integer independent of control. Request fields are forbidden
-on polls and poll fields on host events. In a fully keyed trace, `more` is mandatory exactly on CQEs.
-Unknown fields, unknown event kinds, and trailing JSON values are rejected.
-In this format an omitted or null optional field is absent.
+`poll` control is `ok`, `wouldBlock`, `errMore`, or `fail`. `fail` additionally requires unsigned 64-bit `error`; other controls forbid it. `progress` is an unsigned 64-bit integer independent of control. Request fields are forbidden on polls and poll fields on host events. In a fully keyed trace, `more` is mandatory exactly on CQEs. Unknown fields, unknown event kinds, and trailing JSON values are rejected. In this format an omitted or null optional field is absent.
 
 ### Copied completion batches
 
@@ -106,29 +75,13 @@ For `recv Bool as name`, a successful poll requires a Boolean `value`:
 {"kind": "poll", "progress": 1, "control": "ok", "value": false}
 ```
 
-A noncommitting poll of that action may include a placeholder `value`; it is
-ignored and cannot change the branch or binding. All other actions and host
-events forbid `value`. Unit bindings have no Boolean payload. Discarded Bool
-receives omit it. Later send values and returns follow the checked source and
-received values. See the [branching example](../examples/branching/README.md).
+A noncommitting poll of that action may include a placeholder `value`; it is ignored and cannot change the branch or binding. All other actions and host events forbid `value`. Unit bindings have no Boolean payload. Discarded Bool receives omit it. Later send values and returns follow the checked source and received values. See the [branching example](../examples/branching/README.md).
 
-Branching reports use `koto/execution/2` with `fragment: F_branch`. `position`
-is the zero-based graph instruction address, which need not equal the number
-of successful polls. Polling-budget errors use this same address.
-`returned` appears only at source completion and contains its exact
-Unit/Bool value. Lean checks source execution, graph execution, final residuals,
-the loan ledger and these completion flags. The optional polling budget uses
-maximum remaining path length. `F_seq` retains its version 1 format.
+Branching reports use `koto/execution/2` with `fragment: F_branch`. `position` is the zero-based graph instruction address, which need not equal the number of successful polls. Polling-budget errors use this same address. `returned` appears only at source completion and contains its exact Unit/Bool value. Lean checks source execution, graph execution, final residuals, the loan ledger and these completion flags. The optional polling budget uses maximum remaining path length. `F_seq` retains its version 1 format.
 
-Each poll records one source action attempt, with the expected action inferred
-from the checked source and current position. Terminal machine polls, which
-make no host call, are omitted. A poll after the source has returned is rejected;
-host completions may still follow. An unsuccessful release poll does not retire
-the resource. A successful release with a live borrower reports the one-based
-event index and blocking key.
+Each poll records one source action attempt, with the expected action inferred from the checked source and current position. Terminal machine polls, which make no host call, are omitted. A poll after the source has returned is rejected; host completions may still follow. An unsuccessful release poll does not retire the resource. A successful release with a live borrower reports the one-based event index and blocking key.
 
-Trace failures identify the input file. A blocked release also names its
-source location and the request's token and generation. For example:
+Trace failures identify the input file. A blocked release also names its source location and the request's token and generation. For example:
 
 ```text
 koto: trace trace.json: event 2 (poll): release "payload" at release.koto:3:1 blocked by live request (token=7, generation=1)
@@ -136,28 +89,19 @@ koto: trace trace.json: event 2 (poll): release "payload" at release.koto:3:1 bl
 
 ## Acceptance and Output
 
-Go computes the proposed source suffix, exact resource/session residual, and
-ledger lists. Numeric identities and validated constructors encode those inputs
-in Lean; raw input strings never become Lean code. Lean checks the source,
-replays all events to that exact final state, derives combined preservation,
-and constructs the corresponding machine run. The whole imported proof
-library receives the [axiom audit](../rules/workflow/proofs.md).
+Go computes the proposed source suffix, exact resource/session residual, and ledger lists. Numeric identities and validated constructors encode those inputs in Lean; raw input strings never become Lean code. Lean checks the source, replays all events to that exact final state, derives combined preservation, and constructs the corresponding machine run. The whole imported proof library receives the [axiom audit](../rules/workflow/proofs.md).
 
-For `F_seq`, standard output is JSON with format `koto/execution/1`, source and
-trace SHA-256 hashes, pinned proof-input/certificate hashes, and:
+For `F_seq`, standard output is JSON with format `koto/execution/1`, source and trace SHA-256 hashes, pinned proof-input/certificate hashes, and:
 
 - `events`: accepted event count; `position`: committed source action count.
 - `polls` and `noncommitting_polls`: Lean-checked action-attempt counts.
-- `poll_budget`, when requested: checked limit, remaining credit, and exact
-  [attempt bounds](progress.md#check-a-trace-budget).
+- `poll_budget`, when requested: checked limit, remaining credit, and exact [attempt bounds](progress.md#check-a-trace-budget).
 - `source_done`: the source has reached its return value.
 - `requests_drained`: no declared, admitted request remains live.
 - `residual`: exact source authority and session state at this prefix.
-- `live_requests` and `retired_resources`: remaining request obligations and
-  recorded retirements, in ledger order.
+- `live_requests` and `retired_resources`: remaining request obligations and recorded retirements, in ledger order.
 
-Every finite prefix is eligible for checking. `source_done` and
-`requests_drained` describe independent obligations:
+Every finite prefix is eligible for checking. `source_done` and `requests_drained` describe independent obligations:
 
 | `source_done` | `requests_drained` | Meaning at this prefix |
 |---------------|--------------------|------------------------|
@@ -166,10 +110,7 @@ Every finite prefix is eligible for checking. `source_done` and
 | `true` | `false` | The source returned; requests still retain their loans |
 | `true` | `true` | The source returned and all admitted requests finished |
 
-Even when both are true, `residual` may still contain resources or a session.
-Declaration alone does not admit a request. Success accepts this prefix, not
-every possible future execution. The command does not rewrite the source or
-trace. Exhausting proof/time budgets leaves validation unresolved.
+Even when both are true, `residual` may still contain resources or a session. Declaration alone does not admit a request. Success accepts this prefix, not every possible future execution. The command does not rewrite the source or trace. Exhausting proof/time budgets leaves validation unresolved.
 
 ## Release decisions after a handoff
 
@@ -207,26 +148,10 @@ The custodian must survive worker loss, correlate physical ingress and record ea
 
 ## Capture and Trust Boundary
 
-A producer must include every relevant host action attempt, accepted request,
-and completion, with an accurate ordering and immutable inventory of every
-external loan, including callback retention. Source polls describe the admitted
-noncommitting host contract. A failed or partially accepted submission cannot
-be omitted unless it establishes that no external activity remains.
+A producer must include every relevant host action attempt, accepted request, and completion, with an accurate ordering and immutable inventory of every external loan, including callback retention. Source polls describe the admitted noncommitting host contract. A failed or partially accepted submission cannot be omitted unless it establishes that no external activity remains.
 
-Full keys must correspond to physical requests without aliasing or unsafe
-reuse. `more: false` requires operation-specific terminality evidence; a
-transport result or cancellation-control completion cannot supply it for a
-different target. The producer must refine actual operation notifications to
-these events, including any additional retirement obligations.
+Full keys must correspond to physical requests without aliasing or unsafe reuse. `more: false` requires operation-specific terminality evidence; a transport result or cancellation-control completion cannot supply it for a different target. The producer must refine actual operation notifications to these events, including any additional retirement obligations.
 
-The source parser, JSON decoding, numeric encoding, and capture correspondence
-remain trusted. Fresh Lean checking validates the encoded trace and rejects a
-false proposed final state; it cannot detect an omitted physical borrower.
-Successful receive values must be the actual host results. A trace can check
-their consequences, but cannot independently establish that capture premise.
-There is no built-in urex capture adapter or host/kernel simulation theorem.
-The [urex mapping](lifetime.md#urex-correspondence) and its physical obligations
-still apply. Trace checking allocates only in development tooling and adds no
-instrumentation to emitted Go.
+The source parser, JSON decoding, numeric encoding, and capture correspondence remain trusted. Fresh Lean checking validates the encoded trace and rejects a false proposed final state; it cannot detect an omitted physical borrower. Successful receive values must be the actual host results. A trace can check their consequences, but cannot independently establish that capture premise. There is no built-in urex capture adapter or host/kernel simulation theorem. The [urex mapping](lifetime.md#urex-correspondence) and its physical obligations still apply. Trace checking allocates only in development tooling and adds no instrumentation to emitted Go.
 
 When a different host may still admit a borrower, supply its [physical admission contract and seal messages](admission.md).

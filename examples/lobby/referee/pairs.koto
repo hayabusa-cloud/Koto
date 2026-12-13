@@ -1,0 +1,18 @@
+resource buffer ballot;
+session ?Bool.?Bool.?Bool.?Bool.?Bool.?Bool.!Bool.!Bool.!Bool.!Bool.!Bool.!Bool.end;
+recv Bool as a;
+recv Bool as b;
+recv Bool as c;
+recv Bool as d;
+recv Bool as e;
+recv Bool as f;
+let pass = (a && b) || (c && d) || (e && f);
+send pass;
+send pass;
+send pass;
+send pass;
+send pass;
+send pass;
+close;
+release ballot;
+return pass;

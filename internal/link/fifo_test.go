@@ -83,7 +83,7 @@ func TestFIFOEdgeCertificates(t *testing.T) {
 	replayFIFO(t, certificate+other)
 }
 
-func replayFIFO(t *testing.T, certificate string) {
+func requireLinkLean(t *testing.T) {
 	t.Helper()
 	if _, err := verify.InspectToolchain(t.Context()); err != nil {
 		if os.Getenv("KOTO_REQUIRE_LEAN") == "1" {
@@ -91,6 +91,11 @@ func replayFIFO(t *testing.T, certificate string) {
 		}
 		t.Skip(err)
 	}
+}
+
+func replayFIFO(t *testing.T, certificate string) {
+	t.Helper()
+	requireLinkLean(t)
 	if _, err := verify.Check(t.Context(), certificate); err != nil {
 		t.Fatal(err)
 	}

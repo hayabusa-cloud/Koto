@@ -256,9 +256,33 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 	if err := runCommand(ctx, root, env, os.Stdout, "lake", "build", "Proof.Audit"); err != nil {
 		return err
 	}
-	for _, example := range []string{"suspension", "environment", "indices", "utility-costs", "lobby/referee/pending", "lobby/referee/withdrawal", "lobby/referee/routes", "lobby/referee/mixed", "lobby/referee/cycle", "execution/retry-policy", "penalty-kick/inequality", "protocol/vote"} {
+	if err := validateExamples(ctx, root, env, lobby); err != nil {
+		return err
+	}
+	fmt.Println("PASS standalone acceptance: formatting, documentation, vet, race tests, fresh Lean audit, saved artifacts, and execution trace")
+	return nil
+}
+
+func validateExamples(ctx context.Context, root string, env []string, lobby string) error {
+	for _, example := range []string{
+		"suspension", "environment", "indices", "utility-costs", "gallery/Admission",
+		"port-support", "optional-reports", "participation", "penalty-kick/series/Memory",
+		"lobby/testdata/views/Order", "lobby/testdata/views/Precedence", "lobby/testdata/views/Switch",
+		"lobby/testdata/views/SignalCut",
+		"resize-equivalence", "exchange-support", "replanning",
+		"lobby/referee/pending", "lobby/referee/withdrawal", "lobby/referee/routes",
+		"lobby/referee/mixed", "lobby/referee/cycle", "execution/retry-policy", "penalty-kick/inequality", "protocol/vote",
+	} {
 		source := "examples/" + example + ".lean"
 		args := []string{"env", "lean", "-DwarningAsError=true"}
+		// Precedence and Switch import Order, which imports Participation.
+		// Keep their objects beside Proof.Audit in this disposable distribution.
+		switch example {
+		case "participation":
+			args = append(args, "-o", ".lake/build/lib/lean/Participation.olean")
+		case "lobby/testdata/views/Order":
+			args = append(args, "-o", ".lake/build/lib/lean/Order.olean")
+		}
 		if example == "lobby/referee/cycle" && lobby == "sess" {
 			args = append(args, "--run", source, filepath.Join(root, "cyclic-observations.txt"))
 		} else {
@@ -268,6 +292,5 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 			return err
 		}
 	}
-	fmt.Println("PASS standalone acceptance: formatting, documentation, vet, race tests, fresh Lean audit, saved artifacts, and execution trace")
 	return nil
 }

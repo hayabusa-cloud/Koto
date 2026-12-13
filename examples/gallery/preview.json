@@ -1,0 +1,13 @@
+{
+  "format": "koto/discovery/1",
+  "request": "Pip",
+  "accepts": ["Lantern"],
+  "kinds": [
+    {"name": "Lantern", "accepts": ["Music"], "leave": "retire"},
+    {"name": "Music", "leave": "spare"}
+  ],
+  "events": [
+    {"op": "join", "id": "Aya", "generation": 1, "kind": "Lantern"},
+    {"op": "join", "id": "Bo", "generation": 1, "kind": "Music"}
+  ]
+}

@@ -57,13 +57,31 @@ func PrepareFIFO(path string) (FIFOReport, string, error) {
 	if err != nil {
 		return FIFOReport{}, "", err
 	}
+	high, best, blocked, err := net.minimumFIFO()
+	if err != nil {
+		return FIFOReport{}, "", err
+	}
+	report := FIFOReport{Format: "koto/fifo-link-result/1", Minimum: high,
+		Participants: net.results(best.returns), Turns: make([]Turn, 0, len(best.turns))}
+	for _, event := range best.turns {
+		turn := Turn{Actor: net.roles[event.actor].Name, Operation: event.operation}
+		if event.peer >= 0 {
+			turn.Peer = net.roles[event.peer].Name
+			turn.Value = &event.value
+		}
+		report.Turns = append(report.Turns, turn)
+	}
+	return report, fifoCertificate(net, high, best, blocked, nil), nil
+}
+
+func (net network) minimumFIFO() (int, fifoRun, fifoRun, error) {
 	high := 0
 	for _, e := range net.endpoints {
 		high = max(high, len(e.peers))
 	}
 	best := net.fifo(func(route) int { return high })
 	if best.stalled != "" {
-		return FIFOReport{}, "", fmt.Errorf("FIFO link at width %d: %s", high, best.stalled)
+		return 0, fifoRun{}, fifoRun{}, fmt.Errorf("FIFO link at width %d: %s", high, best.stalled)
 	}
 	low := -1
 	var blocked fifoRun
@@ -76,17 +94,7 @@ func PrepareFIFO(path string) (FIFOReport, string, error) {
 			low, blocked = middle, attempt
 		}
 	}
-	report := FIFOReport{Format: "koto/fifo-link-result/1", Minimum: high,
-		Participants: net.results(best.returns), Turns: make([]Turn, 0, len(best.turns))}
-	for _, event := range best.turns {
-		turn := Turn{Actor: net.roles[event.actor].Name, Operation: event.operation}
-		if event.peer >= 0 {
-			turn.Peer = net.roles[event.peer].Name
-			turn.Value = &event.value
-		}
-		report.Turns = append(report.Turns, turn)
-	}
-	return report, fifoCertificate(net, high, best, blocked), nil
+	return high, best, blocked, nil
 }
 
 type fifoState struct {

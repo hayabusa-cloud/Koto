@@ -1,12 +1,17 @@
 # Koto Examples
 
-Each example identifies its assumptions, the rules it uses and the result
-they establish. Values, effects, ownership, context, sessions, runner memory,
-progress obligations, observations and control policy retain their roles in
-the [kernel judgment](../kernel.md).
+Each example identifies its assumptions, the rules it uses and the result they establish. Values, effects, ownership, context, sessions, runner memory, progress obligations, observations and control policy retain their roles in the [kernel judgment](../kernel.md).
 
 | File | Summary |
 |------|---------|
+| [Penalty series](penalty-kick/series/series.json) | Link three [recurring roles](../realization/roles.md) and check a period of four kicks. |
+| [Gallery](../realization/discovery.md) | Keep the same guide while other players arrive and leave. Derive [a handoff](gallery/handoff.json) and replay the [membership changes and native sessions](gallery/play.sh). |
+| [Relay](../realization/roles.md#when-everyone-sends-first) | Size queues for three runners, change a role mid-message on WebAssembly and run the same protocol over Go session queues. |
+| [Gates](../realization/roles.md#when-a-player-pauses) | Share four slots while the judge pauses, derive a local admission rule and resume with all queued bits intact. |
+| [Detour](../realization/roles.md#when-one-queue-is-insufficient) | See why one queue cannot decide a send, then use one extra emptiness check to play nine moves while the judge waits. |
+| [Finals](../realization/roles.md#one-comparison-for-several-players) | Decide who moves while the scoreboard waits. See why [one more slot](../realization/roles.md#adding-a-seventh-slot) changes which queues the worker must inspect. |
+| [Changing the scoreboard](../realization/role-memory.md) | Derive how much player history a keeper must retain while a change is still cancellable. [Proof](penalty-kick/series/Memory.lean) · [Replay](penalty-kick/series/memory.mjs) |
+| [Beacon](beacon/README.md) | Check joins, competing claims, retry receipts and expiry across 1,000 rounds on Go and WebAssembly. |
 | [Go protocol operations](../refs/protocols.md#supported-go-operations) | Check an HTTP/2 flow window, a WebSocket mask, and a text receiver against their Lean contracts. |
 | [Reading a ballot with one byte of credit](../refs/protocols.md#reading-the-ballot-with-one-byte-of-credit) | Advance a borrowed stream across a worker change and leave the following field for its reader. |
 | [Retrying the last ballot read](../refs/protocols.md#retrying-the-last-ballot-read) | Check the Go reader and receipt together, then resume from the owner's acknowledged offset. |
@@ -29,6 +34,16 @@ the [kernel judgment](../kernel.md).
 | [Execution trace](execution/README.md) | Source release after request and cancellation-control completions. |
 | [Retirement schedules](retirement.lean) | Compare direct execution, compiled checks, ready-first scheduling and prefix handoff at every cut. [Model and commands](../realization/retirement.md) |
 | [Causal receipts](causal.lean) | Compare a derived receipt check with direct ledger execution and enumerate read certificates. [Model and commands](../realization/causality.md) |
+| [Possible inputs](port-support.lean) | Reuse a queue schedule across different inputs and prove when the same live changes are safe. [Lobby](lobby/README.md#when-can-the-host-skip-both-reports) |
+| [Optional reports](optional-reports.lean) | Determine what a site must disclose when another site can stay silent. [Lobby and session replay](lobby/README.md#who-can-stay-silent) |
+| [Participation](participation.lean) | Choose a receive order under a memory budget and check when the smallest alphabet requires more states. [Removing a table](lobby/README.md#why-read-table-four-before-table-three) |
+| [Receive order](lobby/testdata/views/Precedence.lean) | Find a legal interleaving for two waiting states and three symbols, or identify the first impossible vote. [Six tables](lobby/README.md#what-does-one-extra-ordering-rule-cost) |
+| [Live order](lobby/testdata/views/LiveOrder.lean) | Change future reads in a running room. [Derive the signal](lobby/testdata/views/Switch.lean) that lets a spectator keep its verdict without replay. [Two rounds](lobby/README.md#can-the-referee-change-order-during-a-round) |
+| [Repeated changes](lobby/testdata/views/Repeated.lean) | Find the cheapest places to signal when the referee can switch again before the next vote. [Two safe changes](lobby/README.md#can-two-safe-changes-fail-in-sequence) |
+| [Comparing queue policies](resize-equivalence.lean) | Check whether two rooms can share a decision or find a conflicting width and a report both can produce. [Replay the ballot](lobby/README.md#sharing-a-queue-guard-across-versions) |
+| [Legal partners](exchange-support.lean) | Check which exchanges preserve a correlated set of inputs and compile the corresponding reports to direct reads. |
+| [Collecting counts during play](lobby/testdata/resize/Collect.lean) | Derive which roles must report to preserve the decision when reads occur at different times. [One-count ballot](lobby/README.md#can-the-host-skip-the-player-report) |
+| [Replanning](replanning.lean) | Derive the least state needed to compose further exchanges. [Model and lobby](../realization/exchanges.md) |
 | [Evaluation](evaluation.md) | Value sequencing, finite staging, administrative machine controls, and fixed-answer continuations. |
 | [Reviewing a pending ballot](lobby/README.md#reviewing-a-pending-ballot) | Which information lets a new worker discard or resume a callback after installing a review policy. |
 | [Withdrawing a ballot](lobby/README.md#withdrawing-a-ballot) | A typed client exposes a changed request order. Two callbacks with different withdrawal branches can share a worker. |

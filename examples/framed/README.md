@@ -10,7 +10,7 @@ A new worker can take over immediately if it keeps access to the original host. 
 
 ## Run
 
-This example uses urex v0.1.1 on Linux 6.18+ with io_uring and loopback TCP. Use the Go 1.27+ Atomix toolchain and Koto's pinned Lean version. [urex release](https://github.com/hayabusa-cloud/urex/releases/tag/v0.1.1)
+This example uses urex v0.1.1 on Linux 6.18+ with io_uring and loopback TCP. Use Go 1.27+ and Koto's pinned Lean version. Atomix Go is optional. [urex release](https://github.com/hayabusa-cloud/urex/releases/tag/v0.1.1)
 
 Run these commands from this directory with `koto` on your path.
 

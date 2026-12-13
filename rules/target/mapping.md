@@ -1,47 +1,28 @@
 # Target Mapping
 
-> How a Koto model maps into a required target artifact: repository
-> Markdown, Go, C#, C++, TypeScript, or WASM.
+> How a Koto model maps into a required target artifact: repository Markdown, Go, C#, C++, TypeScript, or WASM.
 
-Mapping is a translation step. The Koto model is the formal authority.
-Target code or target repository artifacts must preserve semantics,
-control-flow structure, resource ownership, and performance obligations.
+Mapping is a translation step. The Koto model is the formal authority. Target code or target repository artifacts must preserve semantics, control-flow structure, resource ownership, and performance obligations.
 
 ## 1  Mapping Invariants
 
 These hold for every target artifact:
 
-1. **Semantic preservation.** Reduction in Koto must agree with the
-   observable behavior of the target artifact.
-2. **Observation/control preservation.** Every Koto `Obs[P,E]` payload/control
-   pair and every `Ctrl[E]` case must round-trip through a target
-   representation that is total, unambiguous, and governed by an explicit `Π`.
-3. **Resource preservation.** Ownership rules from the Koto model must
-   appear in the target as scope, RAII, defer, `using`, or equivalent.
-4. **Effect-row preservation.** Operations in `Δ` must remain visible as
-   explicit operation/handler frontiers: handled operations use declared
-   dispatch, and residual operations remain declared boundaries.
-5. **Runner-boundary preservation.** When the Koto model depends on `Μ`, the
-   target must expose the observation medium, its frontier-materialization role,
-   and its exact-once release law explicitly instead of hiding it inside effect,
-   capability, or context abstractions.
-6. **Coeffect preservation.** Requirements in `χ` remain explicit context
-   witnesses; a target may not turn them into hidden operation demand or
-   runner state.
-7. **Session preservation.** Role-local transitions in `Σ` map through an
-   explicit protocol-state correspondence; endpoint control never advances a
-   peer or a local state implicitly.
-8. **Temporal preservation.** Obligations in `Φ` remain named assumptions or
-   proof obligations; a target scheduler does not discharge fairness by fiat.
-9. **Cost preservation.** A target mapping must not hide unbounded cost
-   (allocation, syscall, unbounded queueing) behind a smaller surface.
+1. **Semantic preservation.** Reduction in Koto must agree with the observable behavior of the target artifact.
+2. **Observation/control preservation.** Every Koto `Obs[P,E]` payload/control pair and every `Ctrl[E]` case must round-trip through a target representation that is total, unambiguous, and governed by an explicit `Π`.
+3. **Resource preservation.** Ownership rules from the Koto model must appear in the target as scope, RAII, defer, `using`, or equivalent.
+4. **Effect-row preservation.** Operations in `Δ` must remain visible as explicit operation/handler frontiers: handled operations use declared dispatch, and residual operations remain declared boundaries.
+5. **Runner-boundary preservation.** When the Koto model depends on `Μ`, the target must expose the observation medium, its frontier-materialization role, and its exact-once release law explicitly instead of hiding it inside effect, capability, or context abstractions.
+6. **Coeffect preservation.** Requirements in `χ` remain explicit context witnesses; a target may not turn them into hidden operation demand or runner state.
+7. **Session preservation.** Role-local transitions in `Σ` map through an explicit protocol-state correspondence; endpoint control never advances a peer or a local state implicitly.
+8. **Temporal preservation.** Obligations in `Φ` remain named assumptions or proof obligations; a target scheduler does not discharge fairness by fiat.
+9. **Cost preservation.** A target mapping must not hide unbounded cost (allocation, syscall, unbounded queueing) behind a smaller surface.
 
 ## 2  Per-Target Conventions
 
 ### 2.0  Standalone Repository Canon
 
-Use this target when the request is about maintaining the Koto repository canon
-itself rather than producing executable code.
+Use this target when the request is about maintaining the Koto repository canon itself rather than producing executable code.
 
 | Koto | Repository artifact |
 |------|--------------------|
@@ -68,9 +49,7 @@ itself rather than producing executable code.
 | `Μ`                   | `takt.CompletionMemory`; one `CompletionBuf` per runner, reused until one `Release` at drain |
 | `K` constraints       | interface satisfaction at handler/backend type |
 
-These rows define the canonical Go profile. Function/tuple, callback, or
-portable-struct encodings are separate named profiles and must prove a
-correspondence to these `kont` carriers; they are not interchangeable defaults.
+These rows define the canonical Go profile. Function/tuple, callback, or portable-struct encodings are separate named profiles and must prove a correspondence to these `kont` carriers; they are not interchangeable defaults.
 
 ### 2.2  C\#
 
@@ -128,33 +107,24 @@ correspondence to these `kont` carriers; they are not interchangeable defaults.
 | `Μ`                   | host-managed observation buffer distinct from effect imports and handles, explicitly tied to the step frontier |
 | `K` constraints       | resolved before code generation; not visible at runtime |
 
-A task, future, promise, coroutine, or host import alone does not establish an
-`Eff` or `Cont` mapping. Admission requires preserved operation identity,
-handled-or-residual coverage, answer/resumption behavior, and exhaustive
-`Ctrl[E]` classification. Likewise, an ordinary pure function is not an
-`Expr` realization unless it carries the declared first-order expression and
-frame state.
+A task, future, promise, coroutine, or host import alone does not establish an `Eff` or `Cont` mapping. Admission requires preserved operation identity, handled-or-residual coverage, answer/resumption behavior, and exhaustive `Ctrl[E]` classification. Likewise, an ordinary pure function is not an `Expr` realization unless it carries the declared first-order expression and frame state.
 
 ## 3  Mapping Procedure
 
 1. Read the Koto model.
 2. Pick the target artifact.
 3. Apply the per-target conventions row by row.
-4. Record reusable mapping guidance in `rules/`, `skills/`, `notes/`, or
-   examples when it has framework value.
+4. Record reusable mapping guidance in `rules/`, `skills/`, `notes/`, or examples when it has framework value.
 5. Note any approximation or loss of precision explicitly.
 
 ## 4  Forbidden
 
-- mapping that silently widens `Ctrl[E]`, hides `Π`, or drops the payload/control
-  split in `Obs[P,E]`,
-- mapping that claims a repository-canon task produced a code target when it did
-  not,
+- mapping that silently widens `Ctrl[E]`, hides `Π`, or drops the payload/control split in `Obs[P,E]`,
+- mapping that claims a repository-canon task produced a code target when it did not,
 - mapping that hides a session step inside a synchronous call,
 - mapping that drops an effect row entry,
 - mapping that allocates unboundedly when the Koto model is bounded,
-- mapping that introduces a target-specific construct without recording why
-  it preserves the Koto invariants.
+- mapping that introduces a target-specific construct without recording why it preserves the Koto invariants.
 
 ## 5  Cross-References
 

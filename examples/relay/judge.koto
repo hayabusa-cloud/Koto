@@ -1,0 +1,9 @@
+role Judge {
+  session ?Bool.?Bool.repeat;
+  start Compare(false, true);
+  state Compare(last: Bool, clean: Bool) {
+    recv Bool as gate;
+    recv Bool as echo;
+    become Compare(gate, clean && (echo == last));
+  }
+}

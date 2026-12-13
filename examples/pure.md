@@ -33,10 +33,7 @@ The command accepts a closed utility of type `∀α. α → α` when its fixed e
 
 ## Reusing a callback
 
-Suppose a lobby obtains a callback when a room opens and reuses it for
-each player. Both examples below take two calls to obtain the callback
-and apply it once. The difference shows up when the room has zero players
-or admits a second player.
+Suppose a lobby obtains a callback when a room opens and reuses it for each player. Both examples below take two calls to obtain the callback and apply it once. The difference shows up when the room has zero players or admits a second player.
 
 ```sh
 koto specialize -profile -fuel 3 -o per-use.json examples/identity.kir
@@ -49,14 +46,7 @@ koto specialize -check -profile -fuel 3 -o at-setup.json examples/identity-setup
 | `identity.kir` | 0 | 2 | 0 | 2 | 4 |
 | `identity-setup.kir` | 1 | 1 | 1 | 2 | 3 |
 
-The JSON fields `setup` and `per_call` count ordinary and recursive
-function calls in the utility. Client code contributes its own calls.
-If a replacement is to cost at most as much in **every** typed pure
-client of the provider, both numbers must stay the same or decrease.
-This applies even when the client passes the provider to another function
-or caches several callbacks. The two profiles above favor different rooms.
-The companion's `costs` theorem binds the profile to the supplied IR.
-[Worked programs and proof](utility-costs.lean) · [Replacement criterion](../Proof/UtilityProfile.lean)
+The JSON fields `setup` and `per_call` count ordinary and recursive function calls in the utility. Client code contributes its own calls. If a replacement is to cost at most as much in **every** typed pure client of the provider, both numbers must stay the same or decrease. This applies even when the client passes the provider to another function or caches several callbacks. The two profiles above favor different rooms. The companion's `costs` theorem binds the profile to the supplied IR. [Worked programs and proof](utility-costs.lean) · [Replacement criterion](../Proof/UtilityProfile.lean)
 
 ## Callable roles
 
@@ -84,18 +74,9 @@ GOWORK=off go run ./cmd/koto target -fuel 3 -o utility.go examples/roles.kir
 GOWORK=off go run ./cmd/koto target -check -fuel 3 -o utility.go examples/roles.kir
 ```
 
-The generated function takes an input followed by two callbacks.
-Calling `KotoApply(value, score, award)` passes the answer from
-`score(value)` to `award` and returns the latter's answer. The host
-chooses the value type. A closed identity utility takes just the
-input and returns it directly.
+The generated function takes an input followed by two callbacks. Calling `KotoApply(value, score, award)` passes the answer from `score(value)` to `award` and returns the latter's answer. The host chooses the value type. A closed identity utility takes just the input and returns it directly.
 
-Number the distinct names in the derived `protocol` by first use,
-starting at zero. Each name gets one binding. Every occurrence calls
-that binding, so two declarations with the same name share a callback.
-An unused declaration takes no argument. Names never become target
-identifiers. The code has one direct call per occurrence and forwards
-the actual returned value to the next callback.
+Number the distinct names in the derived `protocol` by first use, starting at zero. Each name gets one binding. Every occurrence calls that binding, so two declarations with the same name share a callback. An unused declaration takes no argument. Names never become target identifiers. The code has one direct call per occurrence and forwards the actual returned value to the next callback.
 
 | Suffix | Host entry point |
 |---|---|
@@ -109,12 +90,7 @@ In C++, Koto passes each callback a `T` rvalue. The callback's result must be im
 
 Include each distinct C++ utility in its own `.cpp` file. Each file can call its own `koto::KotoApply` with the same host callback types and get the call order specified by that utility.
 
-With the pinned library built, replay `utility.go.proof.lean` using
-the original source and an output path ending in any supported suffix.
-The reader checks the supplied bytes, the abstract source type,
-ownership and completion of the symbolic computation. A native host
-must implement each callback's contract, including its custody of the
-input. [Layout proof](../Proof/UtilityTarget.lean) · [Runtime checks](targets/utility_test.go)
+With the pinned library built, replay `utility.go.proof.lean` using the original source and an output path ending in any supported suffix. The reader checks the supplied bytes, the abstract source type, ownership and completion of the symbolic computation. A native host must implement each callback's contract, including its custody of the input. [Layout proof](../Proof/UtilityTarget.lean) · [Runtime checks](targets/utility_test.go)
 
 Compile the same example to WebAssembly, then inspect the file.
 
@@ -124,23 +100,11 @@ lake build Proof.UtilityBytes
 lake env lean --run examples/targets/wasm.lean utility.wasm
 ```
 
-For the `score`, `award` example, it prints `[2,[0,1]]`. The first
-number counts imported callbacks. The list gives the order in which
-`KotoApply` calls them. The reader expects the type, function, export
-and code sections. A module with no imports can omit the import section
-or encode an import count of zero. The body loads its argument and calls
-its imports directly. Custom sections can appear at any boundary, and
-unsigned integers can use padding. An unsupported module prints `null`.
-Consistently renaming `score` and `award` to two distinct names
-preserves the bytes. Giving them the same name produces one import and
-the calls `[0,0]`. The host uses the source names to bind the slots.
-[Decoder and exact reuse criterion](../Proof/UtilityBytes.lean)
+For the `score`, `award` example, it prints `[2,[0,1]]`. The first number counts imported callbacks. The list gives the order in which `KotoApply` calls them. The reader expects the type, function, export and code sections. A module with no imports can omit the import section or encode an import count of zero. The body loads its argument and calls its imports directly. Custom sections can appear at any boundary, and unsigned integers can use padding. An unsupported module prints `null`. Consistently renaming `score` and `award` to two distinct names preserves the bytes. Giving them the same name produces one import and the calls `[0,0]`. The host uses the source names to bind the slots. [Decoder and exact reuse criterion](../Proof/UtilityBytes.lean)
 
 ## Binding an existing module
 
-Suppose a revised utility calls `score` twice. The module above already
-calls two imports in sequence. Bind both imports to `score` and use the
-same module for the revised source.
+Suppose a revised utility calls `score` twice. The module above already calls two imports in sequence. Bind both imports to `score` and use the same module for the revised source.
 
 ```sh
 printf '%s\n' '["koto/roles/1",["score"],["app",1,["app",1,0]]]' > twice.kir
@@ -149,13 +113,6 @@ lake env lean --run bindings.json.proof.lean twice.kir utility.wasm replay.json
 cmp bindings.json replay.json
 ```
 
-The result is `["score","score"]`. Entry `i` names the callback to supply
-as `roles.role<i>` when creating the instance. A JSON `null` leaves that
-import free to take any function of the required type. An empty string
-denotes a callback named `""`. The companion checks the exact source and
-module bytes, including debug metadata. Use `-check` with the original
-command to verify both saved outputs.
+The result is `["score","score"]`. Entry `i` names the callback to supply as `roles.role<i>` when creating the instance. A JSON `null` leaves that import free to take any function of the required type. An empty string denotes a callback named `""`. The companion checks the exact source and module bytes, including debug metadata. Use `-check` with the original command to verify both saved outputs.
 
-Reversing this change may require new code. A module that calls
-`role0` twice cannot produce the sequence `score, award` with a fixed
-assignment to that import. [Static binding theorem](../Proof/UtilityBinding.lean)
+Reversing this change may require new code. A module that calls `role0` twice cannot produce the sequence `score, award` with a fixed assignment to that import. [Static binding theorem](../Proof/UtilityBinding.lean)

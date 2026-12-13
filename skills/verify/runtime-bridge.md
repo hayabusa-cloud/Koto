@@ -2,8 +2,7 @@
 
 ## Trigger
 
-verify runtime bridge, audit runtime mapping, iox, kont, sess, cove, takt,
-bridge consistency
+verify runtime bridge, audit runtime mapping, iox, kont, sess, cove, takt, bridge consistency
 
 ## Result
 
@@ -13,8 +12,7 @@ Trace a source operation through its checked IR to the emitted code and the runt
 
 ### 1. Identify the owning package
 
-Use the [runtime package guide](../../rules/runtime/packages.md) to find
-which part of the operation each package implements.
+Use the [runtime package guide](../../rules/runtime/packages.md) to find which part of the operation each package implements.
 
 | Koto Surface | Owning package |
 |--------------|----------------|
@@ -28,45 +26,24 @@ which part of the operation each package implements.
 
 ### 2. Check the formal layer
 
-Start with the term and its role in the [kernel judgment](../../kernel.md).
-Find the [typing rule](../../typing.md) that permits the operation and the
-[reduction rule](../../reduction.md) that specifies its result.
+Start with the term and its role in the [kernel judgment](../../kernel.md). Find the [typing rule](../../typing.md) that permits the operation and the [reduction rule](../../reduction.md) that specifies its result.
 
 ### 3. Check the target layer
 
-Read the generated or handwritten target code. Identify which package it
-actually calls and which parts of the contract it still assumes.
+Read the generated or handwritten target code. Identify which package it actually calls and which parts of the contract it still assumes.
 
-For a session action, follow `perform^ψ`, `ExprEffect^ψ`, or `BindFrame^ψ`
-through `SessionPerformIR_D`, `SessionExprEffectIR_D`, or
-`SessionBindFrameIR_D`, respectively. Before Go emission erases `ψ`,
-`checkedSessionErase_{Ω,𝓗}` must use the same derivation `D`, match the
-compiled payload or frame, and account for the corresponding session
-transitions. For example, `sessionArgIR_Ω` preserves the payload of a
-`Send[Unit]`. A `Recv[Unit]` takes no payload argument. [Target rules](../../notation/target.md#10--target-mapping-notation)
+For a session action, follow `perform^ψ`, `ExprEffect^ψ`, or `BindFrame^ψ` through `SessionPerformIR_D`, `SessionExprEffectIR_D`, or `SessionBindFrameIR_D`, respectively. Before Go emission erases `ψ`, `checkedSessionErase_{Ω,𝓗}` must use the same derivation `D`, match the compiled payload or frame, and account for the corresponding session transitions. For example, `sessionArgIR_Ω` preserves the payload of a `Send[Unit]`. A `Recv[Unit]` takes no payload argument. [Target rules](../../notation/target.md#10--target-mapping-notation)
 
 ### 4. Check package-boundary consistency
 
-`op(s)` identifies the operation in the source effect row `Δ_m`.
-The dispatcher needs `request(s)`, which also carries the argument.
-For `takt.Exec`, use `ExecRealization_Ω(D_m,d)`. The derivation `D_m`
-keeps the source effects visible.
+`op(s)` identifies the operation in the source effect row `Δ_m`. The dispatcher needs `request(s)`, which also carries the argument. For `takt.Exec`, use `ExecRealization_Ω(D_m,d)`. The derivation `D_m` keeps the source effects visible.
 
-A blocked dispatch must keep the request and continuation available for
-retry. On `errMore`, the adapter must resume once with the returned value,
-show that the pending action has identity session transition
-(`actionSessCap(s)=id_Σ`), and produce runner evidence that the route
-is still live. For an action that changes the session, the dispatcher
-must rule out this result. [Dispatcher contract](../../notation/target.md#10--target-mapping-notation)
+A blocked dispatch must keep the request and continuation available for retry. On `errMore`, the adapter must resume once with the returned value, show that the pending action has identity session transition (`actionSessCap(s)=id_Σ`), and produce runner evidence that the route is still live. For an action that changes the session, the dispatcher must rule out this result. [Dispatcher contract](../../notation/target.md#10--target-mapping-notation)
 
 ### 5. Repair or Persist Reusable Drift
 
-If the target differs from the model, identify the operation and the
-observable difference. Record reusable corrections in the relevant target
-or Koto documentation and update the links used to reach it.
+If the target differs from the model, identify the operation and the observable difference. Record reusable corrections in the relevant target or Koto documentation and update the links used to reach it.
 
 ## Constraints
 
-Assign each operation to the package that implements it. When several
-packages participate, identify what each supplies. Cite the target code
-for an implemented binding and state any remaining correspondence obligation.
+Assign each operation to the package that implements it. When several packages participate, identify what each supplies. Cite the target code for an implemented binding and state any remaining correspondence obligation.

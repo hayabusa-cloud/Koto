@@ -1,0 +1,11 @@
+role Keeper {
+  type Score = (high: Bool, low: Bool);
+  fn update(s: Score, goal: Bool): Score = Score(s.high != (goal && s.low), s.low != goal);
+  session !Bool.?Bool.repeat;
+  start Dive(Score(false, false));
+  state Dive(score: Score) {
+    send score.low;
+    recv Bool as goal;
+    become Dive(update(score, goal));
+  }
+}

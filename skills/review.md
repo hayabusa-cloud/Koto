@@ -6,10 +6,7 @@ review Koto, review code, review diff, review module, review protocol, review ef
 
 ## Scope
 
-Identify the term and role whose behavior the implementation must preserve.
-For a blocked read, for example, ask who still owns the buffer, which action
-can be retried, and what result the endpoint observes. State the answers in
-the relevant parts of the kernel judgment. [Specification authority](../authority.md)
+Identify the term and role whose behavior the implementation must preserve. For a blocked read, for example, ask who still owns the buffer, which action can be retried, and what result the endpoint observes. State the answers in the relevant parts of the kernel judgment. [Specification authority](../authority.md)
 
 ```text
 Γ | Θ ⊢ e @ r : T | Δ ▷ Θ'

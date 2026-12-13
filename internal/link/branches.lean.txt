@@ -1,0 +1,34 @@
+def localTest := RoleFormula.compareRoles maximum focus past reference before revised
+private theorem checkedSends :
+    RoleFormula.check capacity start maximum missing localTest = true := by decide +kernel
+def condition := RoleFormula.compile (RoleGuard.floorAt focus past.length) maximum missing localTest
+abbrev allows (x : RoleGuard.Point initial.size) := RoleFormula.eval x condition
+def program := RoleBranches.lower condition
+
+theorem guardExact {lower : RoleGuard.Point initial.size} (credible : Lifetime.Causal.Below lower maximum) :
+    allows lower = true ↔ RoleGuard.Safe capacity start focus past.length before revised lower :=
+  RoleFormula.guard_iff referenceRun referenceEnd (by decide)
+    ⟨heldRun,_,checked_run (by decide),rfl⟩
+    (fun run here => ⟨samePast run here,heldBound run here⟩) checkedSends credible
+
+theorem programExact {lower : RoleGuard.Point initial.size} (credible : Lifetime.Causal.Below lower maximum) :
+    RoleBranches.Runs lower program.rows program.entry true (RoleBranches.direct lower condition) ↔
+      RoleGuard.Safe capacity start focus past.length before revised lower := by
+  rw [← guardExact credible]
+  have run := (RoleBranches.zero_overhead lower condition).2
+  constructor
+  · intro yes
+    exact (RoleBranches.deterministic run yes).1
+  · intro yes
+    unfold allows at yes
+    rw [yes] at run
+    exact run
+
+theorem positiveExact {lower : RoleGuard.Point initial.size} (credible : Lifetime.Causal.Below lower maximum) :
+    RoleBranches.Pass lower program.rows program.entry ↔
+      RoleGuard.Safe capacity start focus past.length before revised lower :=
+  (RoleBranches.pass_iff lower condition).trans (guardExact credible)
+
+#koto_audit checkedSends
+#koto_audit programExact
+#koto_audit positiveExact

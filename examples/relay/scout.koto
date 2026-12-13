@@ -1,0 +1,9 @@
+role Scout {
+  session !Bool.!Bool.repeat;
+  start Mark(true);
+  state Mark(left: Bool) {
+    send left;
+    send left;
+    become Mark(!left);
+  }
+}

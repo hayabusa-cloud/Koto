@@ -1,0 +1,11 @@
+role Trio {
+  session !Bool.!Bool.!Bool.?Bool.repeat;
+  start Pass(false);
+  state Pass(last: Bool) {
+    send last;
+    send !last;
+    send last;
+    recv Bool as mark;
+    become Pass(mark);
+  }
+}

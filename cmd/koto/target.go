@@ -84,6 +84,13 @@ func projectTarget(args []string) error {
 }
 
 func projection(path string, input []byte, fuel uint64) (string, string, error) {
+	role, err := lang.ReadRole(path, input)
+	if err != nil {
+		return "", "", err
+	}
+	if role != nil {
+		return role.Certificate(role.Code, role.Image, true), fmt.Sprintf("role %s (%d instructions)", role.Name, len(role.Code)), nil
+	}
 	if filepath.Ext(path) != ".koto" && lang.IsUtilityImage(input) {
 		certificate, err := lang.UtilityTargetCertificate(input, fuel)
 		return certificate, "the checked utility", err

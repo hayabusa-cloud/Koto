@@ -2,7 +2,7 @@
 
 Techinical Perference: [code.hybscloud.com](https://code.hybscloud.com)
 
-Check one participant at a time using the messages it can exchange and the resources it owns. Link the checked endpoints to see how the participants play a round together.
+Start with one participant. Describe the messages it exchanges and the resources it owns. Check its endpoint, then link it with the others to test what each player sees.
 
 - Write messages in session order and account for each owned resource. An endpoint that closes its session may still owe the caller a buffer release.
 - Let the host drive I/O. When a poll would block, keep the current instruction and its resources for the next attempt.
@@ -17,7 +17,7 @@ GOWORK=off go install ./cmd/koto
 koto guide
 ```
 
-Once installed, run `koto guide` from any project. In an empty project, `koto guide > AGENTS.md` gives its coding agents this workflow. An existing project guide can point to the command.
+Run `koto guide` from any project. In an empty directory, `koto guide > AGENTS.md` gives a coding agent this workflow. If the project already has a guide, ask the agent to read both.
 
 ## Check a first protocol
 
@@ -34,20 +34,21 @@ close;
 return goal;
 ```
 
-Install the matching Lean toolchain with elan. To reuse the compiled proof library while editing, run `export LAKE_ARTIFACT_CACHE=true` in your shell. Then check `referee.koto` and save its portable instruction graph. [Install elan](https://lean-lang.org/install/)
+Use [elan](https://lean-lang.org/install/) to install the matching Lean toolchain. Then check the referee and export its portable instruction graph. Lake can reuse the compiled proof library as you edit.
 
 ```sh
 elan toolchain install leanprover/lean4:v4.35.0
+export LAKE_ARTIFACT_CACHE=true
 koto doctor
 koto check -timeout 30m referee.koto
 koto ir -timeout 30m -o referee.kir referee.koto
 ```
 
-The export writes `referee.kir` and its proof `referee.kir.proof.lean`. Use `koto ir -check -o referee.kir referee.koto` to check the saved pair against the source before reusing it.
+Keep `referee.kir` and its proof `referee.kir.proof.lean` together. You can check the pair against the source before generating code.
 
 ## Link a round
 
-Each player sends a direction and returns the referee’s reply. Save the player below as `left.koto`. For `right.koto`, copy it and change `send true;` to `send false;`.
+Each player sends a direction and returns the referee’s reply. For a direction, `true` means left and `false` means right. Save this player as `left.koto`.
 
 ```text
 session !Bool.?Bool.end;
@@ -57,46 +58,62 @@ close;
 return goal;
 ```
 
-Save the round as `round.json` beside the three programs. It links the referee’s saved graph with the two player sources. The referee reads the striker’s choice first and replies to the striker first. Each `null` leaves a peer for Koto to infer.
+The striker always shoots left. Export that player once. For the keeper, make a copy that dives right.
+
+```sh
+koto ir -o striker.kir left.koto
+sed 's/send true;/send false;/' left.koto > right.koto
+```
+
+Save this lineup as `round.json` beside the programs. The referee reads the striker’s choice first and replies to the striker first. Koto infers the keeper in both `null` slots.
 
 ```json
 {
   "format": "koto/link/1",
   "roles": [
     {"name": "referee", "source": "referee.kir", "peers": ["striker", null, "striker", null]},
-    {"name": "striker", "source": "left.koto"},
+    {"name": "striker", "source": "striker.kir"},
     {"name": "keeper", "source": "right.koto"}
   ]
 }
 ```
 
+Play twice with the same referee and striker. For the second kick, change only the keeper’s direction.
+
 ```sh
-koto link -timeout 30m round.json
+sed 's/right[.]koto/left.koto/' round.json > save.json
+koto link round.json
+koto link save.json
 ```
 
-The `messages` array records a left shot (`true`), a right dive (`false`), and two goal replies (`true`). All three roles in `participants` return `true`. For a save, change only the keeper’s `source` to `left.koto` and run `koto link round.json` again. The players now choose the same side, and all three roles return `false`.
+The session checks the type of the verdict. Test the scoring rule by comparing the last two entries of `messages` and the return values in `participants` with the expected results.
+
+| Lineup | Shot | Dive | Both replies | All three returns |
+| --- | --- | --- | --- | --- |
+| `round.json` | Left | Right | `true` | `true` |
+| `save.json` | Left | Left | `false` | `false` |
 
 ## Compile the referee and striker
 
-Build the referee as a Go package and the striker as a WebAssembly module. Each host asks its endpoint for the next action and supplies the result.
+Check both graphs and their proofs against the sources. Generate the Go referee and WebAssembly striker from the same graphs you just linked.
 
 ```sh
-koto target -timeout 30m -o referee.go referee.kir
+koto ir -check -o referee.kir referee.koto
+koto ir -check -o striker.kir left.koto
+koto target -o referee.go referee.kir
 go build referee.go
-koto target -o striker.wasm left.koto
+koto target -o striker.wasm striker.kir
 ```
 
-Choose `.cs` or `.hpp` for a game client, or `.ts` for a browser’s JavaScript build. A coding agent can also pipe source into `koto target -o striker.ts -` or save a graph and proof with `koto ir -o player.kir -`.
+Each host asks its endpoint for the next action and supplies the result. For a different client, change the output extension to `.cs`, `.hpp`, or `.ts`. A coding agent can also pipe a draft into `koto check -json -` for feedback before saving it.
 
-For a live update, build the client from the same `.kir` image you give the linker. The practice striker always returns `true`. Once the keeper receives its verdict, the waiting striker’s reply is already queued. If the referee reports a goal, the host can switch strikers before that reply is read. For a save or an undisclosed verdict, the original striker finishes the kick. From the Koto source tree, run all three cases with `node examples/penalty-kick/queued-verdict.mjs`.
+## Change a running player
+
+Can a practice striker that always returns `true` take over mid-kick? If the keeper has received its verdict and the striker is still waiting, the striker’s reply is already queued. A reported goal lets the host switch before the striker reads it. A save or an undisclosed verdict keeps the original striker in play. Run all three cases from the Koto source tree with `node examples/penalty-kick/queued-verdict.mjs`.
 
 ## Install the host runtime
 
-The linker checks a round offline. When your Go server connects live players, use Koto’s native `code.hybscloud.com` stack. For `urex`, use native Linux 6.18 or newer with io_uring enabled. Choose an Atomix Go release that meets your server module’s Go version and set `GOROOT` to its extracted `go` directory. Select that compiler in the server’s shell. [Compiler releases](https://github.com/hayabusa-cloud/go/releases)
-
-```sh
-export PATH="$GOROOT/bin:$PATH" GOTOOLCHAIN=local
-```
+The linker checks a round offline. When your Go server connects live players, use Koto’s native `code.hybscloud.com` stack. The `urex` runtime requires Linux 6.18 or newer with io_uring enabled. Standard Go 1.27+ works. [Atomix Go](https://github.com/hayabusa-cloud/go/releases) is optional.
 
 For a new server module, run `go mod init example.com/mygame` first. Add the runtime to your module and inspect the selected versions.
 

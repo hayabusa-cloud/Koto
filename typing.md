@@ -2,62 +2,23 @@
 
 ## Reading the typing rules
 
-Read `Γ | Θ ⊢ e @ r : T | Δ ▷ Θ'` as follows. At role `r`, the term `e` uses the
-values in `Γ` and resources in `Θ` and has type `T`. Its possible effects
-appear in `Δ`, and `Θ'` records which resources remain available afterward.
-Each compact rule expands to the source projection of `J_K`. Session rules
-also state the transition on `Σ`. The rules cover type formation,
-values and computations, F-bounded polymorphism, effects and handlers,
-staging, delimited control, sessions, expressions and their frames.
+Read `Γ | Θ ⊢ e @ r : T | Δ ▷ Θ'` as follows. At role `r`, the term `e` uses the values in `Γ` and resources in `Θ` and has type `T`. Its possible effects appear in `Δ`, and `Θ'` records which resources remain available afterward. Each compact rule expands to the source projection of `J_K`. Session rules also state the transition on `Σ`. The rules cover type formation, values and computations, F-bounded polymorphism, effects and handlers, staging, delimited control, sessions, expressions and their frames.
 
-Combining two endpoint outcomes requires a witness `OutcomeJoinWitness_Π[τ_e]`
-for the chosen policy. Only the dedicated rules can handle session operations
-and `iox` control operations. Each named policy has a typed `Expr` form. A policy
-may stop a continuation only if the saved code leaves the session unchanged
-(`sessCap(k) = id_Σ`). Suppose role `r` has reached `end` and the saved
-code still owes a `close`. Closing removes `r` from the session, so the
-identity test fails.
-A policy must preserve the recorded session transition of every continuation
-it resumes.
-[Session close](#ii5--sessions)
+Combining two endpoint outcomes requires a witness `OutcomeJoinWitness_Π[τ_e]` for the chosen policy. Only the dedicated rules can handle session operations and `iox` control operations. Each named policy has a typed `Expr` form. A policy may stop a continuation only if the saved code leaves the session unchanged (`sessCap(k) = id_Σ`). Suppose role `r` has reached `end` and the saved code still owes a `close`. Closing removes `r` from the session, so the identity test fails. A policy must preserve the recorded session transition of every continuation it resumes. [Session close](#ii5--sessions)
 
-At the runner boundary, `Μ` describes the memory used to realize a step.
-The types record what the next action does to the session (`actionSessCap`)
-and what the whole suspension does (`suspSessCap`). Effects, ownership,
-context and runner memory each have their own place in the judgment. A
-typing rule must say when it converts a value, transfers ownership, assumes
-a scheduling decision, uses runner memory, or relies on an operation having
-finished. [Typing contextual operations](typing/coeffects.md)
+At the runner boundary, `Μ` describes the memory used to realize a step. The types record what the next action does to the session (`actionSessCap`) and what the whole suspension does (`suspSessCap`). Effects, ownership, context and runner memory each have their own place in the judgment. A typing rule must say when it converts a value, transfers ownership, assumes a scheduling decision, uses runner memory, or relies on an operation having finished. [Typing contextual operations](typing/coeffects.md)
 
 ## II  TYPING RULES
 
-`Γ` carries unrestricted variables. `Θ` carries affine or linear bindings,
-including one-shot resumptions and owned resources. A rule may omit `@ r`
-when the surrounding derivation fixes the role. The shorter `Γ ⊢ e : T | Δ`
-has empty resource rows on both sides. Runner memory `Μ` enters when the
-runner executes an `Expr` step. [Runner rules](realization/runner.md)
+`Γ` carries unrestricted variables. `Θ` carries affine or linear bindings, including one-shot resumptions and owned resources. A rule may omit `@ r` when the surrounding derivation fixes the role. The shorter `Γ ⊢ e : T | Δ` has empty resource rows on both sides. Runner memory `Μ` enters when the runner executes an `Expr` step. [Runner rules](realization/runner.md)
 
 ### II.0  Typing Meta-Notation
 
-**Types.** `Ξ;Γ ⊢ τ valtype` forms a value type, `Ξ;Γ ⊢ C comptype` a
-computation type, and `Ξ;Γ ⊢ T type` either. `Ξ;Γ ⊢ T ≡_μ T' type` compares
-types under guarded unfolding. `Ξ;Γ ⊢ F[σ] family` forms a constraint family,
-and `Ξ;Γ ⊢ σ ⊧ F` asserts that `σ` satisfies it. With an empty `Ξ`, the
-latter reads `Γ ⊢ σ ⊧ F`. It tests the named constraint. The corresponding
-formation judgments for sessions, global protocols, and resource kinds are
-`Γ ⊢ S session`, `Γ ⊢ G global`, and `Γ ⊢ κ kind`.
+**Types.** `Ξ;Γ ⊢ τ valtype` forms a value type, `Ξ;Γ ⊢ C comptype` a computation type, and `Ξ;Γ ⊢ T type` either. `Ξ;Γ ⊢ T ≡_μ T' type` compares types under guarded unfolding. `Ξ;Γ ⊢ F[σ] family` forms a constraint family, and `Ξ;Γ ⊢ σ ⊧ F` asserts that `σ` satisfies it. With an empty `Ξ`, the latter reads `Γ ⊢ σ ⊧ F`. It tests the named constraint. The corresponding formation judgments for sessions, global protocols, and resource kinds are `Γ ⊢ S session`, `Γ ⊢ G global`, and `Γ ⊢ κ kind`.
 
-**Effects and ownership.** `Θ₁ ⊗ Θ₂` requires disjoint ownership. `Δ₁ ⊔ Δ₂`
-combines compatible effect rows. For example, in a `let`, `bindResult`
-places the new binding in `Γ` or `Θ` according to its usage. At a branch,
-`branchJoinΘ` checks that each arm leaves the same resources, up to order,
-and `branchJoinΣ` checks that the arms agree on each role's session state.
-The [typing notation](notation.md#reading-a-typing-rule) also gives the
-premises for an operation step, a handler join, and a local session step.
+**Effects and ownership.** `Θ₁ ⊗ Θ₂` requires disjoint ownership. `Δ₁ ⊔ Δ₂` combines compatible effect rows. For example, in a `let`, `bindResult` places the new binding in `Γ` or `Θ` according to its usage. At a branch, `branchJoinΘ` checks that each arm leaves the same resources, up to order, and `branchJoinΣ` checks that the arms agree on each role's session state. The [typing notation](notation.md#reading-a-typing-rule) also gives the premises for an operation step, a handler join, and a local session step.
 
-**Handlers and frames.** Read the first two judgments below as handling the
-operations in `O`, with input type `τ`, result type `τ'`, and handler effects
-`Δ_h`. The third types a frame that takes a `τ` and produces a `σ` under `Δ`.
+**Handlers and frames.** Read the first two judgments below as handling the operations in `O`, with input type `τ`, result type `τ'`, and handler effects `Δ_h`. The third types a frame that takes a `τ` and produces a `σ` under `Δ`.
 
 ```text
 Γ ⊢ h : Handler[τ,τ'] handles O | Δ_h
@@ -65,23 +26,11 @@ operations in `O`, with input type `τ`, result type `τ'`, and handler effects
 Γ ⊢ φ : Frame[τ,σ] | Δ
 ```
 
-Both generic handlers require `∀op∈O. resourceNeutral(op) ∧ op∉SessionOps ∧ ¬ioxControlOp(op)`.
-Session operations use their indexed `Σ` derivations. Only the dedicated
-policy forms handle `Σ_iox`. Each operation occurrence supplies its own
-saved context. Its open typing derivation gives the effects of resumption,
-the ownership transition and the session work. At a `reset`,
-`capturedRowReset` gives the least effect row for that code.
-[Handler and capture notation](notation/meta.md#signature-and-handler-families)
+Both generic handlers require `∀op∈O. resourceNeutral(op) ∧ op∉SessionOps ∧ ¬ioxControlOp(op)`. Session operations use their indexed `Σ` derivations. Only the dedicated policy forms handle `Σ_iox`. Each operation occurrence supplies its own saved context. Its open typing derivation gives the effects of resumption, the ownership transition and the session work. At a `reset`, `capturedRowReset` gives the least effect row for that code. [Handler and capture notation](notation/meta.md#signature-and-handler-families)
 
-**Suspensions.** To check a discard, read the resource transition of the
-whole suspension and the session transitions of both the pending action and
-its continuation. Ordinary discard requires all three to be identities.
-A session abort instead needs a witness for its named disposition and
-resource transition. [Suspension notation](notation.md#reading-a-suspended-operation)
+**Suspensions.** To check a discard, read the resource transition of the whole suspension and the session transitions of both the pending action and its continuation. Ordinary discard requires all three to be identities. A session abort instead needs a witness for its named disposition and resource transition. [Suspension notation](notation.md#reading-a-suspended-operation)
 
-`T-J-K` extends a source derivation `D` to the full judgment. The session
-transition must agree with `D`, and `χ` and `Φ` must cover the modal and
-temporal premises used in `D`.
+`T-J-K` extends a source derivation `D` to the full judgment. The session transition must agree with `D`, and `χ` and `Φ` must cover the modal and temporal premises used in `D`.
 
 ```text
 D : Γ | Θ ⊢ e @ r : T | Δ ▷ Θ'
@@ -96,12 +45,9 @@ sessionSide(D,Σ) ∧ modalSide(D,χ) ∧ temporalSide(D,Φ)
 Γ | Θ ⊢ e @ r : T | Δ ▷ Θ' ; χ ; Σ ; Μ ; Φ ; Π
 ```
 
-The footprint operators are `Meta_K`; the three side-evidence predicates are
-`Proof_K`. Each is a projection of `D`, never evidence synthesized from an
-unrelated row.
+The footprint operators are `Meta_K`; the three side-evidence predicates are `Proof_K`. Each is a projection of `D`, never evidence synthesized from an unrelated row.
 
-`T-J-K` does not move `Μ` into source typing. Type notation is total over the
-syntax grammar:
+`T-J-K` does not move `Μ` into source typing. Type notation is total over the syntax grammar:
 
 ```text
 Ξ ::= · | Ξ,α:u | Ξ,α:u⊧F
@@ -158,18 +104,7 @@ guarded unfolding and preserving formation and usage.
 v:Resumed[R] ⟹ resumePayload_R(v)↓ : R with use(resumePayload_R(v))=use(R)
 ```
 
-`bindResult` routes `un` values to `Γ` and `lin∨aff` values to `Θ`.
-Every name introduced for a premise is fresh for the surrounding judgment.
-On leaving its scope, the outgoing resource row must omit that name. A
-linear value may cross the boundary through a typed result, stored capture
-or declared ownership transfer. A release consumes it. A local affine
-continuation can also leave through its declared `handlerExit`.
-`ambientForm_{Ξ,Γ}` makes the first index of every contextual carrier
-duplicable and discardable; carrier usage is determined by owned focused data,
-not by a predicate-only type index. `F_val` names an exact constructor domain only and
-is not a uniform formation or transparency rule.
-`handlerExit` may erase only its local affine continuation. `Ξ` is
-formation-only; all substitutions are capture-avoiding.
+`bindResult` routes `un` values to `Γ` and `lin∨aff` values to `Θ`. Every name introduced for a premise is fresh for the surrounding judgment. On leaving its scope, the outgoing resource row must omit that name. A linear value may cross the boundary through a typed result, stored capture or declared ownership transfer. A release consumes it. A local affine continuation can also leave through its declared `handlerExit`. `ambientForm_{Ξ,Γ}` makes the first index of every contextual carrier duplicable and discardable; carrier usage is determined by owned focused data, not by a predicate-only type index. `F_val` names an exact constructor domain only and is not a uniform formation or transparency rule. `handlerExit` may erase only its local affine continuation. `Ξ` is formation-only; all substitutions are capture-avoiding.
 
 ```text
 Γ: exchange/weakening/contraction.                              (T-Γ-STRUCT)
@@ -310,17 +245,9 @@ bindResult(Γ_x,Θ_x,y:τ₂) ⇓ Γ_xy | Θ_xy
 Ξ;Γ | Θ ⊢ e : T' | Δ ▷ Θ'
 ```
 
-The recursive name is an unrestricted function and its closure captures only
-`Γ`. The ordinary abstraction premise checks the argument's usage, latent
-effects and session restriction. For a recursive computation choose
-`κ = Unit⇒[Δ]Eff[σ]` and apply the function to `()`. Effects in `Δ` become
-observable on application. The same construction at `Unit→τ` expresses a
-partial pure computation returning `τ`.
+The recursive name is an unrestricted function and its closure captures only `Γ`. The ordinary abstraction premise checks the argument's usage, latent effects and session restriction. For a recursive computation choose `κ = Unit⇒[Δ]Eff[σ]` and apply the function to `()`. Effects in `Δ` become observable on application. The same construction at `Unit→τ` expresses a partial pure computation returning `τ`.
 
-`T-AFF-ANN` annotates an already typed ordinary function at a designated
-affine introduction site. Capturing a running computation uses the following
-rule. Here `C` is the saved evaluation context, with its hole in computation
-position. `D` is its open typing derivation.
+`T-AFF-ANN` annotates an already typed ordinary function at a designated affine introduction site. Capturing a running computation uses the following rule. Here `C` is the saved evaluation context, with its hole in computation position. `D` is its open typing derivation.
 
 ```text
 a fresh     bindResult(Γ,Θᵢ,a:A) ⇓ Γₐ | Θₐ
@@ -329,27 +256,9 @@ D : Γₐ | Θₐ ⊢ C[pure a] @ r : Eff[B] | Δ_C ▷ Θₒ ; ψ_C
 κ[C] : A⊸[Δ_C]Eff[B]     cap(κ[C])=θ_C:Θᵢ⇒Θₒ     sessCap(κ[C])=ψ_C
 ```
 
-Read the conclusion as the type of the one affine claim transferred by an
-actual capture. Read the resource transformer `θ_C` from `D`.
-Start with the hole `pure a` and apply the typing rule for
-each enclosing frame, from the hole to the delimiter. An ordinary frame
-threads the residual resources and session proof into the next frame. A
-crossed handler uses its checked interface, removes its handled operations
-and accounts for its return and operation clauses. Branches use the existing
-row and session joins. Use the principal residual row where the fragment
-admits one. In a deep capture the last frame reinstalls the matching
-handler; in a shallow capture the prefix ends immediately inside it.
-Frames outside the matching delimiter belong to the caller.
+Read the conclusion as the type of the one affine claim transferred by an actual capture. Read the resource transformer `θ_C` from `D`. Start with the hole `pure a` and apply the typing rule for each enclosing frame, from the hole to the delimiter. An ordinary frame threads the residual resources and session proof into the next frame. A crossed handler uses its checked interface, removes its handled operations and accounts for its return and operation clauses. Branches use the existing row and session joins. Use the principal residual row where the fragment admits one. In a deep capture the last frame reinstalls the matching handler; in a shallow capture the prefix ends immediately inside it. Frames outside the matching delimiter belong to the caller.
 
-Every free affine binding used by the frames must appear in the open
-derivation. The capture moves those frames out of the active evaluation
-context. The clause acquires one claim, the affine `k` of `T-RESUME`.
-The rule's resource split accounts separately for that claim and the
-incoming row required to resume it. Substitution of its internal value
-`κ[C]` preserves that single binding. Applying it spends the claim and
-plugs the supplied value into the hole. Checking under a fresh `a` works
-even for `A=⊥`. Equality of the boundary session states alone cannot
-justify discarding the frames.
+Every free affine binding used by the frames must appear in the open derivation. The capture moves those frames out of the active evaluation context. The clause acquires one claim, the affine `k` of `T-RESUME`. The rule's resource split accounts separately for that claim and the incoming row required to resume it. Substitution of its internal value `κ[C]` preserves that single binding. Applying it spends the claim and plugs the supplied value into the hole. Checking under a fresh `a` works even for `A=⊥`. Equality of the boundary session states alone cannot justify discarding the frames.
 
 ### II.2  Monadic
 
@@ -415,22 +324,9 @@ justify discarding the frames.
   shallow kᵢ : result(opᵢ)⊸[Δ_kᵢ]Eff[τ]
 ```
 
-In both handler rules, `Δ` contains the input effects left unhandled and
-`Δ'` contains the effects of the clauses. Both appear in the result. A deep
-continuation resumes under the handler and returns its result type `τ'`.
-A shallow continuation resumes the rest of the computation and returns `τ`.
+In both handler rules, `Δ` contains the input effects left unhandled and `Δ'` contains the effects of the clauses. Both appear in the result. A deep continuation resumes under the handler and returns its result type `τ'`. A shallow continuation resumes the rest of the computation and returns `τ`.
 
-The handler judgment checks each declared clause with a symbolic continuation
-at the indicated type and retains the obligations from its uses and exits.
-`cuts(D_m,h)` ranges over typed exposures of a handled operation to its
-nearest matching delimiter, including forwarding through inner delimiters.
-At each occurrence, `Dᵢ(C,B)` instantiates the following clause premises
-with the open derivation of the actual frames. A call through an abstract
-component must establish these premises for the captures its interface
-permits. An effect name alone supplies no frame typing. For reinstallation,
-use the assumed handler interface at the frame, then discharge its return
-and clause premises under that interface. Recursive uses also satisfy the
-existing recursion premises.
+The handler judgment checks each declared clause with a symbolic continuation at the indicated type and retains the obligations from its uses and exits. `cuts(D_m,h)` ranges over typed exposures of a handled operation to its nearest matching delimiter, including forwarding through inner delimiters. At each occurrence, `Dᵢ(C,B)` instantiates the following clause premises with the open derivation of the actual frames. A call through an abstract component must establish these premises for the captures its interface permits. An effect name alone supplies no frame typing. For reinstallation, use the assumed handler interface at the frame, then discharge its return and clause premises under that interface. Recursive uses also satisfy the existing recursion premises.
 
 ```text
 κ[C] : result(opᵢ)⊸[Δ_C]Eff[B]     cap(kᵢ)=cap(κ[C])=·⇒·
@@ -439,15 +335,9 @@ kᵢ : result(opᵢ)⊸[Δ_C]Eff[B]      sessCap(kᵢ)=sessCap(κ[C])
 handlerExit(kᵢ,Θᵢ,·)              kᵢ∈dom(Θᵢ) ⇒ sessCap(kᵢ)=id_Σ
 ```
 
-`B` is the deep or shallow resumption result shown in the rules. These
-generic rules require empty resource boundaries. A resume spends the
-claim with its actual transition. A clause that ends a session must supply
-the separate named terminal disposition in `LIFT-HANDLE`. All returning
-clause paths satisfy the same result and session join.
+`B` is the deep or shallow resumption result shown in the rules. These generic rules require empty resource boundaries. A resume spends the claim with its actual transition. A clause that ends a session must supply the separate named terminal disposition in `LIFT-HANDLE`. All returning clause paths satisfy the same result and session join.
 
-A generic handler can discharge only resource-neutral operations. A resource
-operation needs its declared transition `opStep`, a session operation needs
-its indexed session rule, and an `ioxControlOp` needs a named `Σ_iox` policy.
+A generic handler can discharge only resource-neutral operations. A resource operation needs its declared transition `opStep`, a session operation needs its indexed session rule, and an `ioxControlOp` needs a named `Σ_iox` policy.
 
 ### II.4  Staging
 
@@ -543,16 +433,9 @@ its indexed session rule, and an `ioxControlOp` needs a named `Σ_iox` policy.
         : Expr[PolicyFrontier[τ,τ_e]] | Δ∪Δ_b ; ψ
 ```
 
-The three `T-EXPR-POLICY-*` rules are the only staged admissions over
-`Σ_iox`. Their `D_R`, `D_Y`, or `D_B` premise reuses the exact source policy
-derivation after `T-REFLECT`; it therefore carries the same stopped-tail
-`cap`/`sessCap`, retry, residual-row, and `LIFT-POLICY` obligations without
-creating a generic handler derivation. `LIFT-STAGE` preserves `ψ` on the staged
-body and frames; the installed policy delimiter has session cap
-`id_{out(ψ)}`.
+The three `T-EXPR-POLICY-*` rules are the only staged admissions over `Σ_iox`. Their `D_R`, `D_Y`, or `D_B` premise reuses the exact source policy derivation after `T-REFLECT`; it therefore carries the same stopped-tail `cap`/`sessCap`, retry, residual-row, and `LIFT-POLICY` obligations without creating a generic handler derivation. `LIFT-STAGE` preserves `ψ` on the staged body and frames; the installed policy delimiter has session cap `id_{out(ψ)}`.
 
-Frame judgments are syntactic proof objects. Their support transformer is
-mandatory and includes captured authority; it is not runner ownership:
+Frame judgments are syntactic proof objects. Their support transformer is mandatory and includes captured authority; it is not runner ownership:
 
 ```text
 bindResult(Γ,Θᵢ,x:τ₁)⇓Γ_x|Θ_x     Γ_x|Θ_x⊢f x:Expr[τ₂]|Δ▷Θₒ
@@ -579,8 +462,7 @@ op:τ₁⇝τ₂∈Δ ∧ op∉SessionOps ∧ Γ|Θ⊢v:τ₁|ε▷Θ_v
    ∧ frameCap(EffectFrame(op,v))=Θ⇒Θ_op
 ```
 
-`EffectFrame` is not in `Frame` and is never refunctionalized. Session-indexed
-frames additionally carry the proof-relevant `sessCap` of §VII.3.
+`EffectFrame` is not in `Frame` and is never refunctionalized. Session-indexed frames additionally carry the proof-relevant `sessCap` of §VII.3.
 
 ### II.5  Sessions
 
@@ -634,11 +516,7 @@ T-CONT-X = T-X with each computation result Eff[σ] replaced by Cont[R,σ]
   for X∈{PURE,BIND,MAP,THEN}.
 ```
 
-This is a rule schema, not a type equality or coercion. One `R` is fixed
-through each instance; value types, effect rows, ownership, session
-transformers, and side conditions are unchanged. In particular, `pure v`
-inhabits `Cont[R,τ]`, and bind composes two computations with the same answer
-type. There is no implicit conversion between `Eff[τ]` and `Cont[R,τ]`.
+This is a rule schema, not a type equality or coercion. One `R` is fixed through each instance; value types, effect rows, ownership, session transformers, and side conditions are unchanged. In particular, `pure v` inhabits `Cont[R,τ]`, and bind composes two computations with the same answer type. There is no implicit conversion between `Eff[τ]` and `Cont[R,τ]`.
 
 ```
   resetDelimited(𝔈)     Δ_k=capturedRowReset(Γ,r,𝔈,τ₁,R)
@@ -656,16 +534,9 @@ type. There is no implicit conversion between `Eff[τ]` and `Cont[R,τ]`.
   Γ | · ⊢ reset m : Eff[τ] | Δ ▷ ·
 ```
 
-In `T-SHIFT`, `𝔈` is the context from the shift site to its nearest
-enclosing reset. The `resetDelimited` premise excludes an inner delimiter, and
-`capturedRowReset` supplies the least latent row of the captured affine
-continuation.
+In `T-SHIFT`, `𝔈` is the context from the shift site to its nearest enclosing reset. The `resetDelimited` premise excludes an inner delimiter, and `capturedRowReset` supplies the least latent row of the captured affine continuation.
 
-The surrounding reset fixes `R`. The substituted continuation in `D-SHIFT`
-is `κ[reset 𝔈[□]]`, whose result is `Eff[R]`. The shift body must
-produce that same result. It may resume once, or discharge an unused
-identity-session continuation through `handlerExit`. The rule grants no
-weakening or duplication of captured linear authority.
+The surrounding reset fixes `R`. The substituted continuation in `D-SHIFT` is `κ[reset 𝔈[□]]`, whose result is `Eff[R]`. The shift body must produce that same result. It may resume once, or discharge an unused identity-session continuation through `handlerExit`. The rule grants no weakening or duplication of captured linear authority.
 
 ### II.7  F-Bounded Polymorphism
 
@@ -695,9 +566,7 @@ admitUse_{Ξ,Γ}(∀α<:F[α].τ,use_{Ξ,Γ}(σ))
 Ξ;Γ | Θ ⊢ e [σ] : τ[σ/α] | Δ ▷ Θ'
 ```
 
-The constraint `α:u⊧F` belongs to the type-formation context `Ξ`.
-A type argument must satisfy the named family. This rule introduces no
-general subtyping relation.
+The constraint `α:u⊧F` belongs to the type-formation context `Ξ`. A type argument must satisfy the named family. This rule introduces no general subtyping relation.
 
 ### II.8  Endpoint Control & Systems
 
@@ -783,26 +652,10 @@ general subtyping relation.
 
 The enclosing judgment fixes `Π`. At `T-JOIN` its witness identifies the payload operation used by `J-FAIL-MERGE`. A policy admitted for source use must preserve the payload relation at each admitted type instantiation. A judgment at an abstract type must have the corresponding policy evidence. Knowing only that its payload is unrestricted does not supply a merge. The class join on `Ctrl_cf` forgets failure payloads. [Policy admission](metatheory/sessions-outcomes.md#viii22--payload-join-and-source-witness)
 
-The four outcome introductions require `un(τ_e)`, exactly matching
-`form_{Ξ,Γ}(Outcome[τ_e])`. No outcome constructor can therefore derive an
-ill-formed payload index.
+The four outcome introductions require `un(τ_e)`, exactly matching `form_{Ξ,Γ}(Outcome[τ_e])`. No outcome constructor can therefore derive an ill-formed payload index.
 
-`T-POLICY-RETURN`, `T-POLICY-YIELD`, and `T-POLICY-BACKOFF` are the dedicated
-source-typing rules that discharge `Σ_iox`; every generic direct or staged
-handler admission excludes `ioxControlOp`. The premises of `T-POLICY-RETURN`
-type the clauses in `policyClauses(ReturnPolicy_{τ_e})`, the shallow policy
-that stops. Each stopped arm discharges its unused affine
-continuation only when its residual session transformer is `id_Σ`.
-The retry-policy definitions in `metatheory/sessions-outcomes.md` consume the deep
-continuation once in the `wouldBlock` arm and discharge it in the `errMore`
-arm. `LIFT-POLICY` retains `ψ_w` on resumption and requires `branchJoinΣ`
-across the return and operation clauses; the policy delimiter itself carries
-only `id_{out(ψ)}`. Their dedicated policy reductions
-recurse directly; `DEEP-FIX` remains restricted to source `handle`. No `Eff`
-computation is bound in `Γ`, and named policy forms do not elaborate through a
-generic handler rule before typing.
+`T-POLICY-RETURN`, `T-POLICY-YIELD`, and `T-POLICY-BACKOFF` are the dedicated source-typing rules that discharge `Σ_iox`; every generic direct or staged handler admission excludes `ioxControlOp`. The premises of `T-POLICY-RETURN` type the clauses in `policyClauses(ReturnPolicy_{τ_e})`, the shallow policy that stops. Each stopped arm discharges its unused affine continuation only when its residual session transformer is `id_Σ`. The retry-policy definitions in `metatheory/sessions-outcomes.md` consume the deep continuation once in the `wouldBlock` arm and discharge it in the `errMore` arm. `LIFT-POLICY` retains `ψ_w` on resumption and requires `branchJoinΣ` across the return and operation clauses; the policy delimiter itself carries only `id_{out(ψ)}`. Their dedicated policy reductions recurse directly; `DEEP-FIX` remains restricted to source `handle`. No `Eff` computation is bound in `Γ`, and named policy forms do not elaborate through a generic handler rule before typing.
 
 ## Companion Typing Surface
 
-The [coeffect typing rules](typing/coeffects.md) define §II.9, including
-contextual commands, comonad operations and observations at the runner boundary.
+The [coeffect typing rules](typing/coeffects.md) define §II.9, including contextual commands, comonad operations and observations at the runner boundary.

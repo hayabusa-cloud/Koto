@@ -1,0 +1,80 @@
+def onPass : Option Nat :=
+  if allows maximum then some newMachine.position else none
+
+theorem onPass_iff : onPass = some newMachine.position ↔
+    ∃ w u, Buffered.Run capacity start w u ∧ (localWord focus w).length = past.length ∧
+      allows (RoleGuard.pos w) = true := by
+  have address : onPass = some newMachine.position ↔
+      allows maximum = true := by
+    unfold onPass
+    cases h : allows maximum <;> simp
+  rw [address]
+  constructor
+  · exact fun pass => ⟨heldRun,_,checked_run (by decide),by decide,pass⟩
+  · rintro ⟨w,u,run,here,pass⟩
+    have safe : RoleGuard.Safe capacity start focus past.length before revised (RoleGuard.pos w) :=
+      (guardExact (lower := RoleGuard.pos w) (heldBound run here)).mp pass
+    apply (guardExact (lower := maximum) (fun _ => Nat.le_refl _)).mpr
+    intro z v path held observed
+    exact safe path held (fun i => Nat.le_trans (heldBound run here i) (observed i))
+
+def verdict := distinguish (fun j => cut.queues (j,focus)) before revised
+theorem snapshot : verdict.isNone = allows (RoleGuard.pos committed) := by
+  apply Bool.eq_iff_iff.mpr
+  rw [guardExact (lower := RoleGuard.pos committed) (heldBound reached rfl),
+    verdict,Option.isNone_iff_eq_none,indistinguishable_iff]
+  constructor
+  · intro ok w u run here seen
+    have ext := RoleGuard.extends_inbox seen focus past reference
+    have eq := RoleGuard.reconstruct run referenceRun referenceEnd focus
+    rw [samePast run here] at eq
+    unfold past at ext
+    rw [RoleGuard.reconstruct reached referenceRun referenceEnd] at ext
+    rw [← eq]
+    exact more_information ext ok
+  · exact fun safe => safe reached rfl (fun _ => Nat.le_refl _)
+
+theorem different {w} (found : verdict = some w) :
+    observe (fun j => cut.queues (j,focus)) before w ≠
+    observe (fun j => cut.queues (j,focus)) revised w := distinguishes found
+
+private theorem agreementAt {w u} (run : Buffered.Run capacity start w u)
+    (here : (localWord focus w).length = past.length) {lower : RoleGuard.Point initial.size}
+    (seen : Lifetime.Causal.Below lower (RoleGuard.pos w))
+    (pass : allows lower = true) :
+    ∀ i : Fin initial.size, Equivalent (fun j => u.queues (j,i))
+      (u.roles i) (replaceRole u.roles focus revised i) := by
+  have credible : Lifetime.Causal.Below lower maximum :=
+    fun i => Nat.le_trans (seen i) (heldBound run here i)
+  have agreement := (guardExact credible).mp pass run here seen
+  have live := ((run_iff ..).mp run).2.2 focus
+  rw [samePast run here] at live
+  have current : u.roles focus = before := Option.some.inj (live.symm.trans arrived.1)
+  intro i
+  by_cases eq : i = focus
+  · subst i; simpa [replaceRole,current] using agreement
+  · simp [Equivalent,replaceRole,eq]
+
+theorem installFromGuard {w u} (run : Buffered.Run capacity start w u)
+    (here : (localWord focus w).length = past.length) {lower : RoleGuard.Point initial.size}
+    (seen : Lifetime.Causal.Below lower (RoleGuard.pos w))
+    (pass : allows lower = true) :
+    RoleGuard.Preserves capacity capacity u ⟨replaceRole u.roles focus revised,u.queues⟩ :=
+  RoleGuard.install (agreementAt run here seen pass)
+
+theorem resizeFromGuard {w u} (run : Buffered.Run capacity start w u)
+    (here : (localWord focus w).length = past.length) {lower : RoleGuard.Point initial.size}
+    (seen : Lifetime.Causal.Below lower (RoleGuard.pos w))
+    (pass : allows lower = true) (next : Capacity) :
+    Fits next u.queues ∧
+      RoleGuard.Preserves capacity next u ⟨replaceRole u.roles focus revised,u.queues⟩ ↔
+      ∀ r, (∀ v, Reachable capacity u v → (v.queues r).length ≤ next r) ∧
+        (UnderPressure capacity u r → next r ≤ capacity r) :=
+  RoleGuard.placement_iff (run_fits run (fun _ => Nat.zero_le _)) (agreementAt run here seen pass)
+
+#koto_audit guardExact
+#koto_audit onPass_iff
+#koto_audit snapshot
+#koto_audit different
+#koto_audit installFromGuard
+#koto_audit resizeFromGuard

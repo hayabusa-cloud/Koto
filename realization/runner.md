@@ -2,23 +2,11 @@
 
 ## What the runner must preserve
 
-The staging rules specify the domains of `reify` and `reflect` and their
-round trips after normalization. The machine rules explain how the trampoline
-processes frames and decodes or resumes suspensions, including indexed ones.
+The staging rules specify the domains of `reify` and `reflect` and their round trips after normalization. The machine rules explain how the trampoline processes frames and decodes or resumes suspensions, including indexed ones.
 
-Resource transitions compose along a saved stack. To derive its session
-transition, apply the frames to the open computation in order. A handler
-delimiter preserves the resource row and interprets operations in its body.
-Installing a policy delimiter preserves both rows. A suspension records the resource transition,
-the session action, and the session transition for the action followed by the
-saved stack. Resumption is affine. Discard requires identity transitions or a
-named session abort under its stated premises.
+Resource transitions compose along a saved stack. To derive its session transition, apply the frames to the open computation in order. A handler delimiter preserves the resource row and interprets operations in its body. Installing a policy delimiter preserves both rows. A suspension records the resource transition, the session action, and the session transition for the action followed by the saved stack. Resumption is affine. Discard requires identity transitions or a named session abort under its stated premises.
 
-At the runtime boundary, `stepObserve` uses `Μ` to produce a frontier.
-`routeEvidence(D_run,D_route)` combines the runner step and its routing
-evidence. Only `q_out : R_out → Ctrl[E]` projects that evidence to endpoint
-control. Ownership, scheduling and the basis for a terminal result remain
-explicit.
+At the runtime boundary, `stepObserve` uses `Μ` to produce a frontier. `routeEvidence(D_run,D_route)` combines the runner step and its routing evidence. Only `q_out : R_out → Ctrl[E]` projects that evidence to endpoint control. Ownership, scheduling and the basis for a terminal result remain explicit.
 
 ## IV  REIFY / REFLECT
 
@@ -51,17 +39,9 @@ total_expr_domain iff
       reflect_{D_ξ}(ξ) ↦* m
 ```
 
-Staging evidence and source reduction are mutually inductive: only finite
-derivations are admitted. `T-REIFY` types a staging request; typing alone does
-not establish membership in `ReifyDomain_K`. Unrestricted recursion can
-prevent a request from producing any finite Expr representation.
+Staging evidence and source reduction are mutually inductive: only finite derivations are admitted. `T-REIFY` types a staging request; typing alone does not establish membership in `ReifyDomain_K`. Unrestricted recursion can prevent a request from producing any finite Expr representation.
 
-`total_reify_domain` is the preservation obligation for this admitted domain,
-not a normalization claim for every typed computation. Ordinary and certified
-session operations, handlers, and named policies have the images below when
-their construction premises hold. Every completed Expr constructor has an
-`F-*` clause. Residual effects remain named, and both directions retain the
-exact resource, coeffect, session, runner, temporal, and policy carriers.
+`total_reify_domain` is the preservation obligation for this admitted domain, not a normalization claim for every typed computation. Ordinary and certified session operations, handlers, and named policies have the images below when their construction premises hold. Every completed Expr constructor has an `F-*` clause. Residual effects remain named, and both directions retain the exact resource, coeffect, session, runner, temporal, and policy carriers.
 
 ### IV.1  Reify: Cont → Expr  (Defunctionalization)
 
@@ -89,16 +69,9 @@ reify(BackoffPolicy_{τ_e}(b,m))
   ↦ ExprBackoffPolicy_{τ_e}(b,ξ)                        (R-POLICY-BACKOFF)
 ```
 
-Each row containing `m` requires `(D_m,m) ⇓_stage ξ`; `R-THEN` also
-requires `(D_n,n) ⇓_stage ξ'`. These are construction premises, not source
-terms inserted into Expr fields. Certified `R-*-ADMIN` clauses preserve the
-same session derivation after surface elaboration.
+Each row containing `m` requires `(D_m,m) ⇓_stage ξ`; `R-THEN` also requires `(D_n,n) ⇓_stage ξ'`. These are construction premises, not source terms inserted into Expr fields. Certified `R-*-ADMIN` clauses preserve the same session derivation after surface elaboration.
 
-`ExprHandle` and `ExprHandleStep` are the typed deep and one-frontier
-representations. The three policy Expr forms are the typed images of the
-matching named policy computations. Their machine images are proof-indexed
-policy delimiters, not generic handler terms. Other forms reduce or elaborate
-before interpretation.
+`ExprHandle` and `ExprHandleStep` are the typed deep and one-frontier representations. The three policy Expr forms are the typed images of the matching named policy computations. Their machine images are proof-indexed policy delimiters, not generic handler terms. Other forms reduce or elaborate before interpretation.
 
 ### IV.2  Reflect: Expr → Cont  (Refunctionalization)
 
@@ -124,10 +97,7 @@ reflect(ExprBackoffPolicy_{τ_e}(b,ξ))
 reflect(ExprUnwind(ξ,φ))  ↦ bind (reflect ξ) (refun φ)      (F-UNWIND)
 ```
 
-In source execution, session proof indices remain through reification and erase
-only after the action enters the runner. Target emission has the separate
-`checkedSessionErase_{Ω,𝓗}` boundary of §VI.2. Ordinary `R-PERFORM` and
-`F-PERFORM` cannot forge an index.
+In source execution, session proof indices remain through reification and erase only after the action enters the runner. Target emission has the separate `checkedSessionErase_{Ω,𝓗}` boundary of §VI.2. Ordinary `R-PERFORM` and `F-PERFORM` cannot forge an index.
 
 ### IV.3  Defunctionalization / Refunctionalization
 
@@ -144,12 +114,7 @@ refun(ThenFrame(ξ))             = λ_. reflect ξ                    (RF-THEN)
 refun(UnwindFrame(u))           = λx. reflect(u x)                 (RF-UNWIND)
 ```
 
-`defun` and `refun` range only over continuation frames `φ_k`. `EffectFrame`
-is a suspension discriminator consumed by the machine and has no `refun` case.
-`DF-THEN` applies only to a constant continuation and never drops a computation.
-Use `DF-MAP` for its displayed shape, then `DF-THEN` when its witness is
-supplied; otherwise use `DF-BIND`. The fallback keeps `reify e` inside the
-function body and does not evaluate that body while constructing the frame.
+`defun` and `refun` range only over continuation frames `φ_k`. `EffectFrame` is a suspension discriminator consumed by the machine and has no `refun` case. `DF-THEN` applies only to a constant continuation and never drops a computation. Use `DF-MAP` for its displayed shape, then `DF-THEN` when its witness is supplied; otherwise use `DF-BIND`. The fallback keeps `reify e` inside the function body and does not evaluate that body while constructing the frame.
 
 ### IV.4  Roundtrip Identities
 
@@ -173,15 +138,7 @@ nf_E(ExprBackoffPolicy_{τ_e}(b,ξ))
   = ExprBackoffPolicy_{τ_e}(b,nf_E(ξ))
 ```
 
-`nf_E` and `nf_F` canonicalize Expr and frame structure. Flattening bind
-chains and removing return identities require the same `assocAdmissible` and
-`rightUnitAdmissible` witnesses as the source laws; normalization cannot
-erase a handler, policy, effect, ownership, or session boundary. `=` denotes
-definitional equality only after canonicalization. `≅` denotes observational
-equivalence:
-every closing handler/result context observes the same pure result, the
-same suspended operation boundary, and the same continuation behavior up
-to α-equivalence.
+`nf_E` and `nf_F` canonicalize Expr and frame structure. Flattening bind chains and removing return identities require the same `assocAdmissible` and `rightUnitAdmissible` witnesses as the source laws; normalization cannot erase a handler, policy, effect, ownership, or session boundary. `=` denotes definitional equality only after canonicalization. `≅` denotes observational equivalence: every closing handler/result context observes the same pure result, the same suspended operation boundary, and the same continuation behavior up to α-equivalence.
 
 ---
 
@@ -226,15 +183,7 @@ reflected(k_σ) a ↦ reflect(run(k_σ,a))
 observed(k_σ) (a,c') ↦ stepObserve(c',run(k_σ,a))
 ```
 
-A delimiter retains the `LIFT-HANDLE` or `LIFT-POLICY` derivation that created
-it. Let `D` type the open expression supplied to a stack. Write
-`frameDeriv(D,sf)` for the staged typing rule of the corresponding
-`plugStack` case with `D` as its body premise. For an ordinary frame, apply
-`T-EXPR-BIND`. For a handler, apply the deep or shallow handler rule to the
-actual body, specializing the stored clauses at its matching operation
-cuts. For a named policy, apply its stored rule with its stop and retry
-premises. Each application must type-check. The conclusion types the
-wrapped expression and retains its local operations for the next frame.
+A delimiter retains the `LIFT-HANDLE` or `LIFT-POLICY` derivation that created it. Let `D` type the open expression supplied to a stack. Write `frameDeriv(D,sf)` for the staged typing rule of the corresponding `plugStack` case with `D` as its body premise. For an ordinary frame, apply `T-EXPR-BIND`. For a handler, apply the deep or shallow handler rule to the actual body, specializing the stored clauses at its matching operation cuts. For a named policy, apply its stored rule with its stop and retry premises. Each application must type-check. The conclusion types the wrapped expression and retains its local operations for the next frame.
 
 ```text
 plugDeriv(D,[]) = D
@@ -247,14 +196,7 @@ stackSessCap([]) = id_Σ
 sessCap(k_σ) = stackSessCap(σ)
 ```
 
-The answer, its binding and the ambient frontiers come from `T-CAPTURE`.
-Keep the answer symbolic, including at an empty answer type. A handler can
-select a branch before resuming the next frame. Reading the session trace
-after applying the delimiter puts that selection where the peer sees it.
-Installing a policy preserves its output frontier and emits no session action.
-The interpreted body accounts for any session actions taken under it.
-Reflecting a resumption or moving it into an observation transfers its
-one-shot claim. The derivations are proof evidence. [Stack composition](../metatheory/properties.md#saved-stacks) · [Checked session criterion](../correspondence.md#session-order-across-a-handler)
+The answer, its binding and the ambient frontiers come from `T-CAPTURE`. Keep the answer symbolic, including at an empty answer type. A handler can select a branch before resuming the next frame. Reading the session trace after applying the delimiter puts that selection where the peer sees it. Installing a policy preserves its output frontier and emits no session action. The interpreted body accounts for any session actions taken under it. Reflecting a resumption or moving it into an observation transfers its one-shot claim. The derivations are proof evidence. [Stack composition](../metatheory/properties.md#saved-stacks) · [Checked session criterion](../correspondence.md#session-order-across-a-handler)
 
 ### V.1  Transitions  ⟨a_E, σ⟩ ⇒ ⟨a_E', σ'⟩
 
@@ -375,13 +317,7 @@ D derives the corresponding `T-EXPR-POLICY-BACKOFF` representation
   ⇒ ⟨ξ,BackoffPolicyDelimiter_D[τ_e](b)::σ⟩
 ```
 
-The operation's `opStep` and the stored continuation's `stackCap` compose into
-the whole suspension's `suspCap`. The session transformer `ψ` likewise belongs
-to the whole suspension. The stored continuation begins after the operation
-and therefore carries only `stackSessCap(σ)`. In particular, an empty stored stack has
-`sessCap(k_[])=id_Σ` while a session suspension still carries its nonidentity
-action transformer through `actionSessCap` and its composite through
-`suspSessCap`.
+The operation's `opStep` and the stored continuation's `stackCap` compose into the whole suspension's `suspCap`. The session transformer `ψ` likewise belongs to the whole suspension. The stored continuation begins after the operation and therefore carries only `stackSessCap(σ)`. In particular, an empty stored stack has `sessCap(k_[])=id_Σ` while a session suspension still carries its nonidentity action transformer through `actionSessCap` and its composite through `suspSessCap`.
 
 ### V.2  Frame Application
 
@@ -393,12 +329,7 @@ apply(ThenFrame(ξ'), v)        =  ξ'                     (A-THEN)
 apply(UnwindFrame(λx. a), v)   =  a[v/x]                   (A-UNWIND)
 ```
 
-`apply` is defined only on `φ_k`; `EffectFrame` is eliminated by suspension.
-Its result is in `Control_E`, not necessarily a completed `ξ`. `TM-ADMIN`
-evaluates the source application or staging request before an Expr transition
-uses its result. These steps allocate no runner memory and retain the frame's
-declared resource and session transformers. A diverging application produces
-no finite machine answer.
+`apply` is defined only on `φ_k`; `EffectFrame` is eliminated by suspension. Its result is in `Control_E`, not necessarily a completed `ξ`. `TM-ADMIN` evaluates the source application or staging request before an Expr transition uses its result. These steps allocate no runner memory and retain the frame's declared resource and session transformers. A diverging application produces no finite machine answer.
 
 ### V.3  Affine Suspension
 
@@ -422,11 +353,7 @@ consumed(s) ⇒ resume(s,a) undefined
               ∧ discard_d(s) idempotent for the same d        (TM-AFFINE)
 ```
 
-Every suspension exits through one resume, an identity resource/action/tail
-discard, or a named terminal session-abort disposition. Releasing target frame storage never
-consumes source `Θ` or `Σ`; those planes change only through the displayed
-identity or `SessionAbortWitness`. No frame chain may be abandoned or invoked
-twice.
+Every suspension exits through one resume, an identity resource/action/tail discard, or a named terminal session-abort disposition. Releasing target frame storage never consumes source `Θ` or `Σ`; those planes change only through the displayed identity or `SessionAbortWitness`. No frame chain may be abandoned or invoked twice.
 
 ### V.4  Effect-Delimiter Correspondence
 
@@ -447,21 +374,11 @@ reflect(run(k_{σ_i++[BackoffPolicyDelimiter_D[τ_e](b)]},a))
   ↦* BackoffPolicy_{τ_e}(b,reflect(run(k_{σ_i},a)))   (TM-POLICY-TAIL-BACKOFF)
 ```
 
-The nearest matching delimiter is removed before its clause runs. A deep
-continuation reinstalls that delimiter; a shallow continuation does not.
-The retry-policy `wouldBlock` continuation reinstalls its policy delimiter;
-every stopping policy arm removes only an identity resource/session prefix, as
-required by its source derivation. When no effect delimiter matches,
-`TM-SUSPEND` retains the entire mixed stack in `k_σ`, so every unhandled
-wrapper and the outer stack survive resumption.
-Generic delimiters cannot match `SessionOps` or `ioxControlOp`; indexed session
-actions and named iox policies therefore retain their dedicated semantics.
+The nearest matching delimiter is removed before its clause runs. A deep continuation reinstalls that delimiter; a shallow continuation does not. The retry-policy `wouldBlock` continuation reinstalls its policy delimiter; every stopping policy arm removes only an identity resource/session prefix, as required by its source derivation. When no effect delimiter matches, `TM-SUSPEND` retains the entire mixed stack in `k_σ`, so every unhandled wrapper and the outer stack survive resumption. Generic delimiters cannot match `SessionOps` or `ioxControlOp`; indexed session actions and named iox policies therefore retain their dedicated semantics.
 
 ### V.5  Suspension Observation Coalgebra
 
-For ambient context `τ_c`, result type `τ_a`, and visible row `Δ`, the contextual
-state is explicit in both completion branches. `stepObserve` exposes one Expr
-boundary as a finite, row-indexed frontier:
+For ambient context `τ_c`, result type `τ_a`, and visible row `Δ`, the contextual state is explicit in both completion branches. `stepObserve` exposes one Expr boundary as a finite, row-indexed frontier:
 
 ```text
 SuspensionView[τ_c,τ_a;Δ] =
@@ -507,17 +424,9 @@ resumeSusp(s,a,c')=f
 resumeTo(leq,indexed(j+1,s),x,c') ↦ indexAt(j,f)
 ```
 
-`resumePayload_R` is the checked eliminator supplied by the indexed boundary
-witness; `resumeSusp` invokes the stored affine continuation once. There is no
-reduction at index zero or at a non-extension world. The stored continuation
-carries its post-action resource transformer `cap(k)=stackCap(σ)` and session
-transformer `sessCap(k)=stackSessCap(σ)`. The enclosing pending suspension
-retains the complete operation-plus-tail resource transformer `suspCap(s)` and
-the action-plus-tail session transformer `suspSessCap(s)=ψ;sessCap(k)`.
+`resumePayload_R` is the checked eliminator supplied by the indexed boundary witness; `resumeSusp` invokes the stored affine continuation once. There is no reduction at index zero or at a non-extension world. The stored continuation carries its post-action resource transformer `cap(k)=stackCap(σ)` and session transformer `sessCap(k)=stackSessCap(σ)`. The enclosing pending suspension retains the complete operation-plus-tail resource transformer `suspCap(s)` and the action-plus-tail session transformer `suspSessCap(s)=ψ;sessCap(k)`.
 
-Host pair decoding is an explicit target boundary. The completed state is
-retained because it carries the final ambient context required by
-`checkCompletedRelation`:
+Host pair decoding is an explicit target boundary. The completed state is retained because it carries the final ambient context required by `checkCompletedRelation`:
 
 ```text
 decodePair(a,s) = done(a,s)    when completed(s)
@@ -527,32 +436,15 @@ decodeIndexed(a,s) = doneAt(a,s) when completed(s)
 decodeIndexed(z,s) = suspendAt(s) when pending(s)
 ```
 
-Each suspended branch ignores the host zero placeholder `z`; neither decoder
-interprets it as a completed `τ_a`.
+Each suspended branch ignores the host zero placeholder `z`; neither decoder interprets it as a completed `τ_a`.
 
-The coalgebra reveals one observable suspension step together with the precise
-ambient context that justified the observation. Policy still lives outside this
-carrier: `cove` exposes the step; `takt` chooses what to do next; `Μ` only
-materializes the finite frontier witness that lets the runner observe that step.
-Equivalently, `stepObserve` stays on the semantic "pattern" side, while the
-runner-supplied frontier witness belongs to the "matter" side of the run. The
-transition from `coalg_susp` to `⊢_Μ` is therefore a realization boundary, not
-an enrichment of source syntax.
+The coalgebra reveals one observable suspension step together with the precise ambient context that justified the observation. Policy still lives outside this carrier: `cove` exposes the step; `takt` chooses what to do next; `Μ` only materializes the finite frontier witness that lets the runner observe that step. Equivalently, `stepObserve` stays on the semantic "pattern" side, while the runner-supplied frontier witness belongs to the "matter" side of the run. The transition from `coalg_susp` to `⊢_Μ` is therefore a realization boundary, not an enrichment of source syntax.
 
-The local/environment bridge preserves the triple `(op, observe(c,p), k)`:
-`op` remains effect-row evidence in `Δ`, `observe(c,p)` remains ambient
-context evidence in `χ`, and `k` carries the explicit next environment
-parameter `τ_c`. A runner may materialize the visible frontier, but it cannot
-derive `op` from `χ`, derive `χ` from `op`, or update `τ_c` except through the
-continuation argument already exposed by the coalgebra.
+The local/environment bridge preserves the triple `(op, observe(c,p), k)`: `op` remains effect-row evidence in `Δ`, `observe(c,p)` remains ambient context evidence in `χ`, and `k` carries the explicit next environment parameter `τ_c`. A runner may materialize the visible frontier, but it cannot derive `op` from `χ`, derive `χ` from `op`, or update `τ_c` except through the continuation argument already exposed by the coalgebra.
 
 ### V.6  Runner Realization Boundary
 
-The suspension coalgebra is still semantic: it exposes the operation label, the
-ambient view, and the tail continuation. A concrete runner may materialize that
-frontier through finite observation memory, but this is a second judgment
-layered over the coalgebra rather than a change to `Δ`, `Θ`, or the modal
-plane.
+The suspension coalgebra is still semantic: it exposes the operation label, the ambient view, and the tail continuation. A concrete runner may materialize that frontier through finite observation memory, but this is a second judgment layered over the coalgebra rather than a change to `Δ`, `Θ`, or the modal plane.
 
 ```text
 frontier ::= done(v,completed(c)) | suspend(pending^ψ(op,obs,k))
@@ -587,20 +479,6 @@ liveSlab(μ,slab_m)     closeRunner_Μ(μ,slab_m)=μ'
 μ ; c ⊢_Μ stepObserveIndexed(c,n,ξ) ⇓ indexAt(n,f) ; μ'
 ```
 
-`MR-OPEN` occurs exactly once per runner: `q=0` selects the provider default
-and `q>0` requests capacity. Every suspension reuses the same live slab.
-`MR-CLOSE` occurs only at runner drain and is idempotent at the host boundary;
-individual operation completion or failure does not release the slab.
-`materialize_Μ` changes only the finite observation witness. The operation
-label, ambient observation, and continuation remain those given by
-`coalg_susp`, so `Μ` refines realization rather than source typing.
-`MR-ROUTE` is the only formation bridge from a realized frontier to `R_out`.
-`D_route` carries the named lineage, retry, terminality, and finalization
-proofs required by `Φ` and `Π`; it cannot be reconstructed from `Ctrl[E]`.
-This is the categorical shape we want: the coalgebra gives the semantic
-frontier, while the runner judgment chooses one concrete finite witness for a
-causal observation of that frontier. Resource/finalization laws stay with the
-runner boundary; effect rows, capabilities, and modalities stay in the source
-term.
+`MR-OPEN` occurs exactly once per runner: `q=0` selects the provider default and `q>0` requests capacity. Every suspension reuses the same live slab. `MR-CLOSE` occurs only at runner drain and is idempotent at the host boundary; individual operation completion or failure does not release the slab. `materialize_Μ` changes only the finite observation witness. The operation label, ambient observation, and continuation remain those given by `coalg_susp`, so `Μ` refines realization rather than source typing. `MR-ROUTE` is the only formation bridge from a realized frontier to `R_out`. `D_route` carries the named lineage, retry, terminality, and finalization proofs required by `Φ` and `Π`; it cannot be reconstructed from `Ctrl[E]`. This is the categorical shape we want: the coalgebra gives the semantic frontier, while the runner judgment chooses one concrete finite witness for a causal observation of that frontier. Resource/finalization laws stay with the runner boundary; effect rows, capabilities, and modalities stay in the source term.
 
 ---

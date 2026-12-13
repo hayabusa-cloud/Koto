@@ -4,9 +4,7 @@ These signatures are part of the [source grammar](../syntax.md).
 
 ## Reading an operation signature
 
-A resource operation must specify its ownership flow for every admitted
-input. The resource row `Θ` records all ownership. If an endpoint transfers a
-resource to its peer, its session must declare that delegation explicitly.
+A resource operation must specify its ownership flow for every admitted input. The resource row `Θ` records all ownership. If an endpoint transfers a resource to its peer, its session must declare that delegation explicitly.
 
 ## I.14  Effect Signatures
 
@@ -83,15 +81,9 @@ resource to its peer, its session must declare that delegation explicitly.
 Outcome[τ_e] = { ok, wouldBlock, errMore } ∪ { fail(e) | e : τ_e }
 ```
 
-Signature parameters are formed before row construction. `Σ_iox` requires
-`un(τ_a)`, `Σ_state` requires `un(τ)`, `Σ_error` and `Σ_copy` require
-`un(τ_e)`, and `Σ_cove` requires `un(τ_c)`. Session payloads may be affine or
-linear only through the explicit delegation ledger below.
+Signature parameters are formed before row construction. `Σ_iox` requires `un(τ_a)`, `Σ_state` requires `un(τ)`, `Σ_error` and `Σ_copy` require `un(τ_e)`, and `Σ_cove` requires `un(τ_c)`. Session payloads may be affine or linear only through the explicit delegation ledger below.
 
-Rows classify operations; they do not own resources. Any signature mentioning
-`R[κ]` describes how an operation transforms owned capabilities in `Θ`: acquire
-extends `Θ`, release contracts `Θ`, thread-through preserves it modulo
-reordering, and observation returns `Shadow[κ]` without changing ownership.
+Rows classify operations; they do not own resources. Any signature mentioning `R[κ]` describes how an operation transforms owned capabilities in `Θ`: acquire extends `Θ`, release contracts `Θ`, thread-through preserves it modulo reordering, and observation returns `Shadow[κ]` without changing ownership.
 
 Resource-bearing operations have a total ownership ledger:
 
@@ -162,13 +154,4 @@ opStep(op,v,Θ_r,Θ') iff
   ∧ resultResources(op) ∩ resident(Θ') = ∅
 ```
 
-`Θ_r` is the residual row after typing the operation argument. `opStep`
-preserves that row; parameter and result authorities remain carried by the
-request and result while `resourceFlow` accounts their lineages. `thread`
-returns the same authority lineage, `fresh` creates a disjoint new lineage,
-`consume` removes a lineage, `conditional` names every outcome-indexed branch,
-and `delegate` transfers authority through `sessionFlow`. No result resource
-may also remain resident in `Θ'`. For `ring::RingComplete`, the admitted
-conditional domain is `matchedPending(p₃,obs)`: `terminalCQE` consumes `p₃`,
-and its nonterminal complement threads `p₃` to `r₃`. A raw unmatched CQE is
-runner evidence only, not a `ring::RingComplete` result.
+`Θ_r` is the residual row after typing the operation argument. `opStep` preserves that row; parameter and result authorities remain carried by the request and result while `resourceFlow` accounts their lineages. `thread` returns the same authority lineage, `fresh` creates a disjoint new lineage, `consume` removes a lineage, `conditional` names every outcome-indexed branch, and `delegate` transfers authority through `sessionFlow`. No result resource may also remain resident in `Θ'`. For `ring::RingComplete`, the admitted conditional domain is `matchedPending(p₃,obs)`: `terminalCQE` consumes `p₃`, and its nonterminal complement threads `p₃` to `r₃`. A raw unmatched CQE is runner evidence only, not a `ring::RingComplete` result.

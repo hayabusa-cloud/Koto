@@ -1,0 +1,10 @@
+role Keeper {
+  session !Bool.?Bool.repeat;
+  start React(false, false);
+  state React(last: Bool, scored: Bool) {
+    let left = select(scored, !last, last);
+    send left;
+    recv Bool as goal;
+    become React(left, goal);
+  }
+}

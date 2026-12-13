@@ -28,24 +28,28 @@ func writeTurns(b *strings.Builder, name string, turns []fifoTurn) {
 	b.WriteString("]\n")
 }
 
-func fifoCertificate(net network, width int, best, blocked fifoRun) string {
+func fifoCertificate(net network, width int, best, blocked fifoRun, recurring []*lang.Role) string {
 	var b strings.Builder
 	b.WriteString("import Proof\nopen Koto Koto.Link Koto.Link.Buffered\nnamespace Koto.FIFOCertificate\nset_option maxRecDepth 16384\nset_option maxHeartbeats 4000000\n")
 	writeTurns(&b, "history", best.turns)
-	for i, r := range net.endpoints {
-		writeRole(&b, i, r, &best.returns[i])
-		fmt.Fprintf(&b, "def row%[1]d := localWord %[1]d history\ntheorem reached%[1]d : replayPorts start%[1]d row%[1]d = some end%[1]d := by decide\n", i)
-		fmt.Fprintf(&b, "theorem returned%[1]d : ∃ p env, Surface.Run ⟨src%[1]d, [], start%[1]d.state⟩ (row%[1]d.map Port.reply) ⟨p, env, ⟨[], none⟩⟩ ∧ Surface.Returns p env %[2]s := Buffered.source_return specialized%[1]d reached%[1]d\n", i, lang.LeanValue(best.returns[i]))
-		fmt.Fprintf(&b, "theorem target%[1]d {code : Branch.Code} (rep : Branch.Represents code 0 start%[1]d.program) : ∃ pc, Branch.MachineRun code ⟨0, start%[1]d.state⟩ (row%[1]d.map Port.reply) ⟨pc, end%[1]d.state⟩ ∧ Branch.Represents code pc end%[1]d.program := (Buffered.source_run reached%[1]d).machine_run rep\n", i)
-		if r.Image != nil {
-			fmt.Fprintf(&b, "def image%d : Branch.Code := %s\n", i, r.Program.LeanCode(r.Image))
-			fmt.Fprintf(&b, "theorem imageRun%[1]d : ∃ pc, Branch.MachineRun image%[1]d ⟨0, start%[1]d.state⟩ (row%[1]d.map Port.reply) ⟨pc, end%[1]d.state⟩ ∧ Branch.Represents image%[1]d pc end%[1]d.program := @target%[1]d image%[1]d (Branch.matchCode_sound (by decide))\n#print axioms imageRun%[1]d\n", i)
+	if recurring != nil {
+		writeRecurringNetwork(&b, net, recurring)
+	} else {
+		for i, r := range net.endpoints {
+			writeRole(&b, i, r, &best.returns[i])
+			fmt.Fprintf(&b, "def row%[1]d := localWord %[1]d history\ntheorem reached%[1]d : replayPorts start%[1]d row%[1]d = some end%[1]d := by decide\n", i)
+			fmt.Fprintf(&b, "theorem returned%[1]d : ∃ p env, Surface.Run ⟨src%[1]d, [], start%[1]d.state⟩ (row%[1]d.map Port.reply) ⟨p, env, ⟨[], none⟩⟩ ∧ Surface.Returns p env %[2]s := Buffered.source_return specialized%[1]d reached%[1]d\n", i, lang.LeanValue(best.returns[i]))
+			fmt.Fprintf(&b, "theorem target%[1]d {code : Branch.Code} (rep : Branch.Represents code 0 start%[1]d.program) : ∃ pc, Branch.MachineRun code ⟨0, start%[1]d.state⟩ (row%[1]d.map Port.reply) ⟨pc, end%[1]d.state⟩ ∧ Branch.Represents code pc end%[1]d.program := (Buffered.source_run reached%[1]d).machine_run rep\n", i)
+			if r.Image != nil {
+				fmt.Fprintf(&b, "def image%d : Branch.Code := %s\n", i, r.Program.LeanCode(r.Image))
+				fmt.Fprintf(&b, "theorem imageRun%[1]d : ∃ pc, Branch.MachineRun image%[1]d ⟨0, start%[1]d.state⟩ (row%[1]d.map Port.reply) ⟨pc, end%[1]d.state⟩ ∧ Branch.Represents image%[1]d pc end%[1]d.program := @target%[1]d image%[1]d (Branch.matchCode_sound (by decide))\n#print axioms imageRun%[1]d\n", i)
+			}
 		}
+		if net.wiring != nil {
+			writeWiringProof(&b, net.roles, *net.wiring)
+		}
+		writeNetworks(&b, len(net.roles), true)
 	}
-	if net.wiring != nil {
-		writeWiringProof(&b, net.roles, *net.wiring)
-	}
-	writeNetworks(&b, len(net.roles), true)
 	fmt.Fprintf(&b, "def minimum : Nat := %d\n", width)
 	b.WriteString(`abbrev capacity : Capacity := fun _ => minimum
 def start : Room initial.size := ⟨startNetwork, empty⟩
@@ -87,6 +91,14 @@ theorem least (b : Nat) : CanReturn (fun _ => b) start ↔ minimum ≤ b :=
 `)
 	} else {
 		b.WriteString("theorem least (b : Nat) : CanReturn (fun _ => b) start ↔ minimum ≤ b := minimum_uniform completes (fun h => (Nat.not_lt_zero _ h).elim) b\n")
+	}
+	if recurring != nil {
+		b.WriteString(`theorem rounds (b k : Nat) :
+    (∃ h, Role.FIFO.Executes (fun _ => b) team (k+1) h) ↔ minimum ≤ b :=
+  (Role.FIFO.horizon_iff checkedTeam k).trans (least b)
+#print axioms rounds
+`)
+		writeRepeatedPlan(&b, "capacity", "")
 	}
 	b.WriteString("#print axioms composed\n#print axioms least\n#print axioms possible\n#print axioms reachableCut\n#print axioms checkCut\n#print axioms change\nend Koto.FIFOCertificate\n")
 	return b.String()

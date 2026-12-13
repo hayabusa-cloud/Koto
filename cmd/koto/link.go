@@ -21,11 +21,16 @@ func linkEndpoints(args []string) error {
 	flags := flag.NewFlagSet("link", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	proof := flags.Bool("emit-lean", false, "print the checked Lean certificate instead of the JSON result")
+	discover := flags.String("discover", "", "check peer discovery under arrivals and departures for one communicating pair")
+	applied := flags.String("applied", "", "check visible changes against the selected handoff and list enabled changes")
+	recurring := flags.Bool("repeat", false, "link recurring roles synchronously or with -fifo, -placements or -pool")
+	pool := flags.String("pool", "", "derive optimal bit admissions from a shared slot budget, history and paused roles")
+	local := flags.Bool("local", false, "emit the checked local admission plan for -pool")
 	calls := flags.String("calls", "", "check completed host poll histories against a linked rendezvous execution")
 	fifo := flags.Bool("fifo", false, "derive the least uniform FIFO capacity for a complete execution")
 	placements := flags.Bool("placements", false, "derive every minimal allocation of directed FIFO slots")
 	resize := flags.String("resize", "", "derive safe FIFO widths at a cut, with optional progress thresholds for one layout or every width")
-	replace := flags.String("replace", "", "check a role change at a FIFO cut using the named sender reports")
+	replace := flags.String("replace", "", "check a role change using named reports or derive its progress guard")
 	timeout := flags.Duration("timeout", 2*time.Minute, "proof-checking timeout")
 	if err := flags.Parse(args); err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
@@ -41,6 +46,84 @@ func linkEndpoints(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
+	var discovery, replay bool
+	flags.Visit(func(f *flag.Flag) {
+		discovery = discovery || f.Name == "discover"
+		replay = replay || f.Name == "applied"
+	})
+	if replay && (*applied == "" || !discovery) {
+		return fmt.Errorf("-applied requires an event log and -discover")
+	}
+	if discovery {
+		if *discover == "" || *recurring || *local || *pool != "" || *replace != "" || *resize != "" || *calls != "" || *fifo || *placements {
+			return fmt.Errorf("-discover requires a policy and its own link invocation")
+		}
+		report, certificate, err := link.PrepareDiscovery(flags.Arg(0), *discover, *applied)
+		if err != nil {
+			return err
+		}
+		report.Proof, err = verify.CheckDiscovery(ctx, certificate, flags.Arg(0), *discover, *applied)
+		if err != nil {
+			return err
+		}
+		return writeLink(certificate, &report, *proof)
+	}
+	if *local && *pool == "" {
+		return fmt.Errorf("-local requires -repeat -pool")
+	}
+	if *pool != "" {
+		if !*recurring || *replace != "" || *resize != "" || *calls != "" || *fifo || *placements {
+			return fmt.Errorf("-pool requires -repeat with no other link modes")
+		}
+		report, certificate, err := link.PreparePool(ctx, flags.Arg(0), *pool)
+		if err != nil {
+			return err
+		}
+		if *local && report.Threshold == nil {
+			if _, err := verify.Check(ctx, certificate); err != nil {
+				return err
+			}
+			return fmt.Errorf("no local plan preserves progress even with exact queue depth (omit -local to inspect the obstruction)%s", report.LocalHint())
+		}
+		if *local && !*proof {
+			plan, evidence, err := verify.RenderPoolPlan(ctx, certificate)
+			if err != nil {
+				return err
+			}
+			return writeJSON(struct {
+				Format       string               `json:"format"`
+				Participants []link.Input         `json:"participants"`
+				Routes       []link.DirectedRoute `json:"routes"`
+				Plan         json.RawMessage      `json:"plan"`
+				Proof        verify.Evidence      `json:"proof"`
+			}{"koto/pool-local/1", report.Participants, report.Routes, plan, evidence})
+		}
+		return printLink(ctx, certificate, &report, &report.Proof, *proof)
+	}
+	if *recurring {
+		if *replace != "" || *resize != "" || *calls != "" || (*fifo && *placements) {
+			return fmt.Errorf("-repeat accepts at most one of -fifo and -placements, with no other link modes")
+		}
+		if *fifo {
+			report, certificate, err := link.PrepareRecurringFIFO(flags.Arg(0))
+			if err != nil {
+				return err
+			}
+			return printLink(ctx, certificate, &report, &report.Proof, *proof)
+		}
+		if *placements {
+			report, certificate, err := link.PrepareRecurringPlacements(ctx, flags.Arg(0))
+			if err != nil {
+				return err
+			}
+			return printLink(ctx, certificate, &report, &report.Proof, *proof)
+		}
+		report, certificate, err := link.PrepareRecurring(flags.Arg(0))
+		if err != nil {
+			return err
+		}
+		return printLink(ctx, certificate, &report, &report.Proof, *proof)
+	}
 	if *replace != "" {
 		if *calls != "" || *fifo || *placements || *resize != "" {
 			return fmt.Errorf("-replace requires its own link invocation")
@@ -127,10 +210,14 @@ func printLink(ctx context.Context, certificate string, report any, evidence *ve
 	if err != nil {
 		return err
 	}
+	*evidence = checked
+	return writeLink(certificate, report, emitLean)
+}
+
+func writeLink(certificate string, report any, emitLean bool) error {
 	if emitLean {
-		_, err = fmt.Fprint(os.Stdout, certificate)
+		_, err := fmt.Fprint(os.Stdout, certificate)
 		return err
 	}
-	*evidence = checked
 	return writeJSON(report)
 }

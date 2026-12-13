@@ -9,8 +9,7 @@
 | [RFC 9000 §16](https://www.rfc-editor.org/rfc/rfc9000.html#section-16), QUIC variable-length integers | The two high bits of the first byte select the field width. The remaining bits encode the value in network byte order. |
 | [RFC 9221 §3](https://www.rfc-editor.org/rfc/rfc9221.html#section-3), QUIC DATAGRAM, March 2022 | Negotiated datagram support requires its own admitted protocol contract |
 
-These standards supply protocol requirements. A particular model must name
-the supported subset and host/peer premises before importing any result.
+These standards supply protocol requirements. A particular model must name the supported subset and host/peer premises before importing any result.
 
 <a id="operations-reviewed"></a>
 

@@ -1,0 +1,13 @@
+role Board {
+  session ?Bool.?Bool.?Bool.?Bool.?Bool.repeat;
+  start Score(false, true);
+  state Score(last: Bool, clean: Bool) {
+    recv Bool as first;
+    recv Bool as before;
+    recv Bool as middle;
+    recv Bool as third;
+    recv Bool as after;
+    let triple = (first == last) && (middle != last) && (third == last);
+    become Score(after, clean && triple && (before == last) && (after != last));
+  }
+}

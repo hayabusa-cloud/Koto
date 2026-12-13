@@ -544,20 +544,15 @@ func TestWholeLibraryAudit(t *testing.T) {
 			build(t, tc.want)
 		})
 	}
-	if err := os.WriteFile(filepath.Join(dir, "Proof/Examples.lean"), original, 0600); err != nil {
-		t.Fatal(err)
-	}
-	preservation, err := fs.ReadFile(inputs, "Proof/Preservation.lean")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Mutate a required theorem in the examples so each rejection only
+	// rebuilds that module, the umbrella import and the audit.
 	for _, tc := range []struct{ name, replacement, want string }{
-		{"missing required theorem", "theorem removed_control_progress", "Unknown constant"},
-		{"non theorem", "set_option linter.defProp false in\ndef control_does_not_determine_progress", "Required proof is missing or is not a theorem"},
+		{"missing required theorem", "theorem removed_double_release", "Unknown constant"},
+		{"non theorem", "set_option linter.defProp false in\ndef double_release_rejected", "Required proof is missing or is not a theorem"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			changed := strings.Replace(string(preservation), "theorem control_does_not_determine_progress", tc.replacement, 1)
-			if err := os.WriteFile(filepath.Join(dir, "Proof/Preservation.lean"), []byte(changed), 0600); err != nil {
+			changed := strings.Replace(string(original), "theorem double_release_rejected", tc.replacement, 1)
+			if err := os.WriteFile(filepath.Join(dir, "Proof/Examples.lean"), []byte(changed), 0600); err != nil {
 				t.Fatal(err)
 			}
 			build(t, tc.want)

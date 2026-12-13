@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 
+	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/verify"
 )
 
@@ -35,6 +36,7 @@ type PlacementReport struct {
 	Routes       []DirectedRoute `json:"routes"`
 	Allocations  [][]int         `json:"minimal_allocations"`
 	Requirements [][]Requirement `json:"requirements"`
+	Schedules    [][]Turn        `json:"schedules,omitempty"`
 	Proof        verify.Evidence `json:"proof"`
 }
 
@@ -146,6 +148,10 @@ func PreparePlacements(ctx context.Context, path string) (PlacementReport, strin
 	if err != nil {
 		return PlacementReport{}, "", err
 	}
+	return net.placements(ctx, nil)
+}
+
+func (net network) placements(ctx context.Context, recurring []*lang.Role) (PlacementReport, string, error) {
 	l := layout(net)
 	report := PlacementReport{
 		Format: "koto/fifo-placements/1", Routes: make([]DirectedRoute, 0, len(l.edges)),
@@ -192,6 +198,12 @@ search:
 			continue search
 		}
 		// An empty allocation frontier is itself a certified impossibility.
-		return report, placementCertificate(net, l, report, successes, failures), nil
+		if recurring != nil {
+			report.Format = "koto/recurring-placements/1"
+			for _, run := range successes {
+				report.Schedules = append(report.Schedules, net.bitSchedule(run))
+			}
+		}
+		return report, placementCertificate(net, l, report, successes, failures, recurring), nil
 	}
 }

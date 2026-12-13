@@ -1,8 +1,8 @@
 # Koto Repository Index
 
-Start with the [compiler guide](compiler.md) to build a finite program, or the
-[overview](KOTO.md) and [kernel](kernel.md) to study the calculus. The
-[correspondence](correspondence.md) identifies which claims are mechanized.
+Start with the [penalty kick](README.md#a-two-player-penalty-kick) for a single round or [follow the keeper](KOTO.md#from-one-kick-to-a-match) across a match. To see how a local contract constrains a host, [trace a buffer through a release](intake.md#follow-a-buffer-through-an-exchange).
+
+The [kernel](kernel.md) defines the calculus. The [proof correspondence](correspondence.md) links claims to Lean declarations and lists their assumptions. The [acceptance guide](validation.md) explains how to run the checks.
 
 ## Specification
 
@@ -29,6 +29,12 @@ Start with the [compiler guide](compiler.md) to build a finite program, or the
 | [Using Koto](intake.md) | Modeling procedure and target correspondence |
 | [Developer tools](tooling.md) | Build standalone commands, format source, diagnose tools, and consume JSON results |
 | [Compiler](compiler.md) | Source grammar, CLI, concrete Go bindings, certificates, and trust boundary |
+| [Peer discovery](realization/discovery.md) | Derive [which changes have to wait](realization/discovery.md#which-changes-have-to-wait) and [check the order the host applied](realization/discovery.md#did-the-host-follow-the-plan) |
+| [Recurring roles](realization/roles.md) | Named states, finite data, invariants, synchronous turns and live replacement |
+| [Live role changes](realization/role-guards.md) | Derive when a replacement is safe, which participants must report and which FIFO sizes remain valid |
+| [Compiling a change into branches](realization/role-branches.md) | Ask only the next relevant participant and verify the order and cost of the tests |
+| [Retaining local reports](realization/retained-reports.md) | Decide what a site can forget before the next revision or change of partner |
+| [Replanning a round](realization/exchanges.md) | How later exchanges determine what to save and when to ask again |
 | [Validation](validation.md) | Standalone acceptance, prerequisites, and static checks |
 | [Request lifetimes](realization/lifetime.md) | Checked loan ledger, terminal-event necessity, copied completion batches and urex correspondence |
 | [Release across lanes](realization/retirement.md) | Derive the required progress of each lender, a minimum-read check and its residual after handoff |

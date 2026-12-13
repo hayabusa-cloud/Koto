@@ -10,5 +10,7 @@
 | [Request lifetimes](lifetimes.md) | Linux completion flags, urex context retirement and the identity of copied notices |
 | [Release order](release-order.md) | Event order, transition independence, safe reclamation, progress frontiers and terminal evidence |
 | [Causal observations](causality.md) | Consistent cuts, predicate detection, instance complexity and set-cover selection |
+| [Local reports](reports.md) | Independent encodings, constrained inputs, delayed reports, optional participants, precedence, live transfer and signal placement |
+| [Memory during a change](role-memory.md) | Future observations, delayed questions, deterministic tables and the scope of a local update |
 
 Retain only verified provenance needed to interpret a specification claim: source identity and version, supported claim, assumptions, and Koto plane mapping. Prefer primary papers, standards, official documentation, and source artifacts. External sources do not override local definitions; keep design rationale in [notes](../notes/INDEX.md) and index each source record here.

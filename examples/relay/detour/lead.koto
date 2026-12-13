@@ -1,0 +1,10 @@
+role Lead {
+  session !Bool.!Bool.!Bool.repeat;
+  start Mark(true);
+  state Mark(left: Bool) {
+    send left;
+    send left;
+    send !left;
+    become Mark(!left);
+  }
+}

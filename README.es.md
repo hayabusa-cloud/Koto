@@ -9,11 +9,11 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **Español** | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Una creadora añade un penalti a un mundo compartido. El delantero y el portero eligen un lado cada uno. Las dos pantallas deben mostrar el mismo resultado, incluso si más adelante cambia la regla que decide el gol.
+Koto es un lenguaje de programación de sistemas para interacciones multijugador. Cada participante se programa por separado. Su programa, llamado *extremo del protocolo*, describe los mensajes que intercambia y los recursos a su cargo.
 
-Koto es un lenguaje de programación de sistemas que permite escribir por separado la parte de cada participante. Un *extremo del protocolo* describe los mensajes que intercambia y los recursos a su cargo. La regla del gol se escribe en el árbitro. Cada jugador envía su elección y espera el veredicto.
+Imagina que añades un penalti a un mundo compartido. El delantero y el portero eligen un lado cada uno. Las dos pantallas deben mostrar el mismo resultado, aunque cambies la regla que decide el gol. Escribe la regla una sola vez en el árbitro y envía su veredicto a ambos jugadores.
 
-Puedes comprobar cada extremo por separado y enlazar los tres para ver qué recibe cada jugador. La representación intermedia (IR) portable que usas para probar la jugada también sirve para generar el árbitro de un servidor Go con el entorno de ejecución de `code.hybscloud.com` y el delantero de un cliente web. [Probar el penalti](#un-penalti-entre-dos-jugadores) · [Trabajar con un agente de programación](#trabajar-con-un-agente-de-programación)
+Comprueba cada extremo por separado y enlaza los tres para ver qué recibe cada jugador. Koto permite exportar los programas comprobados como grafos de instrucciones portátiles, su representación intermedia (IR). Los mismos grafos sirven para generar el árbitro de un servidor Go con el entorno de ejecución de `code.hybscloud.com` y el delantero de un cliente web. [Probar el penalti](#un-penalti-entre-dos-jugadores) · [Trabajar con un agente de programación](#trabajar-con-un-agente-de-programación)
 
 ## Instalación
 
@@ -33,7 +33,7 @@ GOWORK=off go install ./cmd/koto ./cmd/koto-validate
 
 Si vas a comprobar varias versiones de un programa, ejecuta `export LAKE_ARTIFACT_CACHE=true` en la terminal. Lake podrá reutilizar la biblioteca de pruebas ya compilada. Lean comprobará el certificado de cada versión.
 
-Para conectar un servidor Go a la red, añade `code.hybscloud.com/urex` al módulo del servidor. Su entorno de ejecución io_uring funciona con Go estándar; Atomix Go es opcional si buscas el máximo rendimiento. Se requiere Linux 6.18 o posterior. [Instalar el entorno de ejecución](AGENTS.md#install-the-host-runtime) · [Paquetes de E/S para Go](https://code.hybscloud.com/)
+Para conectar un servidor Go a la red, añade `code.hybscloud.com/urex` a su módulo. Necesita Linux 6.18 o posterior con io_uring habilitado. Funciona con Go estándar. Atomix Go es opcional. [Instalar el entorno de ejecución](AGENTS.md#install-the-host-runtime) · [Paquetes de E/S para Go](https://code.hybscloud.com/)
 
 ## Un penalti entre dos jugadores
 
@@ -50,7 +50,13 @@ close;
 return goal;
 ```
 
-Lee la primera línea desde el punto de vista del árbitro. `?Bool` indica que recibe un booleano, `!Bool` que envía uno y `end` que ya puede cerrar la sesión. Si el delantero tira a la izquierda y el portero se lanza a la derecha, al enlazar los tres programas aparecen cuatro mensajes. [Definición de la ronda](examples/penalty-kick/round.json)
+Lee la primera línea desde el punto de vista del árbitro. `?Bool` indica que recibe un booleano, `!Bool` que envía uno y `end` que ya puede cerrar la sesión. Desde la raíz del repositorio de Koto, enlaza a los tres participantes de la [jugada de ejemplo](examples/penalty-kick/round.json).
+
+```sh
+koto link -timeout 30m examples/penalty-kick/round.json
+```
+
+El delantero tira a la izquierda y el portero se lanza a la derecha. El campo `messages` recoge los cuatro pasos de la jugada.
 
 | Mensaje | Valor | En el campo |
 | --- | --- | --- |
@@ -88,16 +94,18 @@ El informe indica `Bool` en `result_type` y `false` en `residual.HasSession`. El
 
 ### Probar un gol y una parada
 
-Guarda los dos archivos de los jugadores que describe la guía, `left.koto` y `right.koto`. Exporta el árbitro y el delantero para probar la jugada con los mismos grafos que después compilarás para el servidor y el navegador. Cada `.kir` tiene un archivo `.proof.lean` que permite contrastar el grafo con el código fuente.
+Guarda el jugador de la guía como `left.koto`. Exporta el árbitro y el delantero. Después, copia el programa del jugador y cambia la dirección para que el portero se lance a la derecha. Conserva cada grafo `.kir` junto a su archivo `.proof.lean`.
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
 koto ir -o striker.kir left.koto
+sed 's/send true;/send false;/' left.koto > right.koto
 ```
 
-Usa el archivo `round.json` de la guía para el gol. El árbitro ya apunta a `referee.kir`. Asigna `striker.kir` al campo `source` del delantero y deja al portero en `right.koto`. Para probar la parada, copia el archivo como `save.json` y cambia únicamente el `source` del portero a `left.koto` en esa copia.
+Guarda `round.json` tal como aparece en la guía. Combina los dos grafos con `right.koto` para el portero. Para probar una parada, cambia solo al portero en una segunda alineación.
 
 ```sh
+sed 's/right[.]koto/left.koto/' round.json > save.json
 koto link round.json
 koto link save.json
 ```
@@ -111,7 +119,7 @@ Las dos últimas entradas de cada lista `messages` muestran la respuesta que rec
 
 Prueba a poner `let goal = true;` en el árbitro. La sesión sigue pasando la comprobación. Vuelve a exportar el árbitro y a probar las dos jugadas. Ahora, incluso en `save.json`, ambos jugadores ven un gol. Restablece `shotLeft != diveLeft`, exporta el árbitro de nuevo y comprueba la parada.
 
-### Generar el servidor y el cliente
+### Generar el código del servidor y del cliente
 
 Una vez que ambas jugadas dan el resultado esperado, contrasta los grafos guardados y sus pruebas con los dos archivos fuente. Genera cada programa a partir del grafo que figura en la ronda.
 
@@ -128,7 +136,7 @@ En `endpoint`, el paquete Go que acabas de generar, `KotoOffer` le indica al ser
 
 En el navegador, carga `striker.wasm` o importa el JavaScript compilado a partir de `striker.ts`. Cuando llegue la respuesta del árbitro, pásasela al jugador y muestra el veredicto que devuelva. Para un cliente nativo, `.cs` genera código C# y `.hpp` una cabecera C++17. [Destinos para el cliente](examples/penalty-kick/README.md#compile-the-striker-for-a-client)
 
-El siguiente ejemplo ejecuta la jugada en WebAssembly. Ejecútalo, al igual que los demás ejemplos, desde la raíz de una copia del repositorio de Koto. [Guía de herramientas](tooling.md)
+Ejecuta los ejemplos que siguen desde la raíz del repositorio de Koto. El primero usa WebAssembly para cambiar de delantero durante el penalti. [Guía de herramientas](tooling.md)
 
 ## Cambiar el programa de un jugador durante la ronda
 
@@ -163,6 +171,16 @@ save: kept original, returned false
 
 Las dos primeras ejecuciones reproducen el mismo gol. Cuando se informa de que la cola contiene `true`, se puede cambiar el programa del delantero. Si el valor sigue sin conocerse, el programa debe poder responder a cualquiera de los dos veredictos. Un `false` exige conservar el delantero original, ya que el de práctica devolvería `true` en una parada.
 
+## Jugar una tanda de penaltis
+
+¿Qué pasa si cada jugador recuerda el último tiro? El [portero](examples/penalty-kick/series/keeper.koto) cambia de lado tras un gol. El [delantero](examples/penalty-kick/series/striker.koto) cambia de lado tras una parada. Ninguno cuenta los tiros.
+
+```sh
+koto link -repeat examples/penalty-kick/series/series.json
+```
+
+Fíjate en el campo `period`. Tras un gol, una parada, otro gol y otra parada, los tres participantes vuelven a sus instrucciones iniciales. A partir de ahí puede repetirse la [serie](realization/roles.md). En [Beacon](examples/beacon/README.md), el árbitro recuerda quién ganó. Si el ganador vuelve a reclamar el premio, recibe el comprobante original.
+
 ## Conectar una sala multijugador
 
 El mismo procedimiento sirve para una sala de ocho jugadores que votan si empieza la partida. Seis mesas combinan los votos por parejas y el árbitro comunica la decisión a todas las ramas del árbol. La descripción de la sala fija algunos interlocutores y deja que Koto deduzca los demás. Ejecuta una sala y compara sus mensajes y valores de retorno con la predicción del enlazador. [Descripción de la sala](examples/lobby/inferred.json) · [Árbitro](examples/lobby/referee/role.koto)
@@ -183,9 +201,19 @@ La misma sala admite colas `sess` de capacidad limitada. Si una cola está llena
 
 Para las colas de capacidad limitada, `koto link -fifo` calcula la menor capacidad común que permite terminar el protocolo finito de la sala. Con `-placements` puedes obtener las asignaciones mínimas cuando cada cola admite una capacidad distinta. [Asignación de capacidad a las colas](realization/linking.md#buffered-delivery)
 
+### Cuando entran y salen jugadores
+
+La sala tiene una lista fija de jugadores. En la [galería](realization/discovery.md), Pip quiere conservar su guía mientras Aya y Bo se marchan y Cy entra. Tanto al principio como al final, Pip tiene garantizado un guía de Grove. Si Cy entra antes de que salgan los demás, a Pip podría tocarle un guía de Lantern durante la transición.
+
+```sh
+koto link -discover examples/gallery/handoff.json examples/gallery/pair.json
+```
+
+Koto incluye la salida de Aya en `handoff.wait_for` y la entrada de Cy en `handoff.hold`. Con este plan, Cy puede entrar en cuanto Aya se vaya. Bo puede salir en cualquier momento. [Reproduce los cambios](realization/discovery.md#did-the-host-follow-the-plan) con `-applied` y consulta `applied.enabled` para saber cuáles puede aplicar el anfitrión a continuación.
+
 ## Conectar un extremo del protocolo con su anfitrión
 
-En la sala se puede ver a quién llega cada voto. En una conexión real, un mensaje puede seguir ocupando un búfer del emisor incluso después de que el destinatario lo lea. Un intercambio más sencillo muestra cómo sabe el anfitrión cuándo puede liberarlo.
+Un jugador puede salir mientras el servidor todavía está enviando un mensaje. Incluso después de que el destinatario lo lea, el entorno de ejecución puede seguir usando el búfer del emisor. ¿Cómo sabe el anfitrión cuándo puede liberarlo?
 
 ### Comprobar un programa
 

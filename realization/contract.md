@@ -1,38 +1,22 @@
 # Systems Realization Interface
 
-Design target. This document defines the interfaces needed to connect systems
-contracts, execution and live changes. They are obligations over the existing
-[kernel](../kernel.md), not new source constructors, implemented APIs or
-additional checked theorems. [Current coverage](#current-coverage) identifies
-the available fragments.
+Design target. This document defines the interfaces needed to connect systems contracts, execution and live changes. They are obligations over the existing [kernel](../kernel.md), not new source constructors, implemented APIs or additional checked theorems. [Current coverage](#current-coverage) identifies the available fragments.
 
 ## Contract
 
-A systems contract names a source fragment, its component judgments, observable
-behavior and environmental premises. It describes values and operations,
-authority flow, role-local protocol transitions, permitted failure behavior,
-and obligations remaining at each boundary. Use the existing
-[judgment and planes](../KOTO.md#kernel); a field may be omitted only when its
-meaning is supplied by a declared identity or enclosing contract.
+A systems contract names a source fragment, its component judgments, observable behavior and environmental premises. It describes values and operations, authority flow, role-local protocol transitions, permitted failure behavior, and obligations remaining at each boundary. Use the existing [judgment and planes](../KOTO.md#kernel); a field may be omitted only when its meaning is supplied by a declared identity or enclosing contract.
 
-The contract must distinguish evidence available to a participant from facts
-known only to a proof or an external observer. It also distinguishes:
+The contract must distinguish evidence available to a participant from facts known only to a proof or an external observer. It also distinguishes:
 
 - Work accepted by the host, progress already made, and the next permitted step.
 - Protocol results, authoritative application outcomes, and physical retirement.
 - Logical time, polling bounds, and elapsed physical time.
 
-Protocol libraries supply these contracts for a named operation or negotiated
-subset. They preserve differences in ordering, message boundaries, delivery,
-flow control and cancellation. Matching method names or payload types does not
-establish substitutability.
+Protocol libraries supply these contracts for a named operation or negotiated subset. They preserve differences in ordering, message boundaries, delivery, flow control and cancellation. Matching method names or payload types does not establish substitutability.
 
 ## Realization Evidence
 
-Let `E` denote the selected endpoint semantics, `N` the concrete execution,
-`A_N` and `A_E` their assumptions, `α` an observation map, and `R` a relation
-between their states. These are meta-level parameters, separate from source
-syntax. A realization binds them to the actual code, host and toolchain.
+Let `E` denote the selected endpoint semantics, `N` the concrete execution, `A_N` and `A_E` their assumptions, `α` an observation map, and `R` a relation between their states. These are meta-level parameters, separate from source syntax. A realization binds them to the actual code, host and toolchain.
 
 Finite observation preservation includes:
 
@@ -41,10 +25,7 @@ Finite observation preservation includes:
 R ⊆ State(N) × State(E)
 ```
 
-`Tr_fin` is the set of finite execution traces; `α` acts pointwise on traces.
-The relation `R` must account for initial states, allowed transitions and
-residual obligations, including physical loans hidden by `α`. The concrete
-environment must discharge `A_N`, and the realization must justify `A_E`.
+`Tr_fin` is the set of finite execution traces; `α` acts pointwise on traces. The relation `R` must account for initial states, allowed transitions and residual obligations, including physical loans hidden by `α`. The concrete environment must discharge `A_N`, and the realization must justify `A_E`.
 
 The evidence has connected but distinct responsibilities:
 
@@ -55,57 +36,30 @@ The evidence has connected but distinct responsibilities:
 | Physical time | Original deadlines and freshness bounds follow under stated admission, queueing, service, network, clock and failure assumptions |
 | Cost | The admitted lowering adds no abstraction work relative to an independent direct implementation of the same selected plan, host and toolchain under the declared accounting |
 
-Finite simulation alone does not establish the progress row. An argument
-must control hidden infinite activity in the selected execution semantics;
-see the [refinement reference](../refs/refinement.md). A retry count alone
-does not bound elapsed time. Cost evidence must account for allocation,
-copies, dispatch, synchronization, storage, communication and scheduling as
-applicable; proof erasure is only one part of that argument.
+Finite simulation alone does not establish the progress row. An argument must control hidden infinite activity in the selected execution semantics; see the [refinement reference](../refs/refinement.md). A retry count alone does not bound elapsed time. Cost evidence must account for allocation, copies, dispatch, synchronization, storage, communication and scheduling as applicable; proof erasure is only one part of that argument.
 
-Each accepted claim names its fragment, assumptions, source/artifact identity,
-observation/resource interpretation and proof dependencies. A partial result
-retains that scope. A caller requiring a missing guarantee cannot treat the
-realization as admitted for its stronger contract. Failure to find evidence
-does not establish that every possible realization is impossible.
+Each accepted claim names its fragment, assumptions, source/artifact identity, observation/resource interpretation and proof dependencies. A partial result retains that scope. A caller requiring a missing guarantee cannot treat the realization as admitted for its stronger contract. Failure to find evidence does not establish that every possible realization is impossible.
 
 ## Composition
 
-Source composition uses the declared typing and composition rules. Composing
-realizations additionally requires compatible observation and resource maps,
-preserved environmental and peer assumptions, and an account of interference.
-Each assumption must follow from the environment or a proved guarantee of the
-composition; mutually dependent progress promises require a joint argument.
+Source composition uses the declared typing and composition rules. Composing realizations additionally requires compatible observation and resource maps, preserved environmental and peer assumptions, and an account of interference. Each assumption must follow from the environment or a proved guarantee of the composition; mutually dependent progress promises require a joint argument.
 
-The host composition must account for shared buffers, completion routes, queue
-credits and scheduler capacity. Disjoint source authority does not by itself
-establish independence of those host resources. A framed resource remains
-outside the component's footprint under the frame rule's premises.
+The host composition must account for shared buffers, completion routes, queue credits and scheduler capacity. Disjoint source authority does not by itself establish independence of those host resources. A framed resource remains outside the component's footprint under the frame rule's premises.
 
-Progress, time and cost must compose on the same execution and resource model.
-For example, bounded queues can couple otherwise separate endpoints through
-service and admission. A composition proof must account for that coupling;
-adding independent endpoint bounds is not a general composition rule.
+Progress, time and cost must compose on the same execution and resource model. For example, bounded queues can couple otherwise separate endpoints through service and admission. A composition proof must account for that coupling; adding independent endpoint bounds is not a general composition rule.
 
 ## Live Transitions
 
-A live transition identifies both realizations, the procedure connecting
-them, and the relation required between their endpoint states. They may
-implement a common systems contract or different endpoint contracts related
-by an explicit caller-supplied relation. When a distributed plan changes,
-the caller must show that the relation preserves the behavior its application
-requires.
+A live transition identifies both realizations, the procedure connecting them, and the relation required between their endpoint states. They may implement a common systems contract or different endpoint contracts related by an explicit caller-supplied relation. When a distributed plan changes, the caller must show that the relation preserves the behavior its application requires.
 
-Let `R₀` and `R₁` be the old and new realization relations, `η` the required
-endpoint-state relation, and `U(n₀,n₁)` an execution of the transition
-procedure. Its boundary obligation includes:
+Let `R₀` and `R₁` be the old and new realization relations, `η` the required endpoint-state relation, and `U(n₀,n₁)` an execution of the transition procedure. Its boundary obligation includes:
 
 ```text
 R₀(n₀,s₀) ∧ U(n₀,n₁)
   ⇒ ∃s₁. R₁(n₁,s₁) ∧ η(s₀,s₁)
 ```
 
-This condition alone is insufficient. The transition must also preserve
-permitted intermediate observations and account for:
+This condition alone is insufficient. The transition must also preserve permitted intermediate observations and account for:
 
 - Original logical request identities, accepted effects and pending results.
 - Every old or new physical operation, resource loan and completion route.
@@ -113,27 +67,11 @@ permitted intermediate observations and account for:
 - Remaining progress obligations and original deadlines through repeated changes.
 - Temporary coexistence, buffering and communication costs of the transition.
 
-Old I/O may be drained or serviced by a retained owner while the new plan
-runs. Copying logical state cannot move a kernel request or end its buffer
-loan. Rejecting a stale application effect still leaves its physical cleanup
-obligation. If the transition stalls or fails, its intermediate contract must
-retain custody and define the allowed outcome.
+Old I/O may be drained or serviced by a retained owner while the new plan runs. Copying logical state cannot move a kernel request or end its buffer loan. Rejecting a stale application effect still leaves its physical cleanup obligation. If the transition stalls or fails, its intermediate contract must retain custody and define the allowed outcome.
 
-For retained host data, form a key from the producer's checkpoint, any
-supplement delivered at the cut, and the new service view. A partial decoder
-exists exactly when all reachable obligations with the same key require the
-same answer. On a finite list of obligations, `Checkpoint.collision` returns
-two conflicting rows or certifies that `Checkpoint.decode` recovers every
-listed answer. The host establishes that the rows cover its legal histories
-and that it can actually observe the key. For an admitted Boolean receive,
-`relocated_receive` joins the old prefix, the recovered answer and the revised
-suffix into an execution of the original surface program. [Proof and executable check](../Proof/Checkpoint.lean)
+For retained host data, form a key from the producer's checkpoint, any supplement delivered at the cut, and the new service view. A partial decoder exists exactly when all reachable obligations with the same key require the same answer. On a finite list of obligations, `Checkpoint.collision` returns two conflicting rows or certifies that `Checkpoint.decode` recovers every listed answer. The host establishes that the rows cover its legal histories and that it can actually observe the key. For an admitted Boolean receive, `relocated_receive` joins the old prefix, the recovered answer and the revised suffix into an execution of the original surface program. [Proof and executable check](../Proof/Checkpoint.lean)
 
-For example, a send may be accepted before authority moves, with its result
-and retirement arriving later. The new owner must preserve the request's
-meaning and permitted replay behavior. The designated host owner must still
-finish the original operation and retire its storage. Reissuing the request
-or dropping its old generation is not a substitute for those obligations.
+For example, a send may be accepted before authority moves, with its result and retirement arriving later. The new owner must preserve the request's meaning and permitted replay behavior. The designated host owner must still finish the original operation and retire its storage. Reissuing the request or dropping its old generation is not a substitute for those obligations.
 
 ### Retrying from durable state
 
@@ -155,8 +93,4 @@ Two separately valid families sharing state compose when their operations preser
 | Host observations and protocol libraries | Koto checks the iox error classifier, HTTP/2 signed-window operations, WebSocket masking, QUIC integer width selection and decoding, and payload slice bounds on length-prefixed fields. A complete binding also covers connection state, peer behavior and physical I/O. [Source refinement](../refs/protocols.md#supported-go-operations) · [Protocol obligations](network.md) |
 | Live transitions | [In-place revision](endpoint-ir.md#resume-in-another-layout) derives a resume address for an equal pending continuation in a separately admitted source. The original surface accounts for the combined execution. The [multiplayer example](../examples/lobby/README.md) transfers an active machine to a successor Go worker. Physical migration of pending operations remains open. |
 
-The current [Go tools](../tooling.md) check explicit finite source, emitted
-artifacts and reported prefixes. There is no command for the full interface
-specified here. Extend supported fragments together with their composition,
-lowering and host arguments; repeated use of a finite segment requires a
-separate proof for its surrounding stateful or concurrent driver.
+The current [Go tools](../tooling.md) check explicit finite source, emitted artifacts and reported prefixes. There is no command for the full interface specified here. Extend supported fragments together with their composition, lowering and host arguments; repeated use of a finite segment requires a separate proof for its surrounding stateful or concurrent driver.

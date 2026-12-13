@@ -9,11 +9,11 @@
 
 **English** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [日本語](README.ja.md) | [Français](README.fr.md)
 
-A creator adds a penalty kick to a shared world. The striker and keeper each choose a side. Both screens should agree on whether it was a goal, even after the creator changes the scoring rule.
+Koto is a systems language for multiplayer interactions. Each participant has a small program, called an *endpoint*, that describes the messages it exchanges and the resources it owns.
 
-Koto is a systems language for writing that interaction one participant at a time. Each participant has an *endpoint* that describes its messages and the resources it owns. The scoring rule lives in the referee. Each player sends a choice and waits for the verdict.
+Imagine adding a penalty kick to a shared world. The striker and keeper each choose a side. Both screens should agree on the outcome, even if you change the scoring rule. Write that rule once in the referee and send its verdict to both players.
 
-Check each endpoint on its own, then link the three to see what both players receive. Koto saves each checked role in a portable intermediate representation (IR). The same graphs you use to play the round can be compiled into a Go referee for the `code.hybscloud.com` runtime and a browser client for the striker. [Try the penalty kick](#a-two-player-penalty-kick) · [Work with a coding agent](#work-with-a-coding-agent)
+Check each endpoint on its own, then link the three to see what each player receives. Koto can export each checked program as a portable instruction graph, its intermediate representation (IR). Compile the same graphs you linked into a Go referee for the `code.hybscloud.com` runtime and a striker for the browser. [Try the penalty kick](#a-two-player-penalty-kick) · [Work with a coding agent](#work-with-a-coding-agent)
 
 ## Installation
 
@@ -33,7 +33,7 @@ GOWORK=off go install ./cmd/koto ./cmd/koto-validate
 
 If you check several drafts, `export LAKE_ARTIFACT_CACHE=true` lets Lake reuse the compiled proof library between runs. Lean checks the certificate for each draft.
 
-For a live Go server, add `code.hybscloud.com/urex` to the server’s module. Its io_uring runtime works with standard Go; Atomix Go is optional if you want maximum performance. Linux 6.18 or newer is required. [Install the host runtime](AGENTS.md#install-the-host-runtime) · [Go I/O packages](https://code.hybscloud.com/)
+For a live Go server, add `code.hybscloud.com/urex` to the server module. It requires Linux 6.18 or newer with io_uring enabled. Standard Go works. Atomix Go is optional. [Install the host runtime](AGENTS.md#install-the-host-runtime) · [Go I/O packages](https://code.hybscloud.com/)
 
 ## A two-player penalty kick
 
@@ -50,7 +50,13 @@ close;
 return goal;
 ```
 
-Read the first line from the referee’s point of view. `?Bool` receives one Boolean, `!Bool` sends one, and `end` allows the session to close. For a shot to the left and a dive to the right, linking the three participants gives four messages. [Round definition](examples/penalty-kick/round.json)
+Read the first line from the referee’s point of view. `?Bool` receives a Boolean, `!Bool` sends one, and `end` allows the session to close. From the root of a Koto checkout, link the three participants in the [sample round](examples/penalty-kick/round.json).
+
+```sh
+koto link -timeout 30m examples/penalty-kick/round.json
+```
+
+The striker shoots left and the keeper dives right. Their choices and the referee’s replies appear in `messages`.
 
 | Message | Value | On the field |
 | --- | --- | --- |
@@ -88,16 +94,18 @@ The report gives `Bool` for `result_type` and `false` for `residual.HasSession`.
 
 ### Play a goal and a save
 
-Save the guide’s two player files, `left.koto` and `right.koto`. Export the referee and the striker so the round can use the same graphs you will compile for the server and the browser. Each `.kir` has a `.proof.lean` file for checking it against the source.
+Save the player from the guide as `left.koto`. Export the referee and striker, then copy the player and change its direction for the keeper. Keep each `.kir` graph with its `.proof.lean` file.
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
 koto ir -o striker.kir left.koto
+sed 's/send true;/send false;/' left.koto > right.koto
 ```
 
-Use the guide’s `round.json` for the goal. It already names `referee.kir`. Set the striker’s `source` to `striker.kir` and leave the keeper on `right.koto`. For the save, copy the manifest to `save.json` and change only the keeper’s `source` to `left.koto` in the copy.
+Save the guide’s `round.json` as written. It links the referee and striker graphs with `right.koto` for the keeper. To try a save, change only the keeper’s direction in a second lineup.
 
 ```sh
+sed 's/right[.]koto/left.koto/' round.json > save.json
 koto link round.json
 koto link save.json
 ```
@@ -111,7 +119,7 @@ The last two entries in each `messages` array show the replies the players recei
 
 Try `let goal = true;` in the referee. The session still checks. Export the changed referee and replay both lineups. Even in `save.json`, both players now see a goal. Restore `shotLeft != diveLeft`, export the referee again, and replay the save.
 
-### Build the server and client
+### Generate server and client code
 
 Once both plays match the rule, check the saved graphs and their proofs against the two sources. Then generate each side from the graph named in the round.
 
@@ -128,7 +136,7 @@ In the generated Go package `endpoint`, `KotoOffer` tells the server which opera
 
 In the browser, load `striker.wasm` or import the JavaScript built from `striker.ts`. When the referee’s reply arrives, give it to the player and display the verdict it returns. For a native client, `.cs` emits C# and `.hpp` a C++17 header. [Client targets](examples/penalty-kick/README.md#compile-the-striker-for-a-client)
 
-The next example plays the round in WebAssembly. Run it and the remaining examples from the root of a Koto checkout. [Tooling guide](tooling.md)
+Run the remaining examples from the root of a Koto checkout. The first one uses WebAssembly to change the striker while a kick is in play. [Tooling guide](tooling.md)
 
 ## Change a player during a round
 
@@ -163,6 +171,16 @@ save: kept original, returned false
 
 The first two runs play the same goal. Reporting the queued `true` lets the host switch. With the value undisclosed, the striker must still handle either verdict. A reported `false` requires the original striker because the practice version would return `true` for a save.
 
+## Play a series of kicks
+
+What if each player remembers the last kick? The [keeper](examples/penalty-kick/series/keeper.koto) switches sides after a goal. The [striker](examples/penalty-kick/series/striker.koto) switches after a save. Neither player counts kicks.
+
+```sh
+koto link -repeat examples/penalty-kick/series/series.json
+```
+
+Look at `period` in the report. After a goal, a save, another goal and another save, all three participants are back at their starting instructions. The [series](realization/roles.md) can repeat from there. In [Beacon](examples/beacon/README.md), the referee remembers the winner so a player who retries a claim gets the original receipt.
+
 ## Link a multiplayer lobby
 
 The same linking step works for a room of eight players voting on whether to start a game. Six tables combine the votes in pairs, and the referee sends the decision back down the tree. The room description names some peers and leaves the rest for Koto to infer. Run one room and compare its actual messages and returns with the linker’s prediction. [Room description](examples/lobby/inferred.json) · [Referee](examples/lobby/referee/role.koto)
@@ -183,9 +201,19 @@ The same room can use bounded `sess` queues. When a queue is full, the adapter k
 
 For bounded queues, `koto link -fifo` finds the smallest common capacity that lets a finite room finish. Use `-placements` to find minimal allocations when the queues can have different capacities. [Queue placement](realization/linking.md#buffered-delivery)
 
+### When players join and leave
+
+The lobby has a fixed roster. In the [gallery](realization/discovery.md), Pip wants to keep the same guide while Aya and Bo leave and Cy joins. Both the initial and final rosters guarantee Pip a guide from Grove. If Cy joins first, Pip could be paired with Lantern in the meantime.
+
+```sh
+koto link -discover examples/gallery/handoff.json examples/gallery/pair.json
+```
+
+Koto puts Aya’s departure in `handoff.wait_for` and Cy’s arrival in `handoff.hold`. Under this plan, Cy can join as soon as Aya leaves. Bo can leave at any time. [Replay the changes](realization/discovery.md#did-the-host-follow-the-plan) with `-applied` and read `applied.enabled` to see what the host can do next.
+
 ## Connect an endpoint to its host
 
-The lobby shows which votes reach each participant. On a live connection, even a message the peer has read can still occupy a buffer at the sender. A smaller exchange shows how the host knows when it can release that buffer.
+A player can leave while the server still has a send in progress. Even after the peer reads the message, the runtime may still be using the sender’s buffer. How does the host know when it can release that buffer?
 
 ### Check a program
 

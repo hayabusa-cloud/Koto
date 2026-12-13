@@ -1,36 +1,6 @@
 
 private def missingRun (j : Fin initial.size) := (missingRuns[j.val]?).getD []
 def missingPosition (j i : Fin initial.size) := (localWord i (missingRun j)).length
-private def maximum (i : Fin initial.size) := (localWord i heldRun).length
-
-private theorem heldBound {w u} (run : Buffered.Run capacity start w u)
-    (here : (localWord focus w).length = past.length) (i : Fin initial.size) :
-    (localWord i w).length ≤ maximum i := by
-  let endRoom := after capacity start heldRun
-  have reachedEnd : Buffered.Run capacity start heldRun endRoom := checked_run (by decide)
-  have atEnd : (localWord focus heldRun).length = past.length := by decide
-  have only : ∀ i : Fin initial.size, ready capacity endRoom i = true → i = focus := by decide
-  let budgets : List (Nat × Nat) := [(focus.val,past.length)]
-  have fits : ∀ b ∈ budgets, Concurrent.Observer.count (Turn.view b.1) heldRun ≤ b.2 := by
-    intro b h
-    obtain rfl : b = (focus.val,past.length) := by simpa [budgets] using h
-    exact Nat.le_of_eq atEnd
-  have within : ∀ b ∈ budgets, Concurrent.Observer.count (Turn.view b.1) w ≤ b.2 := by
-    intro b h
-    obtain rfl : b = (focus.val,past.length) := by simpa [budgets] using h
-    exact Nat.le_of_eq here
-  have stop : ∀ e t, Buffered.Step capacity endRoom e t → ∃ b ∈ budgets,
-      Concurrent.Observer.count (Turn.view b.1) heldRun = b.2 ∧ (e.view b.1).isSome = true := by
-    intro e t st
-    have eq : e.actor = focus.val := congrArg Fin.val (only ⟨e.actor,e.actor_lt st.legal⟩ st.ready)
-    exact ⟨(focus.val,past.length),by simp [budgets], atEnd, by simp [Turn.view,eq]⟩
-  obtain ⟨tail,_,words⟩ := Concurrent.Observer.bounded_complete (commutes capacity initial.size)
-    budgets reachedEnd fits stop run within
-  have eq := congrArg List.length (words i)
-  simp only [List.filterMap_append, List.length_append] at eq
-  change (w.filterMap (Turn.view i)).length ≤ (heldRun.filterMap (Turn.view i)).length
-  omega
-
 private theorem capped : ∀ j : Fin initial.size, threshold j ≠ 0 →
     accepts capacity start (missingRun j) = true ∧ missingPosition j focus ≤ past.length ∧
     missingPosition j j < threshold j ∧

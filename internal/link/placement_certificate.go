@@ -44,24 +44,28 @@ func membershipProof(b *strings.Builder, count int, claim func(int) string) {
 	b.WriteString("(fun _ mem => nomatch mem)" + strings.Repeat("⟩", count) + "\n")
 }
 
-func placementCertificate(net network, layout queueLayout, report PlacementReport, successes []fifoRun, failures []failedPlacement) string {
+func placementCertificate(net network, layout queueLayout, report PlacementReport, successes []fifoRun, failures []failedPlacement, recurring []*lang.Role) string {
 	var b strings.Builder
 	b.WriteString("import Proof\nopen Koto Koto.Link Koto.Link.Buffered Koto.Link.Buffered.Placement\nnamespace Koto.PlacementCertificate\nset_option maxRecDepth 32768\nset_option maxHeartbeats 12000000\n")
-	for i, ep := range net.endpoints {
-		var value *lang.Value
-		if len(successes) != 0 {
-			value = &successes[0].returns[i]
+	if recurring != nil {
+		writeRecurringNetwork(&b, net, recurring)
+	} else {
+		for i, ep := range net.endpoints {
+			var value *lang.Value
+			if len(successes) != 0 {
+				value = &successes[0].returns[i]
+			}
+			writeRole(&b, i, ep, value)
+			if ep.Image != nil {
+				fmt.Fprintf(&b, "def image%d : Branch.Code := %s\n", i, ep.Program.LeanCode(ep.Image))
+				fmt.Fprintf(&b, "theorem installed%[1]d : Branch.Represents image%[1]d 0 start%[1]d.program := Branch.matchCode_sound (by decide)\n#print axioms installed%[1]d\n", i)
+			}
 		}
-		writeRole(&b, i, ep, value)
-		if ep.Image != nil {
-			fmt.Fprintf(&b, "def image%d : Branch.Code := %s\n", i, ep.Program.LeanCode(ep.Image))
-			fmt.Fprintf(&b, "theorem installed%[1]d : Branch.Represents image%[1]d 0 start%[1]d.program := Branch.matchCode_sound (by decide)\n#print axioms installed%[1]d\n", i)
+		if net.wiring != nil {
+			writeWiringProof(&b, net.roles, *net.wiring)
 		}
+		writeNetworks(&b, len(net.roles), len(successes) > 0)
 	}
-	if net.wiring != nil {
-		writeWiringProof(&b, net.roles, *net.wiring)
-	}
-	writeNetworks(&b, len(net.roles), len(successes) > 0)
 	b.WriteString("def start : Room initial.size := ⟨startNetwork, empty⟩\n")
 	if len(successes) > 0 {
 		b.WriteString("def finish : Room initial.size := ⟨endNetwork, empty⟩\ntheorem returned : ∀ i, (finish.roles i).returned = true := by decide\n")
@@ -112,6 +116,37 @@ theorem affordable (price : Capacity → Nat) (mono : ∀ a b, Below a b → pri
   same_result composed0 returned ((everyAllocation b).mpr choice) r stop
 #print axioms maximal
 `)
+	}
+	if recurring != nil {
+		b.WriteString(`theorem rounds (b : Capacity) (k : Nat) :
+    (∃ h, Role.FIFO.Executes b team (k+1) h) ↔ ∃ p ∈ allocations, Meets b p :=
+  (Role.FIFO.horizon_iff checkedTeam k).trans (everyAllocation b)
+theorem resize {old next : Capacity} {w : List Turn} {q : Queues}
+    (approved : Satisfies next requirements) (k : Nat)
+    (past : Role.FIFO.Trace old team empty (fun _ => 0) w)
+    (wire : drain old empty w = some q) (fit : Fits next q)
+    (order : ∀ i : Fin initial.size, (localWord i (w.map Role.FIFO.erase)).IsPrefix
+      ((Role.FIFO.copies (team i).slots k).map Role.FIFO.marker)) :
+    ∃ tail, drain next q tail = some empty ∧
+      Role.FIFO.Executes (fun r => max (old r) (next r)) team k (w ++ tail) :=
+  Role.FIFO.resize checkedTeam ((byRequirements next).mpr approved) k past wire fit order
+theorem lasting {old next : Capacity} {w : List Turn} {q : Queues} {k : Nat}
+    (past : Role.FIFO.Trace old team empty (fun _ => 0) w)
+    (wire : drain old empty w = some q) (fit : Fits next q)
+    (early : ∀ i : Fin initial.size, (localWord i (w.map Role.FIFO.erase)).IsPrefix
+      ((Role.FIFO.copies (team i).slots k).map Role.FIFO.marker)) :
+    (∃ tail, drain next q tail = some empty ∧
+      Role.FIFO.Executes (fun r => max (old r) (next r)) team (k+1) (w ++ tail)) ↔
+    Satisfies next requirements :=
+  (Role.FIFO.resize_iff checkedTeam past wire fit early).trans (byRequirements next)
+#print axioms lasting
+#print axioms resize
+#print axioms rounds
+`)
+		for i := range successes {
+			writeRepeatedPlan(&b, fmt.Sprintf("(assigned allocation%d)", i), fmt.Sprint(i))
+		}
+	} else if len(successes) > 0 {
 		for i, ep := range net.endpoints {
 			fmt.Fprintf(&b, "theorem role%[1]d : replayPorts start%[1]d (localWord %[1]d history0) = some end%[1]d := by decide\n", i)
 			fmt.Fprintf(&b, "theorem source%[1]d : ∃ p env, Surface.Run ⟨src%[1]d, [], start%[1]d.state⟩ ((localWord %[1]d history0).map Port.reply) ⟨p, env, ⟨[], none⟩⟩ ∧ Surface.Returns p env %[2]s := Buffered.source_return specialized%[1]d role%[1]d\n", i, lang.LeanValue(successes[0].returns[i]))

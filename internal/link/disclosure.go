@@ -16,7 +16,6 @@ var disclosureLaws string
 // A sender's relevant action enqueues the last requested entry, counting
 // the entries that this receiver has already consumed along the same route.
 func writeDisclosureRuns(b *strings.Builder, net network, c cutSpec, focus int, counts []int, reference []fifoTurn) {
-	writeTurns(b, "heldRun", net.startFIFO().runWithin(c.width, map[int]int{focus: c.positions[focus]}))
 	outstanding := slices.Clone(counts)
 	received := 0
 	for _, e := range reference {
