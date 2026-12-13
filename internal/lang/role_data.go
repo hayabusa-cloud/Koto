@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math/bits"
 	"strings"
-	"text/scanner"
 )
 
 // A role type has nominal identity. Products concatenate their fields in
@@ -65,7 +64,7 @@ func literal(v bool) *bitExpr {
 	return &bitExpr{op: "false", size: 1}
 }
 
-func (p *roleParser) ite(test, yes, no *bitExpr) *bitExpr {
+func (p *roleChecker) ite(test, yes, no *bitExpr) *bitExpr {
 	size := 1 + test.size + yes.size + no.size
 	if size > MaxBranchNodes {
 		p.fail("expanded expression exceeds %d nodes", MaxBranchNodes)
@@ -74,7 +73,7 @@ func (p *roleParser) ite(test, yes, no *bitExpr) *bitExpr {
 	return &bitExpr{op: "ite", test: test, yes: yes, no: no, size: size}
 }
 
-func (p *roleParser) subst(e *bitExpr, args []*bitExpr) *bitExpr {
+func (p *roleChecker) subst(e *bitExpr, args []*bitExpr) *bitExpr {
 	switch e.op {
 	case "slot":
 		return args[e.index]
@@ -113,20 +112,7 @@ type roleFunction struct {
 	result roleValue
 }
 
-func (p *roleParser) identifier() string {
-	name := p.text
-	if p.tok != scanner.Ident || reserved(name) || name == "_" {
-		p.fail("expected an identifier, found %q", name)
-	}
-	switch name {
-	case "role", "type", "fn", "state", "start", "become", "invariant", "repeat", "select":
-		p.fail("reserved role name %q", name)
-	}
-	p.next()
-	return name
-}
-
-func (p *roleParser) fresh(name string) {
+func (p *roleChecker) fresh(name string) {
 	_, constant := p.constants[name]
 	_, resource := p.names[name]
 	_, function := p.functions[name]
@@ -135,66 +121,47 @@ func (p *roleParser) fresh(name string) {
 	}
 }
 
-func (p *roleParser) dataType() *roleType {
-	t := p.types[p.text]
+func (p *roleChecker) dataType(name string) *roleType {
+	t := p.types[name]
 	if t == nil {
-		p.fail("unknown data type %q", p.text)
+		p.fail("unknown data type %q", name)
 		return roleBool
 	}
-	p.next()
 	return t
 }
 
-func (p *roleParser) fields() ([]roleField, int) {
+func (p *roleChecker) fields(raw []fieldSyntax) ([]roleField, int) {
 	var fields []roleField
 	var width int
 	names := make(map[string]bool)
-	p.expect("(")
-	for p.text != ")" && p.err == nil {
-		name := p.identifier()
-		if names[name] {
-			p.fail("duplicate field or parameter %q", name)
+	for _, f := range raw {
+		if names[f.name] {
+			p.fail("duplicate field or parameter %q", f.name)
 		}
-		names[name] = true
-		p.expect(":")
-		t := p.dataType()
+		names[f.name] = true
+		t := p.dataType(f.kind)
 		width += t.width
-		fields = append(fields, roleField{name, t})
-		if p.text != "," {
-			break
-		}
-		p.next()
+		fields = append(fields, roleField{f.name, t})
 	}
-	p.expect(")")
 	return fields, width
 }
 
-func (p *roleParser) declareType() {
-	p.expect("type")
-	name := p.identifier()
-	p.fresh(name)
-	p.expect("=")
-	t := &roleType{name: name}
-	if p.text == "(" {
-		t.fields, t.width = p.fields()
+func (p *roleChecker) declareType(d roleDecl) {
+	t := &roleType{name: d.name, cases: d.cases}
+	if len(d.cases) == 0 {
+		t.fields, t.width = p.fields(d.params)
 		if t.width < 1 || t.width > MaxBranchNodes {
 			p.fail("record width must be between 1 and %d bits", MaxBranchNodes)
 		}
 	} else {
-		for p.err == nil {
-			label := p.identifier()
+		for _, label := range d.cases {
 			p.fresh(label)
-			if label == name {
-				p.fail("constructor shadows type %q", name)
+			if label == d.name {
+				p.fail("constructor shadows type %q", d.name)
 			}
-			t.cases = append(t.cases, label)
 			p.constants[label] = roleValue{kind: t}
-			if p.text != "|" {
-				break
-			}
-			p.next()
 		}
-		if n := len(t.cases); n < 2 || n&(n-1) != 0 {
+		if n := len(t.cases); n&(n-1) != 0 {
 			p.fail("enum needs a power of two cases (at least two) for a total wire encoding")
 			return
 		}
@@ -207,11 +174,10 @@ func (p *roleParser) declareType() {
 			p.constants[label] = v
 		}
 	}
-	p.expect(";")
-	p.types[name] = t
+	p.types[d.name] = t
 }
 
-func (p *roleParser) bind(env roleEnv, name string, t *roleType, width int) {
+func (p *roleChecker) bind(env roleEnv, name string, t *roleType, width int) {
 	p.fresh(name)
 	if _, exists := env[name]; exists {
 		p.fail("duplicate binding %q", name)
@@ -223,7 +189,7 @@ func (p *roleParser) bind(env roleEnv, name string, t *roleType, width int) {
 	env[name] = v
 }
 
-func (p *roleParser) scope(params []roleField) roleEnv {
+func (p *roleChecker) scope(params []roleField) roleEnv {
 	env := make(roleEnv)
 	offset := 0
 	for _, f := range params {
@@ -233,33 +199,21 @@ func (p *roleParser) scope(params []roleField) roleEnv {
 	return env
 }
 
-func (p *roleParser) declareFunction() {
-	p.expect("fn")
-	name := p.identifier()
-	p.fresh(name)
-	params, _ := p.fields()
-	p.expect(":")
-	t := p.dataType()
-	p.expect("=")
-	v := p.expr(p.scope(params), 0)
+func (p *roleChecker) declareFunction(d roleDecl) {
+	params, _ := p.fields(d.params)
+	t := p.dataType(d.kind)
+	v := p.expr(p.scope(params), d.result)
 	if v.kind != t {
-		p.fail("%s returns %s, expected %s", name, v.kind.name, t.name)
+		p.fail("%s returns %s, expected %s", d.name, v.kind.name, t.name)
 	}
-	p.expect(";")
-	p.functions[name] = roleFunction{params, v}
+	p.functions[d.name] = roleFunction{params, v}
 }
 
-func (p *roleParser) args(env roleEnv) []roleValue {
+func (p *roleChecker) args(env roleEnv, raw []*roleExpr) []roleValue {
 	var args []roleValue
-	p.expect("(")
-	for p.err == nil && p.text != ")" {
-		args = append(args, p.expr(env, 0))
-		if p.text != "," {
-			break
-		}
-		p.next()
+	for _, e := range raw {
+		args = append(args, p.expr(env, e))
 	}
-	p.expect(")")
 	return args
 }
 
@@ -283,7 +237,7 @@ func flatten(args []roleValue) []*bitExpr {
 	return out
 }
 
-func (p *roleParser) call(name string, args []roleValue) roleValue {
+func (p *roleChecker) call(name string, args []roleValue) roleValue {
 	bad := boolean(literal(false))
 	if p.err != nil {
 		return bad
@@ -323,56 +277,7 @@ func (p *roleParser) call(name string, args []roleValue) roleValue {
 	return v
 }
 
-func (p *roleParser) atomValue(env roleEnv) roleValue {
-	bad := boolean(literal(false))
-	if p.err != nil {
-		return bad
-	}
-	var v roleValue
-	switch p.text {
-	case "!":
-		p.next()
-		return boolean(p.ite(p.asBool(p.atomValue(env)), literal(false), literal(true)))
-	case "(":
-		p.next()
-		v = p.expr(env, 0)
-		p.expect(")")
-	default:
-		name := p.text
-		p.next()
-		if p.text == "(" {
-			v = p.call(name, p.args(env))
-		} else if val, ok := env[name]; ok {
-			v = val
-		} else if val, ok := p.constants[name]; ok {
-			v = val
-		} else {
-			p.fail("unbound value %q", name)
-			return bad
-		}
-	}
-	for p.text == "." && p.err == nil {
-		p.next()
-		field := p.identifier()
-		offset := 0
-		var selected roleValue
-		for _, f := range v.kind.fields {
-			if field == f.name {
-				selected = roleValue{f.kind, v.bits[offset : offset+f.kind.width]}
-				break
-			}
-			offset += f.kind.width
-		}
-		if selected.kind == nil {
-			p.fail("%s has no field %q", v.kind.name, field)
-			return bad
-		}
-		v = selected
-	}
-	return v
-}
-
-func (p *roleParser) asBool(v roleValue) *bitExpr {
+func (p *roleChecker) asBool(v roleValue) *bitExpr {
 	if v.kind != roleBool {
 		p.fail("expected Bool, got %s", v.kind.name)
 		return literal(false)
@@ -380,48 +285,65 @@ func (p *roleParser) asBool(v roleValue) *bitExpr {
 	return v.bits[0]
 }
 
-func (p *roleParser) expr(env roleEnv, min int) roleValue {
-	v := p.atomValue(env)
-	for p.err == nil {
-		op := p.text
-		prec := 0
-		switch op {
-		case "||":
-			prec = 1
-		case "&&":
-			prec = 2
-		case "==", "!=":
-			prec = 3
-		}
-		if prec <= min {
-			break
-		}
-		p.next()
-		w := p.expr(env, prec)
-		if p.err != nil {
-			return boolean(literal(false))
-		}
-		switch op {
-		case "&&":
-			v = boolean(p.ite(p.asBool(v), p.asBool(w), literal(false)))
-		case "||":
-			v = boolean(p.ite(p.asBool(v), literal(true), p.asBool(w)))
-		default:
-			if v.kind != w.kind {
-				p.fail("cannot compare %s and %s", v.kind.name, w.kind.name)
-				return boolean(literal(false))
-			}
-			eq := literal(true)
-			for i, x := range v.bits {
-				y := w.bits[i]
-				same := p.ite(x, y, p.ite(y, literal(false), literal(true)))
-				eq = p.ite(same, eq, literal(false))
-			}
-			if op == "!=" {
-				eq = p.ite(eq, literal(false), literal(true))
-			}
-			v = boolean(eq)
-		}
+func (p *roleChecker) expr(env roleEnv, e *roleExpr) roleValue {
+	bad := boolean(literal(false))
+	if p.err != nil {
+		return bad
 	}
-	return v
+	p.pos = e.pos
+	switch e.op {
+	case "name":
+		if v, ok := env[e.name]; ok {
+			return v
+		}
+		if v, ok := p.constants[e.name]; ok {
+			return v
+		}
+		p.fail("unbound value %q", e.name)
+		return bad
+	case "call":
+		args := p.args(env, e.args)
+		p.pos = e.pos
+		return p.call(e.name, args)
+	case "!":
+		return boolean(p.ite(p.asBool(p.expr(env, e.args[0])), literal(false), literal(true)))
+	case ".":
+		v := p.expr(env, e.args[0])
+		p.pos = e.pos
+		offset := 0
+		for _, f := range v.kind.fields {
+			if e.name == f.name {
+				return roleValue{f.kind, v.bits[offset : offset+f.kind.width]}
+			}
+			offset += f.kind.width
+		}
+		p.fail("%s has no field %q", v.kind.name, e.name)
+		return bad
+	}
+	v := p.expr(env, e.args[0])
+	w := p.expr(env, e.args[1])
+	p.pos = e.pos
+	if p.err != nil {
+		return bad
+	}
+	switch e.op {
+	case "&&":
+		return boolean(p.ite(p.asBool(v), p.asBool(w), literal(false)))
+	case "||":
+		return boolean(p.ite(p.asBool(v), literal(true), p.asBool(w)))
+	}
+	if v.kind != w.kind {
+		p.fail("cannot compare %s and %s", v.kind.name, w.kind.name)
+		return bad
+	}
+	eq := literal(true)
+	for i, x := range v.bits {
+		y := w.bits[i]
+		same := p.ite(x, y, p.ite(y, literal(false), literal(true)))
+		eq = p.ite(same, eq, literal(false))
+	}
+	if e.op == "!=" {
+		eq = p.ite(eq, literal(false), literal(true))
+	}
+	return boolean(eq)
 }

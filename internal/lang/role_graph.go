@@ -47,13 +47,18 @@ func ReadRole(path string, data []byte) (*Role, error) {
 		}
 		src = []byte(source)
 	}
-	if newParser(path, bytes.NewReader(src)).text != "role" {
+	input := newParser(path, bytes.NewReader(src))
+	if input.text != "role" {
 		return nil, nil
 	}
 	if !utf8.Valid(data) {
 		return nil, fmt.Errorf("%s: invalid UTF-8 in role", path)
 	}
-	r, err := parseRole(path, src)
+	syntax, err := parseRoleSyntax(input)
+	if err != nil {
+		return nil, err
+	}
+	r, err := syntax.elaborate(src)
 	if err != nil {
 		return nil, err
 	}

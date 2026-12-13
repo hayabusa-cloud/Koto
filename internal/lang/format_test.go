@@ -49,18 +49,6 @@ func checkFormatting(t *testing.T, source, formatted []byte) {
 	if err != nil || !bytes.Equal(formatted, again) {
 		t.Fatalf("format is not idempotent: %v\nfirst %q\nnext  %q", err, formatted, again)
 	}
-	parse := func(data []byte) lang.Program {
-		t.Helper()
-		p, err := lang.Parse("test.koto", bytes.NewReader(data))
-		if err != nil {
-			t.Fatal(err)
-		}
-		clearPositions(&p)
-		return p
-	}
-	if !reflect.DeepEqual(parse(source), parse(formatted)) {
-		t.Fatal("format changed parsed meaning")
-	}
 	tokens := func(data []byte) []string {
 		var s scanner.Scanner
 		s.Init(bytes.NewReader(data))
@@ -73,6 +61,92 @@ func checkFormatting(t *testing.T, source, formatted []byte) {
 	}
 	if !reflect.DeepEqual(tokens(source), tokens(formatted)) {
 		t.Fatal("format changed source tokens or comments")
+	}
+	var s scanner.Scanner
+	s.Init(bytes.NewReader(source))
+	if s.Scan() == scanner.Ident && s.TokenText() == "role" {
+		before, beforeErr := lang.ReadRole("test.koto", source)
+		after, afterErr := lang.ReadRole("test.koto", formatted)
+		if (beforeErr == nil) != (afterErr == nil) {
+			t.Fatalf("format changed role admission: %v -> %v", beforeErr, afterErr)
+		}
+		if beforeErr == nil && (!lang.SameGraph(before.Code, after.Code) ||
+			!reflect.DeepEqual(before.WireFields(), after.WireFields()) ||
+			!reflect.DeepEqual(before.Program, after.Program)) {
+			t.Fatal("format changed role meaning")
+		}
+		return
+	}
+	parse := func(data []byte) lang.Program {
+		t.Helper()
+		p, err := lang.Parse("test.koto", bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		clearPositions(&p)
+		return p
+	}
+	if !reflect.DeepEqual(parse(source), parse(formatted)) {
+		t.Fatal("format changed parsed meaning")
+	}
+}
+
+func checkRoleDraft(t *testing.T, source []byte) {
+	t.Helper()
+	got, err := lang.Format("draft.koto", source)
+	if err != nil {
+		t.Errorf("formatting %q: %v", source, err)
+		return
+	}
+	checkFormatting(t, source, got)
+	if _, err := lang.ReadRole("draft.koto", got); err == nil {
+		t.Errorf("admitted invalid draft: %s", got)
+	}
+}
+
+func TestFormatRoleDraft(t *testing.T) {
+	const header = "role A{type Seat=Red|Blue;resource fd peer;session !Bool.repeat;start S();state S(){"
+	for _, body := range []string{
+		"recv Bool as x;/* wrong direction */become S();",
+		"send Red;become S();",
+		"send true;send true;become S();",
+		"if true{send true;become S();}else{become S();}",
+		"send select(Red,true,false);become S();",
+		"send missing;become S();",
+		"send true;become Missing();",
+		"send true;become S(false);",
+		"send true;close;return ();",
+		"send true;close;release peer;release peer;return ();",
+	} {
+		checkRoleDraft(t, []byte(header+body+"}}"))
+	}
+	for _, body := range []string{
+		"send ;become S();", "recv Bool x;become S();", "send true;become S(;",
+		"send false;close;release ;return ();", "send true;close;return false;",
+		"recv Bool as x;become S()", "if true{become S();}",
+	} {
+		if got, err := lang.Format("broken.koto", []byte(header+body+"}}")); err == nil || got != nil {
+			t.Errorf("formatted a syntax error: %s", body)
+		}
+	}
+}
+
+func TestFormatRoleDeclarations(t *testing.T) {
+	const role = "role A{type T=X|Y;session !Bool.repeat;start S();state S(){send true;become S();}}"
+	for _, tc := range []struct{ from, to string }{
+		{"X|Y", "X|Y|Z"}, {"X|Y", "X|X"}, {"!Bool", "!Unknown"},
+		{"type T=X|Y;", "fn f(x:Bool):Bool=undefined;"},
+	} {
+		checkRoleDraft(t, []byte(strings.Replace(role, tc.from, tc.to, 1)))
+	}
+	for _, src := range []string{
+		strings.Replace(role, "X|Y", "X", 1),
+		strings.Replace(role, "!Bool.", "", 1),
+		strings.Replace(role, "state S(){send true;become S();}", "", 1),
+	} {
+		if got, err := lang.Format("broken.koto", []byte(src)); err == nil || got != nil {
+			t.Errorf("formatted an incomplete declaration: %s", src)
+		}
 	}
 }
 
@@ -90,6 +164,8 @@ func clearPositions(p *lang.Program) {
 
 func FuzzFormat(f *testing.F) {
 	for _, source := range []string{
+		"// Match\nrole A{session !Bool.repeat;start S();state S(){send true;become S();}}",
+		"role A{session !Bool.repeat;start S();state S(){recv Bool as x;become S();}}",
 		"session ?Bool.end; recv Bool as let; let x = !let || let && (false || let); return x;",
 		"session none; return ();", "// header\nsession !Bool.end; send true; return false;",
 		"resource buffer payload; session ?Unit.end; recv Unit; close; release payload; return ();",

@@ -113,7 +113,7 @@ Errors exit with status 1 and diagnostics on standard error. Successful results 
 
 ## Formatting
 
-`fmt` emits one statement per line, normalizes whitespace, and preserves comment contents and token order. It accepts source that the frontend can parse; session/ownership typing and Lean acceptance remain the job of `check`.
+`fmt` emits one statement per line, normalizes whitespace and preserves comment contents and token order. It needs a complete parse. While editing a [recurring role](realization/roles.md#source-forms), you can format a turn before its sends and receives match the session declaration. Run `check` to validate the types, session order, resource obligations and Lean certificate.
 
 The default writes only standard output. `-w` replaces a regular file after formatting succeeds, preserves its permission bits, and rejects symlinks. `-check` writes nothing and fails when a change is needed. These modes are mutually exclusive; `-w` cannot consume standard input. Syntax errors leave the source unchanged. Formatting changes source bytes, so previously compiled evidence must be regenerated even when meaning is preserved.
 

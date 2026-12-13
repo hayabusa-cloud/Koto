@@ -4,7 +4,6 @@
 package lang
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
 	"reflect"
@@ -102,85 +101,69 @@ type roleBody struct {
 	call     *roleCall
 }
 
-type roleParser struct {
-	*parser
+type roleChecker struct {
+	pos       scanner.Position
+	err       error
 	role      *Role
+	names     map[string]int
 	types     map[string]*roleType
 	constants roleEnv
 	functions map[string]roleFunction
 	calls     []*roleCall
 }
 
-func parseRole(path string, data []byte) (*Role, error) {
-	r := &Role{Source: string(data)}
-	p := roleParser{
-		parser: newParser(path, bytes.NewReader(data)), role: r,
+func (p *roleChecker) fail(format string, args ...any) {
+	if p.err == nil {
+		p.err = fmt.Errorf("%s: %s", p.pos, fmt.Sprintf(format, args...))
+	}
+}
+
+func (s *roleSyntax) elaborate(source []byte) (*Role, error) {
+	r := &Role{Name: s.name, Source: string(source)}
+	p := roleChecker{
+		role:      r,
+		names:     make(map[string]int),
 		types:     map[string]*roleType{"Bool": roleBool},
 		constants: roleEnv{"false": boolean(literal(false)), "true": boolean(literal(true))},
 		functions: make(map[string]roleFunction),
 	}
-	p.expect("role")
-	r.Name = p.identifier()
-	p.expect("{")
-	for p.err == nil && (p.text == "type" || p.text == "fn" || p.text == "resource") {
-		switch p.text {
+	for _, d := range s.decls {
+		p.pos = d.pos
+		p.fresh(d.name)
+		switch d.op {
 		case "type":
-			p.declareType()
+			p.declareType(d)
 		case "fn":
-			p.declareFunction()
+			p.declareFunction(d)
 		case "resource":
-			p.next()
-			kind := p.text
-			if kind != "buffer" && kind != "fd" {
-				p.fail("expected buffer or fd")
-			}
-			p.next()
-			name := p.identifier()
-			p.fresh(name)
-			p.expect(";")
 			id := len(r.Program.Resources)
-			p.names[name] = id
-			r.Program.Resources = append(r.Program.Resources, Resource{kind, name, id})
+			p.names[d.name] = id
+			r.Program.Resources = append(r.Program.Resources, Resource{d.kind, d.name, id})
+		}
+		if p.err != nil {
+			return nil, p.err
 		}
 	}
-	p.expect("session")
-	for p.err == nil && (p.text == "!" || p.text == "?") {
-		send := p.text == "!"
-		p.next()
-		r.word = append(r.word, roleMessage{send, p.dataType()})
-		p.expect(".")
+	for _, m := range s.word {
+		p.pos = m.pos
+		r.word = append(r.word, roleMessage{m.send, p.dataType(m.kind)})
 	}
-	if len(r.word) == 0 {
-		p.fail("recurrence needs a nonempty session word")
-	}
-	p.expect("repeat")
-	p.expect(";")
-	p.expect("start")
-	r.start = p.destination(nil)
+	r.start = p.destination(nil, s.start)
 	labels := make(map[string]int)
-	for p.err == nil && p.text == "state" {
-		p.next()
-		name := p.identifier()
-		if _, exists := labels[name]; exists {
-			p.fail("duplicate state %q", name)
+	for _, state := range s.states {
+		p.pos = state.pos
+		if _, exists := labels[state.name]; exists {
+			p.fail("duplicate state %q", state.name)
 		}
-		labels[name] = len(r.states)
-		params, width := p.fields()
+		labels[state.name] = len(r.states)
+		params, width := p.fields(state.params)
 		env := p.scope(params)
-		p.expect("{")
 		inv := literal(true)
-		if p.text == "invariant" {
-			p.next()
-			inv = p.asBool(p.expr(env, 0))
-			p.expect(";")
+		if state.invariant != nil {
+			inv = p.asBool(p.expr(env, state.invariant))
 		}
-		body := p.turn(env, width, 0)
-		p.expect("}")
-		r.states = append(r.states, roleState{name, params, width, inv, body})
-	}
-	p.expect("}")
-	if p.tok != scanner.EOF {
-		p.fail("unexpected input after role")
+		body := p.turn(state.body, env, width, 0)
+		r.states = append(r.states, roleState{state.name, params, width, inv, body})
 	}
 	if p.err != nil {
 		return nil, p.err
@@ -200,97 +183,85 @@ func parseRole(path string, data []byte) (*Role, error) {
 	return r, nil
 }
 
-func (p *roleParser) destination(env roleEnv) *roleCall {
-	c := &roleCall{pos: p.s.Position, name: p.identifier(), args: p.args(env)}
-	p.expect(";")
+func (p *roleChecker) destination(env roleEnv, e *roleExpr) *roleCall {
+	c := &roleCall{pos: e.pos, name: e.name, args: p.args(env, e.args)}
 	p.calls = append(p.calls, c)
 	return c
 }
 
-func (p *roleParser) turn(env roleEnv, width, phase int) *roleBody {
+func (p *roleChecker) turn(body []turnStmt, env roleEnv, width, phase int) *roleBody {
 	var first *roleBody
 	tail := &first
 	push := func(node *roleBody) { *tail = node; tail = &node.next }
-	for p.err == nil {
-		op := p.text
-		p.next()
-		switch op {
+	for _, s := range body {
+		if p.err != nil {
+			return nil
+		}
+		p.pos = s.pos
+		switch s.op {
 		case "let":
-			name := p.identifier()
-			p.expect("=")
-			v := p.expr(env, 0)
-			p.bind(env, name, v.kind, width)
+			v := p.expr(env, s.value)
+			p.bind(env, s.name, v.kind, width)
 			width += v.kind.width
 			for _, b := range v.bits {
 				push(&roleBody{op: "bind", bit: b})
 			}
-			p.expect(";")
 		case "recv", "send":
 			if phase == len(p.role.word) {
 				p.fail("session word complete, expected become or close")
 				return nil
 			}
 			msg := p.role.word[phase]
-			if msg.send != (op == "send") {
+			if msg.send != (s.op == "send") {
 				p.fail("wrong direction at session action %d", phase+1)
 				return nil
 			}
 			phase++
 			var t *roleType
-			if op == "recv" {
-				t = p.dataType()
-				p.expect("as")
-				p.bind(env, p.identifier(), t, width)
+			if s.op == "recv" {
+				t = p.dataType(s.kind)
+				p.bind(env, s.name, t, width)
 				width += t.width
 				for range t.width {
 					push(&roleBody{op: "recv"})
 				}
 			} else {
-				v := p.expr(env, 0)
+				v := p.expr(env, s.value)
 				t = v.kind
 				for _, b := range v.bits {
 					push(&roleBody{op: "send", bit: b})
 				}
 			}
 			if t != msg.kind {
-				p.fail("%s requires %s, found %s", op, msg.kind.name, t.name)
+				p.fail("%s requires %s, found %s", s.op, msg.kind.name, t.name)
 			}
-			p.expect(";")
 		case "if":
-			t := p.asBool(p.expr(env, 0))
-			p.expect("{")
-			y := p.turn(maps.Clone(env), width, phase)
-			p.expect("}")
-			p.expect("else")
-			p.expect("{")
-			n := p.turn(env, width, phase)
-			p.expect("}")
+			t := p.asBool(p.expr(env, s.value))
+			y := p.turn(s.yes, maps.Clone(env), width, phase)
+			n := p.turn(s.no, env, width, phase)
 			push(&roleBody{op: "branch", bit: t, next: y, no: n})
-			return first
 		case "become", "close":
 			if phase != len(p.role.word) {
-				p.fail("%s leaves %d session actions outstanding", op, len(p.role.word)-phase)
+				p.fail("%s leaves %d session actions outstanding", s.op, len(p.role.word)-phase)
 				return nil
 			}
-			if op == "become" {
-				push(&roleBody{op: "become", call: p.destination(env)})
+			if s.op == "become" {
+				push(&roleBody{op: "become", call: p.destination(env, s.value)})
 			} else {
-				p.expect(";")
-				for _, r := range p.role.Program.Resources {
-					p.expect("release")
-					p.expect(r.Name)
-					p.expect(";")
+				resources := p.role.Program.Resources
+				if len(s.releases) != len(resources) {
+					p.fail("close needs %d releases in declaration order, got %d", len(resources), len(s.releases))
+					return nil
 				}
-				p.expect("return")
-				p.expect("(")
-				p.expect(")")
-				p.expect(";")
+				for i, r := range resources {
+					if s.releases[i] != r.Name {
+						p.fail("release %d requires %q, found %q", i+1, r.Name, s.releases[i])
+						return nil
+					}
+				}
 				push(&roleBody{op: "finish"})
 			}
-			return first
-		default:
-			p.fail("expected let, recv, send, if, become or close, found %q", op)
 		}
 	}
-	return nil
+	return first
 }

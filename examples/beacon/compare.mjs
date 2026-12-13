@@ -1,7 +1,7 @@
 // Copyright 2026 Hayabusa Cloud Co., Ltd.
 // SPDX-License-Identifier: MIT
 
-import { readFileSync } from "node:fs";
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 
 const { instance } = await WebAssembly.instantiate(readFileSync("referee.wasm"));

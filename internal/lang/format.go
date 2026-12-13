@@ -12,9 +12,10 @@ import (
 // Format normalizes source whitespace while preserving comments and token order.
 // It requires parseable source but does not check session or ownership typing.
 func Format(name string, source []byte) ([]byte, error) {
-	role := newParser(name, bytes.NewReader(source)).text == "role"
+	input := newParser(name, bytes.NewReader(source))
+	role := input.text == "role"
 	if role {
-		if _, err := parseRole(name, source); err != nil {
+		if _, err := parseRoleSyntax(input); err != nil {
 			return nil, err
 		}
 	} else if _, err := parseSource(name, bytes.NewReader(source)); err != nil {

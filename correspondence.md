@@ -4,7 +4,7 @@ The models below state what Koto proves about source terms, endpoints and host o
 
 ## Recurring roles
 
-The [role frontend](internal/lang/role.go) checks nominal data and lowers each declaration to an open Boolean body. The [graph builder](internal/lang/role_graph.go) specializes reachable entries. The [certificate](internal/lang/role_lean.go) supplies the open bodies, the entry relation and the target graph separately.
+The [role parser](internal/lang/role_syntax.go) reads the same grammar for formatting and checking. The [checker](internal/lang/role.go) resolves names, checks nominal data, session order and releases, then lowers each declaration to an open Boolean body. The [graph builder](internal/lang/role_graph.go) specializes reachable entries. The [certificate](internal/lang/role_lean.go) supplies the open bodies, the entry relation and the target graph separately.
 
 - [Role.invariant and Role.turn_contract](Proof/Role.lean) establish that a represented reentry satisfies its argument predicate. Each expanded turn follows the word, then recurs or performs ordered cleanup.
 - `Role.preserves` relates the normalized source to the target table for any finite poll sequence. `Role.poll_count` gives one offered operation per modeled poll. Reentry consumes no poll. This measures the abstract interface, with no bound on retries, instruction latency or allocation.
