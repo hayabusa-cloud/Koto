@@ -4,7 +4,7 @@ Run `koto guide` in a new project to try a complete round. The `koto` CLI embeds
 
 The second command, `koto-validate`, checks a Koto source distribution. Use `-root` to select the directory containing its sources, proofs and examples.
 
-See [installation](README.md#installation) for the `code.hybscloud.com` package catalog and application dependency setup.
+[Install Koto](README.md#installation) to check and link programs. For a live Go server, [add the host runtime](AGENTS.md#install-the-host-runtime) to the server’s own module.
 
 ## Inference and protocol linking
 
@@ -99,7 +99,7 @@ Choose another output directory as needed. These builds use the standard library
 | Check distribution formatting and documentation | `koto-validate -static -root directory` |
 | Validate a source distribution | `koto-validate -root directory` |
 
-Use a `.kir` input with `compile`, `verify`, `trace` or a manifest role to preserve the supplied graph layout. The saved companion can also replay the image directly with Lean. [Portable endpoint IR](realization/endpoint-ir.md)
+A `.kir` image fixes the instruction addresses used by `compile`, `verify`, `trace` and the linker. The Lean companion can also replay the image independently. Use `link -repeat` for a network of recurring roles. The `trace` command accepts only finite endpoints. [Portable endpoint IR](realization/endpoint-ir.md)
 
 `check`, `ir`, `compile`, `verify`, and `trace` accept `-` to read one endpoint from standard input. For example, `koto ir -o referee.kir - < referee.koto` exports a checked graph, and `koto check -json - < referee.kir` checks the supplied instruction addresses. The JSON report names the input `-` and hashes the exact bytes it received.
 
@@ -109,7 +109,7 @@ Use `koto help <command>` or `koto-validate -h` for flags. Put flags before the 
 
 Koto requires a nonempty path for each file flag you supply. For example, `koto link -calls "$log" network.json` fails before reading the manifest if `$log` is empty. Omit `-calls` to link the room without checking a recording.
 
-Errors exit with status 1 and diagnostics on standard error. Successful results go to standard output. The [compiler guide](compiler.md) defines the source language, host signatures, and evidence limits.
+Successful commands write their reports to standard output. Errors produce a diagnostic on standard error and exit with status 1. `koto doctor -json` also writes a report on a failed tool check. [Compiler and host contract](compiler.md)
 
 ## Formatting
 
@@ -119,21 +119,39 @@ The default writes only standard output. `-w` replaces a regular file after form
 
 ## Machine-Readable Results
 
-For `F_seq`, `check -json` builds the proof library and its axiom audit in a fresh workspace. Lake can reuse compiled modules from its local artifact cache. Lean checks the certificate for the current input before Koto prints a `koto/check/1` object. The object contains the source path and SHA-256, action count, constant result, distinct `required_bindings` in first-use order, exact `residual`, proof input/certificate identities, checked claims, and assumptions. Invalid source or failed proof checking produces no JSON success record. It does not write artifacts.
+Read the top-level `format` before decoding a report. The same endpoint can produce different reports depending on whether you supplied source or a saved graph. For `koto compile`, read the evidence in the `.go.json` file beside the generated Go code.
 
-`result` uses `Type` (`Unit` or `Bool`) and `Bool` (meaningful only for `Bool`). `residual` follows the compiler evidence schema: `Resources` entries carry `Kind`, `Name`, and declaration-order `ID`; `Session` entries carry `Send` and `Type`; `HasSession` distinguishes an owned `end` endpoint from no endpoint. An empty resource/session list may encode as `null`. Residual ownership remains an obligation even when the program returns.
+| Input | `koto check -json` | Go evidence | `koto trace` |
+| --- | --- | --- | --- |
+| Finite sequence (`F_seq` source) | `koto/check/1` | `koto/F_seq/1` | `koto/execution/1` |
+| Finite branching (`F_branch` source) | `koto/check/2` | `koto/F_branch/3` | `koto/execution/2` |
+| Any finite endpoint image (`.kir`) | `koto/check/2` | `koto/ir-go/1` | `koto/execution/2` |
+| Recurring role (source or image) | `koto/check-role/1` | `koto/role-go/1` | Unsupported |
 
-For [received-value branching](realization/branching.md), it prints `koto/check/2`: `fragment` is `F_branch`, `graph_nodes` counts the specialized graph including returns, and `result_type` gives `Unit` or `Bool`. There is no constant `result` or linear `actions` count. The source identity, required bindings, residual, proof identity, checked claims and assumptions retain their roles. Checked claims include a conditional polling bound by maximum path length. This proves the bound under a bounded-response premise; it does not establish that a concrete host meets that premise.
+For example, the [exchange](examples/compiler/exchange.koto) has four actions. Export it and check the image to see how the same work appears as five graph instructions. The fifth instruction returns the result.
 
-Source checks, saved compiler artifacts, and execution reports have separate schemas:
+```sh
+out=$(mktemp -d)
+koto check -json examples/compiler/exchange.koto
+koto ir -o "$out/exchange.kir" examples/compiler/exchange.koto
+koto check -json - < "$out/exchange.kir"
+```
 
-| Output | `F_seq` | `F_branch` |
-|--------|---------|------------|
-| `check -json` | `koto/check/1` | `koto/check/2` |
-| Saved compiler evidence | `koto/F_seq/1` | `koto/F_branch/3` |
-| `trace` | `koto/execution/1` | `koto/execution/2` |
+### Reading a check report
 
-The [trace checker](realization/execution.md) checks the supplied prefix's resource loans and optional polling budget. Physical event capture, host refinement and future compliance remain explicit assumptions.
+`check -json` writes a success record only after the frontend and Lean checks pass. Each check uses a fresh workspace and runs the proof library’s axiom audit. Lake can reuse compiled modules from its local artifact cache. The command saves no artifacts. All three formats identify the input (`source`, `source_sha256`), required operations (`required_bindings`), proof inputs and certificate (`proof`), checked claims and assumptions.
+
+- `koto/check/1` gives the action count in `actions` and the constant return value in `result`. Read `result.Bool` only when `result.Type` is `Bool`.
+- `koto/check/2` gives `fragment: F_branch`, `graph_nodes` including returns, and `result_type` (`Unit` or `Bool`). The result may depend on replies. The conditional poll bound uses the maximum path length and assumes a bound on noncommitting replies. [Branching](realization/branching.md)
+- `koto/check-role/1` gives the role name, `reachable_entries`, `graph_nodes` and `retained_resources`. Read `wire_fields` for the message layout and `wire_actions_per_turn` for its bit count. The [Beacon referee](examples/beacon/referee.koto) receives one three-bit event and sends one two-bit reply, so each turn has five wire actions. [Recurring roles](realization/roles.md#checking-a-cycle)
+
+Both finite formats report outstanding obligations in `residual`. Each entry in `Resources` has a `Kind`, `Name` and declaration-order `ID`. Each entry in `Session` has a `Send` direction and a `Type`. An empty list may encode as `null`. If no messages remain, `HasSession` distinguishes an owned `end` endpoint from a closed or absent session.
+
+### Reading a trace
+
+Read `execution.source_done` to see whether the endpoint returned and `execution.requests_drained` to see whether all admitted requests finished. The [trace checker](realization/execution.md#acceptance-and-output) checks only the reported prefix, its loans and any supplied polling budget. The host supplies the events and remains responsible for future I/O.
+
+### Checking the toolchain
 
 `doctor -json` prints one `koto/doctor/1` object on both availability success and failure. `ready` is true only when Go 1.27+ and the pinned Lean and Lake version queries succeed. `checks` reports each result; the report also identifies the binary's Go compiler and embedded proof inputs. Failure still exits with status 1. `-timeout` bounds the combined queries (default `10s`), with up to one additional second for subprocess pipe cleanup per query. See [timeout behavior](#timeouts).
 

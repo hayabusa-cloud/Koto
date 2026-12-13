@@ -77,7 +77,7 @@ For `recv Bool as name`, a successful poll requires a Boolean `value`:
 
 A noncommitting poll of that action may include a placeholder `value`; it is ignored and cannot change the branch or binding. All other actions and host events forbid `value`. Unit bindings have no Boolean payload. Discarded Bool receives omit it. Later send values and returns follow the checked source and received values. See the [branching example](../examples/branching/README.md).
 
-Branching reports use `koto/execution/2` with `fragment: F_branch`. `position` is the zero-based graph instruction address, which need not equal the number of successful polls. Polling-budget errors use this same address. `returned` appears only at source completion and contains its exact Unit/Bool value. Lean checks source execution, graph execution, final residuals, the loan ledger and these completion flags. The optional polling budget uses maximum remaining path length. `F_seq` retains its version 1 format.
+A branching source or any finite `.kir` image produces `koto/execution/2`. Its `execution` object includes `fragment: F_branch`. The `position` field is the zero-based graph instruction address, which can differ from the number of successful polls. Polling-budget errors use this same address. `returned` appears only at source completion and contains the exact `Unit` or `Bool` value. Lean checks source execution, graph execution, final residuals, the loan ledger and completion flags. The optional polling budget uses maximum remaining path length.
 
 Each poll records one source action attempt, with the expected action inferred from the checked source and current position. Terminal machine polls, which make no host call, are omitted. A poll after the source has returned is rejected; host completions may still follow. An unsuccessful release poll does not retire the resource. A successful release with a live borrower reports the one-based event index and blocking key.
 
@@ -91,26 +91,28 @@ koto: trace trace.json: event 2 (poll): release "payload" at release.koto:3:1 bl
 
 Go computes the proposed source suffix, exact resource/session residual, and ledger lists. Numeric identities and validated constructors encode those inputs in Lean; raw input strings never become Lean code. Lean checks the source, replays all events to that exact final state, derives combined preservation, and constructs the corresponding machine run. The whole imported proof library receives the [axiom audit](../rules/workflow/proofs.md).
 
-For `F_seq`, standard output is JSON with format `koto/execution/1`, source and trace SHA-256 hashes, pinned proof-input/certificate hashes, and:
+The JSON report records its `format`, source and trace SHA-256 hashes, proof identity, assumptions and the `execution` object. A finite sequence supplied as source uses `koto/execution/1`. Read the following fields inside `execution` in either [report format](../tooling.md#machine-readable-results).
 
-- `events`: accepted event count; `position`: committed source action count.
-- `polls` and `noncommitting_polls`: Lean-checked action-attempt counts.
-- `poll_budget`, when requested: checked limit, remaining credit, and exact [attempt bounds](progress.md#check-a-trace-budget).
-- `source_done`: the source has reached its return value.
-- `requests_drained`: no declared, admitted request remains live.
-- `residual`: exact source authority and session state at this prefix.
-- `live_requests` and `retired_resources`: remaining request obligations and recorded retirements, in ledger order.
+- `events` counts accepted events. `position` counts committed actions in version 1 and gives the graph address in version 2.
+- `polls` counts all action attempts. `noncommitting_polls` counts the attempts that left the action pending.
+- `poll_budget`, when requested, gives the checked limit, remaining credit and exact [attempt bounds](progress.md#check-a-trace-budget).
+- `source_done` is true when the source has reached its return value.
+- `requests_drained` is true when no admitted request remains live.
+- `residual` records the endpoint’s remaining resources and session state at this prefix.
+- `live_requests` and `retired_resources` list outstanding requests and recorded retirements in ledger order.
 
-Every finite prefix is eligible for checking. `source_done` and `requests_drained` describe independent obligations:
+Koto can check any finite prefix. The endpoint and the host can finish at different times.
 
 | `source_done` | `requests_drained` | Meaning at this prefix |
 |---------------|--------------------|------------------------|
 | `false` | `false` | Source actions and live requests remain |
-| `false` | `true` | Source actions remain; no request is currently live |
-| `true` | `false` | The source returned; requests still retain their loans |
+| `false` | `true` | Source actions remain and no request is live |
+| `true` | `false` | The source returned and at least one admitted request is still live |
 | `true` | `true` | The source returned and all admitted requests finished |
 
-Even when both are true, `residual` may still contain resources or a session. Declaration alone does not admit a request. Success accepts this prefix, not every possible future execution. The command does not rewrite the source or trace. Exhausting proof/time budgets leaves validation unresolved.
+A live request may borrow no resources. To determine whether a particular buffer is still on loan, match the keys in `live_requests` to their loan declarations. The [cancellation example](../examples/execution/README.md) can finish releasing its buffer while a separate cancellation request remains live. Even when both flags are true, `residual` can still contain owned resources or a session.
+
+Declaring a request does not admit it. Acceptance covers only the supplied prefix. The command leaves the source and trace unchanged. If checking exceeds the time or proof budget, the result remains unresolved.
 
 ## Release decisions after a handoff
 

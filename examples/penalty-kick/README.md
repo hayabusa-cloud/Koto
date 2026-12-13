@@ -36,7 +36,7 @@ GOWORK=off go test -v "$out/referee.go" "$out/referee_test.go"
 
 ## Compile the striker for a client
 
-The striker shoots left, waits for the referee’s verdict, and closes. Export its graph once. Each of the four client targets below reads that same file. In your own project you can also name `striker.kir` in the round and see both players’ replies before choosing a client target. [Striker source](left.koto) · [Build both sides of a round](../../README.md#work-with-a-coding-agent)
+The striker shoots left, waits for the referee’s verdict, and closes. Export its graph once. Each of the four client targets below reads that same file. In your own project you can also name `striker.kir` in the round and see both players’ replies before choosing a client target. [Striker source](left.koto) · [Link the graphs](../../README.md#play-a-goal-and-a-save) · [Generate both sides](../../README.md#generate-server-and-client-code)
 
 ```sh
 out=$(mktemp -d)

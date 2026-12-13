@@ -129,6 +129,6 @@ Both generated and independent direct example executions are tested for matching
 
 ## Tool Coverage
 
-`fmt`, `check`, `compile`, `verify` and `trace` accept the extension. Saved evidence uses `koto/F_branch/3`; `check -json` uses `koto/check/2` with `fragment: F_branch`, `graph_nodes` and `result_type`. There is no single constant result to report. The older source and artifact formats remain available for `F_seq`.
+`fmt` parses branching source. `check`, `compile`, `verify` and `trace` also accept a saved finite graph. `check -json` reports `koto/check/2` with `fragment: F_branch`, `graph_nodes` and `result_type`. The result can depend on the replies. `compile` records `koto/F_branch/3` for branching source and `koto/ir-go/1` for a finite image. [Report formats](../tooling.md#machine-readable-results)
 
 `trace` checks [received values and resource loans](execution.md#branching-traces) together and reports `koto/execution/2`. The proof library supplies finite composition, framing and conditional polling bounds for the extension. General concurrent composition and live transitions remain open. Physical capture, terminal failures, scheduling and deadlines remain host obligations.

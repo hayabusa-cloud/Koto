@@ -10,7 +10,15 @@ Start with one participant. Describe the messages it exchanges and the resources
 
 ## Install Koto
 
-Use Go 1.27 or newer. Add the directory where `go install` puts executables to your `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). For a published module, use `go install code.hybscloud.com/koto/cmd/koto@latest`. To install from a source distribution, run these commands at its root.
+Use Go 1.27 or newer. Add Go’s executable directory to `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). To install the published CLI in a separate Go module, start in an empty directory.
+
+```sh
+go mod init example.com/koto-tools
+go get code.hybscloud.com/koto/cmd/koto
+go install code.hybscloud.com/koto/cmd/koto
+```
+
+If you have the Koto sources, you can install the matching CLI from the repository root instead.
 
 ```sh
 GOWORK=off go install ./cmd/koto

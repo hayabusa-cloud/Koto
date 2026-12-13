@@ -25,7 +25,7 @@ The [kernel](kernel.md) defines the calculus. The [proof correspondence](corresp
 
 | Document | Purpose |
 |----------|---------|
-| [Installation](README.md#installation) | Koto tool prerequisites, runtime package catalog, and application dependency setup |
+| [Installation](README.md#installation) | Install the CLI, select the Lean toolchain and check your setup. [Add the Go runtime to a server](AGENTS.md#install-the-host-runtime). |
 | [Using Koto](intake.md) | Modeling procedure and target correspondence |
 | [Developer tools](tooling.md) | Build standalone commands, format source, diagnose tools, and consume JSON results |
 | [Compiler](compiler.md) | Source grammar, CLI, concrete Go bindings, certificates, and trust boundary |

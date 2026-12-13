@@ -41,13 +41,15 @@ release payload;
 return true;
 ```
 
-`send` and `recv` consume the matching session frontier. An unbound `recv` discards its value; `recv Bool as reply` binds it for later sends, conditions and returns. Bindings are immutable. Both conditional arms must return the same type and leave the same resource/session obligations, even when their condition is constant. See the [branching contract](realization/branching.md) for scoping, specialization and the limits on finite graph construction. `close` requires `end` and removes the session; `release` consumes one named authority. Returning preserves every remaining resource and session obligation. A returned value is not resource-retirement evidence. The evidence record reports the exact residual state.
+`send` and `recv` consume the matching session frontier. An unbound `recv` discards its value. `recv Bool as reply` gives the received value an immutable name for later sends, conditions and returns. Both arms of a conditional must return the same type and leave the same resource and session obligations, even when the condition is constant. `close` requires `end` and removes the session. `release` consumes one named resource. Returning leaves outstanding resource and session obligations in the residual state. The host still needs evidence that each physical loan has ended.
 
-Use `let` to name a pure Unit or Bool value in the current scope. Boolean operators take Bool operands. From tightest to loosest, they are `!`, `!=`, `&&` and `||`. Parentheses override precedence. The checker types both operands, including a branch that short-circuits. For Booleans, `a != b` has the value of `if a then !b else b`. The compiler resolves these expressions during specialization. The [penalty referee](examples/penalty-kick/referee.koto) uses one local decision for both replies and its return.
+Use `let` to name an immutable `Unit` or `Bool` value. Boolean operators take `Bool` operands. From tightest to loosest, they are `!`, `!=`, `&&` and `||`. Parentheses override precedence. The checker types both operands, including a branch that short-circuits. For Booleans, `a != b` has the value of `if a then !b else b`. The compiler resolves these expressions during specialization. The [penalty referee](examples/penalty-kick/referee.koto) uses one local decision for both replies and its return.
+
+Binding a resource moves ownership. After `let held = payload;`, only `held` can move or release that buffer. Each path must release the buffer before returning, either through `held` or through a name that takes ownership from it. `release held;` still uses the host method for `release.payload`. [Ownership and scope](realization/branching.md#source-contract) · [Working example](examples/execution/owned.koto)
 
 When expanding `a != b`, either Boolean can serve as the condition. The frontend puts the larger expression there so it appears only once. The [Lean model](examples/penalty-kick/inequality.lean) checks this rule against the surface type checker and evaluator. For a Boolean expression with `n` syntax nodes, the expanded expression has at most `3n² − 2` nodes.
 
-The frontend rejects duplicate names, missing authority, double release, session direction/type mismatches, premature close, and use after close with source locations. Loops, mutable variables, acquisition, delegation, parallelism, richer data types and arbitrary effects remain outside the executable fragments. The larger [calculus](kernel.md) is a specification, not this parser's grammar.
+The frontend rejects duplicate bindings in scope, missing authority, double release, session mismatches, premature close and use after close. The finite grammar has no loops or mutable variables. Use a [recurring role](realization/roles.md#source-forms) to carry data between turns. Neither grammar admits resource acquisition, delegation, parallel composition inside a participant or arbitrary effects. The [kernel](kernel.md) specifies the wider calculus.
 
 ## Commands
 
@@ -68,7 +70,7 @@ GOWORK=off /tmp/koto compile \
 | `koto fmt [-w \| -check] source.koto` | Frontend syntax and canonical formatting | Formatted source; explicit replacement with `-w`; no output with `-check` |
 | `koto doctor [-json] [-timeout duration]` | Installed Go and pinned Lean/Lake availability | Text or JSON diagnosis |
 | `koto ir [-check] -o endpoint.kir source.koto` | The saved or exported graph represents the source at every reachable address | Portable image and Lean companion, or a read-only verification result |
-| `koto check [-json] [flags] source.koto` | Source typing and exact residual obligations with Lean | Text summary or JSON with exact residuals and proof identity |
+| `koto check [-json] [flags] source.koto` | Source typing and fragment-specific Lean checks | Text summary or a JSON report with proof identity and either the finite residual or the role’s wire layout and retained resources |
 | `koto compile -binding host.json -host directory -o target.go [flags] source.koto` | Source typing, concrete host signatures, Go structure, and Lean certificate | Go, `.proof.lean`, and `.json` files; text summary |
 | `koto verify -binding host.json -host directory -target target.go [flags] source.koto` | Saved artifacts against current inputs, Go, and Lean | Text summary |
 | `koto trace -events trace.json [flags] source.koto` | Reported execution prefix and exact source/loan residuals with Lean | JSON report |
@@ -76,7 +78,9 @@ GOWORK=off /tmp/koto compile \
 
 `-h` and `--help` also show help, including after a command. Help exits successfully and needs no source file or installed Lean toolchain. Errors go to standard error and exit with status 1; help and successful results go to standard output.
 
-Put flags before the source path. `compile` and `verify` accept `-binding` and `-host`; `compile` requires `-o`, and `verify` requires `-target`. `check`, `compile`, `verify`, and `trace` accept `-timeout` for Go and Lean subprocesses, with a two-minute default. Each subprocess allows up to one additional second for captured-pipe cleanup. Source parsing precedes the timer; in-process work such as Go type checking is not interrupted by it. See [timeout behavior](tooling.md#timeouts) for the cancellation boundary. See [developer tools](tooling.md) for building both binaries, formatting stdin, CI formatting checks, and the JSON check and diagnostic schemas.
+Put flags before the input. `ir`, `check`, `compile`, `verify` and `trace` accept source, a saved `.kir` image or `-` for standard input. `trace` requires a finite endpoint. `compile` and `verify` both require `-binding` and `-host`. Supply the Go file with `-o` for `compile` and `-target` for `verify`.
+
+These five commands share a two-minute default `-timeout` for their Go and Lean subprocesses. Koto reads the input and parses any recurring role before starting the timer. In-process work such as Go type checking is not interrupted when the deadline expires. Each subprocess allows up to one additional second for captured pipes to close. [Timeout behavior](tooling.md#timeouts) · [Report formats](tooling.md#machine-readable-results)
 
 ### Host Selection
 
@@ -110,7 +114,7 @@ An undefined return value points to the name itself. `return missing;` on line 2
 koto: example.koto:2:8: unbound value "missing"
 ```
 
-This also applies inside nested or statically unselected branches. A value must be bound by an earlier receive in the same scope or an enclosing scope.
+The checker also resolves names in nested branches and branches excluded by a constant condition. A finite endpoint can use a value from a preceding `recv … as`, a local `let` or a typed tuple parameter in scope. Bindings introduced inside one arm are private to that arm.
 
 An unknown action points to its first character. Missing syntax at the end of a file names the missing token or terminal form. Invalid flags and missing compile options are reported before source files or proof tooling are accessed. Trace diagnostics identify the events file; replay errors include the event index. A blocked release also identifies its source location and the live request's token and generation.
 
@@ -178,12 +182,14 @@ For `Unit` results, `Step` returns `(progress uint64, done bool, err error)`. Fo
 | `err` | `done` | Meaning |
 |-------|--------|---------|
 | Non-nil | `false` | The current action remains pending; the program position is unchanged. Physical progress may already have occurred. |
-| `nil` | `false` | One action committed and the position advanced; further actions remain. |
+| `nil` | `false` | One action committed. The next poll continues at the successor instruction, which may start another turn. |
 | `nil` | `true` | The source program is complete and its result is valid. Residual resource/session obligations still apply. |
 
-`progress` is the exact value returned by the host for that poll; the machine does not accumulate it. A Boolean `result` is a placeholder until `done` is true. The final successful action returns the constant source result. Subsequent terminal polls return zero progress, that result, `done=true`, and `err=nil`, without calling the host. A program with no actions completes on its first poll; it still requires a session declaration and a return statement.
+`progress` is the exact value returned by the host for that poll. The machine does not accumulate it. A Boolean `result` is a placeholder until `done` is true. The last successful action on a terminating path returns that path’s result. A finite endpoint with no actions still declares a session and a return value. It completes on its first poll. Subsequent terminal polls return zero progress and the same result with `done=true` and `err=nil`, without calling the host.
 
-The [sequencing example](examples/compiler/README.md) commits four actions in four successful polls; only the fourth reports `done=true`. In `F_branch`, the same `Step` signature returns the selected path's value, rather than a constant source result. The [branching example](examples/branching/README.md) retains its received Boolean in the program counter and checks both outcomes.
+The [sequencing example](examples/compiler/README.md) commits four actions in four successful polls. Only the fourth reports `done=true`. The [branching example](examples/branching/README.md) remembers a received Boolean in the program counter and returns the selected value.
+
+A [recurring role](realization/roles.md#contract) uses the `Unit` signature. At `become`, the final transfer of the turn selects the next entry and leaves `done=false`. The host keeps the same machine and resources. Only a terminal arm closes the session, releases the resources and returns `()`.
 
 The caller must use one owner, avoid copying a live machine or polling it concurrently, and retain the same host/resource identities across polls. Go does not enforce these affine obligations. Remaining resources stay with the host/caller after completion. There is no automatic cleanup or cancellation.
 
@@ -207,7 +213,9 @@ Every compilation builds an embedded, self-contained copy of the proof library i
 
 The fourth theorem gives the recovered target's [conditional polling bound](realization/progress.md) for any supplied noncommit limit and admitted run satisfying it. It does not assert that the concrete host meets that limit.
 
-For `F_branch`, evidence uses `koto/F_branch/3`. Its certificate checks all-arm named-source admission, specialization, tree typing, the recovered graph, same-reply tree and surface executions, residual preservation and exact return semantics. It also derives a conditional polling bound using maximum path length. The specializer's proposed tree is checked against a separate source encoding; the graph relation is checked independently of the Go emitter. Parsing and direct source encoding remain trusted frontend steps. See the [surface theorem map](realization/specialization.md#checked-connection) and [graph theorem map](realization/branching.md#control-graph-and-proofs).
+For `F_branch` source, evidence uses `koto/F_branch/3`. Its certificate checks all-arm named-source admission, specialization, tree typing, the recovered graph, same-reply tree and surface executions, residual preservation and exact return semantics. It also derives a conditional polling bound using maximum path length. Lean checks the proposed tree against a separate source encoding and checks the graph relation independently of the Go emitter. Parsing and direct source encoding remain trusted frontend steps. [Surface theorems](realization/specialization.md#checked-connection) · [Graph theorems](realization/branching.md#control-graph-and-proofs)
+
+Compiling a [finite `.kir` image](realization/endpoint-ir.md#compile-trace-and-link) produces `koto/ir-go/1`, even for an image exported from a straight-line sequence. Koto also checks that the recovered Go graph matches the supplied addresses and that every instruction is reachable. Use the same image with `verify`. The source digest covers the entire input file.
 
 For a [recurring role](realization/roles.md), evidence uses `koto/role-go/1`. Each graph entry identifies a state and its data. The certificate checks the normalized body against the recovered graph, including both replies and the invariant at each reachable entry. The report's terminal residual is empty because exit requires close and release. During recurrence the resources remain with the running role. Inspect `koto check -json` for those bindings and the public wire schema.
 

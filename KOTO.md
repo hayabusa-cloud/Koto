@@ -69,6 +69,6 @@ Both commands produce a Lean certificate. The [compiler contract](compiler.md#ev
 
 [Checked specialization](realization/specialization.md) resolves local values and Boolean decisions into a finite tree. It checks every source arm and preserves the exact return value for each input. The branching model embeds sequencing while preserving admission, composition, polling depth and coupled execution. Applying these results to a running program requires the parser, encoder, Go implementation and host to satisfy their correspondence assumptions.
 
-The [coupled execution model](realization/execution.md) connects source actions to request lifetimes. An endpoint can return while a request is still live. `koto trace` checks the reported events with Lean and identifies exactly which obligations remain. The [proof requirements](rules/workflow/proofs.md) define toolchain pinning and acceptance. Each runtime mapping needs its own correctness and performance evidence.
+The [coupled execution model](realization/execution.md) connects source actions to request lifetimes. An endpoint can return while a request is still live. For finite endpoints, `koto trace` checks the reported events with Lean and identifies which obligations remain. The [proof requirements](rules/workflow/proofs.md) define toolchain pinning and acceptance. Each runtime mapping needs its own correctness and performance evidence.
 
 Use the [repository index](INDEX.md) to navigate the specification and [Using Koto](intake.md) to apply it.

@@ -65,7 +65,8 @@ role    ::= "role" name "{" declaration* "session" transfer+ "repeat" ";"
 declaration ::= "type" name "=" (name ("|" name)+ | fields) ";"
               | "fn" name fields ":" type "=" expr ";"
               | "resource" ("buffer" | "fd") name ";"
-fields  ::= "(" [name ":" type ("," name ":" type)*] ")"
+fields  ::= "(" [name ":" type ("," name ":" type)* [","]] ")"
+type    ::= "Bool" | name
 transfer ::= ("!" | "?") type "."
 state   ::= "state" name fields "{" ["invariant" expr ";"] body "}"
 body    ::= "recv" type "as" name ";" body
@@ -74,10 +75,18 @@ body    ::= "recv" type "as" name ";" body
           | "if" expr "{" body "}" "else" "{" body "}"
           | "become" call ";"
           | "close" ";" ("release" name ";")* "return" "(" ")" ";"
-call    ::= name "(" [expr ("," expr)*] ")"
+call    ::= name args
+args    ::= "(" [expr ("," expr)* [","]] ")"
+expr    ::= andExpr ("||" andExpr)*
+andExpr ::= compare ("&&" compare)*
+compare ::= unary (("==" | "!=") unary)*
+unary   ::= "!" unary | atom ("." name)*
+atom    ::= "true" | "false" | name | call | "select" args | "(" expr ")"
 ```
 
-Each `type` creates a distinct name. The primitive type is `Bool`. A record constructor takes its fields in order. For example, with `type Seat = Red | Blue;` and `type Vote = (who: Seat, ready: Bool);`, `Vote(Red, true).who` has type `Seat`. Equality and inequality compare values of the same type. The Boolean operators in decreasing precedence are `!`, `==` and `!=`, `&&`, then `||`. Group expressions with parentheses. `select(test, yes, no)` takes a Boolean and two values of the same type.
+`koto fmt` parses the draft. Use `koto check` to resolve names, check types and verify each turn. Each `type` introduces a distinct type. `Bool` is the primitive type. A record must have at least one field. Its constructor takes the fields in order. With `type Seat = Red | Blue;` and `type Vote = (who: Seat, ready: Bool);`, the expression `Vote(Red, true).who` has type `Seat`.
+
+Field selection binds most tightly, followed by `!`, then `==` and `!=`, then `&&` and finally `||`. Binary operators associate to the left. Equality and inequality compare values of the same type. `select(test, yes, no)` takes a Boolean and two values of the same type.
 
 Pure functions can use their parameters, constructors and previously declared functions. They have no access to the role's resources or locals. State calls can refer forward. An invariant sees only its state's parameters and pure declarations. Every branch must type check, including arms eliminated by specialization. Koto checks invariant truth on reachable entries, starting with the initial call.
 
@@ -110,7 +119,9 @@ The parser, nominal type checking, flattening to Boolean expressions, and corres
 
 The [compiler](../internal/lang/role_graph.go) reserves one address per distinct reachable state and argument tuple, then emits its turn. This canonical layout is part of role image admission. The graph and a single expanded Boolean expression each have a limit of 4,096 nodes. A record holds at most 4,096 bits. Specialization can grow exponentially with the number of received bits. The limits bound accepted output, with additional time and memory required for checking. The number of turns is unrestricted.
 
-`koto check -json` reports the number of reachable entries, graph size, wire actions per turn, retained resources and host method requirements. Its `wire_fields` array gives each field's zero-based message number, direction, name, type, bit offset within the turn, width and ordered cases. Internal state fields remain local to the role. `ir`, `target`, `compile` and `verify` use the same source or image. For a direct Go host, a turn boundary leaves `done` false. Only the terminal arm finishes the machine. The execution trace checker for finite programs does not admit recurring sources.
+A [role check report](../tooling.md#machine-readable-results) counts reachable state entries, graph instructions and wire actions per turn. It lists retained resources and required host methods. Each `wire_fields` entry identifies the zero-based message index (`message`), direction (`send`), field path (`path`), `type`, bit `offset` within the turn, `width` and ordered `cases`. State fields stay local to the role.
+
+`ir`, `target`, `compile` and `verify` accept role source or its image. For a direct Go host, a turn boundary leaves `done` false. Only the terminal arm finishes the machine. The execution trace checker accepts finite endpoints only.
 
 ## Replacing a role
 
