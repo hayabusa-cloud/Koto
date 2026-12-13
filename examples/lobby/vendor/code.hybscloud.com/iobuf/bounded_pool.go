@@ -287,11 +287,12 @@ func (pool *BoundedPool[T]) Cap() int {
 }
 
 // Internal constants for the lock-free FIFO algorithm.
-// Entry format: [turn:30][reserved:2][empty:1][index:31]
+// Each entry keeps the cursor's round bits and either an index or the empty flag.
+// Round arithmetic wraps with the uint32 cursor. Assume fewer than 2^31
+// same-side transfers pass a saved cursor before its last use.
 const (
-	boundedPoolMaxCapacity   = 1 << 31                       // Largest representable rounded capacity
-	boundedPoolEntryEmpty    = 1 << 62                       // Marks slot as empty
-	boundedPoolEntryTurnMask = boundedPoolEntryEmpty>>32 - 1 // Mask for turn counter
+	boundedPoolMaxCapacity = 1 << 31 // Largest representable rounded capacity
+	boundedPoolEntryEmpty  = 1 << 62 // Marks slot as empty
 )
 
 // tryGet attempts a single non-blocking dequeue from the pool.
@@ -300,29 +301,20 @@ const (
 func (pool *BoundedPool[T]) tryGet() (entry uint64, err error) {
 	sw := spin.Wait{}
 	for {
-		h, t := pool.head.Load(), pool.tail.Load()
-		hi := pool.remap(h & pool.mask)
-		e := pool.entries[hi].Load()
-
-		if h != pool.head.Load() {
-			sw.Once()
-			continue
-		}
-
-		if h == t {
+		h := pool.head.Load()
+		slot := &pool.entries[pool.remap(h&pool.mask)]
+		e := slot.Load()
+		turn := h &^ pool.mask
+		switch e &^ uint64(pool.mask) {
+		case uint64(turn):
+			if slot.CompareAndSwap(e, pool.empty(turn+pool.capacity)) {
+				pool.head.CompareAndSwap(h, h+1)
+				return e, nil
+			}
+		case pool.empty(turn):
 			return boundedPoolEntryEmpty, iox.ErrWouldBlock
-		}
-
-		nextTurn := (h/pool.capacity + 1) & boundedPoolEntryTurnMask
-		if e == pool.empty(nextTurn) {
+		default:
 			pool.head.CompareAndSwap(h, h+1)
-			sw.Once()
-			continue
-		}
-		ok := pool.entries[hi].CompareAndSwap(e, pool.empty(nextTurn))
-		pool.head.CompareAndSwap(h, h+1)
-		if ok {
-			return e, nil
 		}
 		sw.Once()
 	}
@@ -333,19 +325,20 @@ func (pool *BoundedPool[T]) tryGet() (entry uint64, err error) {
 func (pool *BoundedPool[T]) tryPut(e uint64) error {
 	sw := spin.Wait{}
 	for {
-		h, t := pool.head.Load(), pool.tail.Load()
-		if t != pool.tail.Load() {
-			sw.Once()
-			continue
-		}
-		if t == h+pool.capacity {
+		t := pool.tail.Load()
+		slot := &pool.entries[pool.remap(t)]
+		word := slot.Load()
+		turn := t &^ pool.mask
+		switch {
+		case word == pool.empty(turn):
+			if slot.CompareAndSwap(word, uint64(turn)|e) {
+				pool.tail.CompareAndSwap(t, t+1)
+				return nil
+			}
+		case word&^uint64(pool.mask) == uint64(turn-pool.capacity):
 			return iox.ErrWouldBlock
-		}
-		turn, ti := (t/pool.capacity)&boundedPoolEntryTurnMask, pool.remap(t)
-		ok := pool.entries[ti].CompareAndSwap(pool.empty(turn), e)
-		pool.tail.CompareAndSwap(t, t+1)
-		if ok {
-			return nil
+		default:
+			pool.tail.CompareAndSwap(t, t+1)
 		}
 		sw.Once()
 	}
@@ -360,8 +353,6 @@ func (pool *BoundedPool[T]) remap(cursor uint32) int {
 }
 
 // empty creates an empty marker with the given turn counter.
-// The turn counter prevents ABA problems by ensuring entries are unique
-// across different enqueue/dequeue cycles.
 func (pool *BoundedPool[T]) empty(turn uint32) uint64 {
-	return boundedPoolEntryEmpty | uint64(turn&boundedPoolEntryTurnMask)
+	return boundedPoolEntryEmpty | uint64(turn)
 }

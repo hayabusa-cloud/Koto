@@ -386,7 +386,7 @@ func readNetwork(path string, predicted map[string]expected) (network, error) {
 }
 
 func main() {
-	transport := flag.String("transport", "pipe", "stream transport: pipe, tcp, receipt-cuts (yield after each TCP byte), or sess (Atomix build with -tags koto_sess)")
+	transport := flag.String("transport", "pipe", "stream transport: pipe, tcp, receipt-cuts (yield after each TCP byte), or sess (build with -tags=koto_sess)")
 	netPath := flag.String("network", "split.json", "wired lobby manifest")
 	proofPath := flag.String("expect", "", "compare per-role frames and returns with koto link JSON")
 	callsPath := flag.String("record-calls", "", "write completed host polls for independent koto link -calls replay")

@@ -12,5 +12,5 @@ import (
 )
 
 func sessionPair(context.Context) (io.ReadWriteCloser, io.ReadWriteCloser, error) {
-	return nil, nil, errors.New("sess transport requires the Atomix Go compiler and -tags koto_sess")
+	return nil, nil, errors.New("sess transport requires a build with -tags=koto_sess")
 }
