@@ -5,7 +5,7 @@ Each example identifies its assumptions, the rules it uses and the result they e
 | File | Summary |
 |------|---------|
 | [Penalty series](penalty-kick/series/series.json) | Link three [recurring roles](../realization/roles.md) and check a period of four kicks. |
-| [Gallery](../realization/discovery.md) | Keep the same guide while other players arrive and leave. Derive [a handoff](gallery/handoff.json) and replay the [membership changes and native sessions](gallery/play.sh). |
+| [Gallery](../realization/discovery.md) | Keep the same guide as players arrive and leave. Derive [a handoff](gallery/handoff.json), [change the admission rule during play](../realization/discovery.md#can-publishers-follow-different-rules) and [derive one reply for several rooms](../realization/discovery.md#how-small-can-the-reply-be). [Run the native sessions](gallery/play.sh). |
 | [Relay](../realization/roles.md#when-everyone-sends-first) | Size queues for three runners, change a role mid-message on WebAssembly and run the same protocol over Go session queues. |
 | [Gates](../realization/roles.md#when-a-player-pauses) | Share four slots while the judge pauses, derive a local admission rule and resume with all queued bits intact. |
 | [Detour](../realization/roles.md#when-one-queue-is-insufficient) | See why one queue cannot decide a send, then use one extra emptiness check to play nine moves while the judge waits. |

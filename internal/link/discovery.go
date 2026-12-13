@@ -4,6 +4,7 @@
 package link
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -72,6 +73,19 @@ type Assignment struct {
 // PrepareDiscovery specializes a communicating pair to a population policy.
 // As for Prepare, only a successful replay of the certificate licenses output.
 func PrepareDiscovery(network, input, applied string) (DiscoveryReport, string, error) {
+	return PrepareDiscoveryWithReceipts(context.Background(), network, input, applied, ReceiptOptions{})
+}
+
+// PrepareDiscoveryWithReceipts also synthesizes a minimum shared reply
+// when the caller supplies a positive key limit.
+func PrepareDiscoveryWithReceipts(ctx context.Context, network, input, applied string, options ReceiptOptions) (DiscoveryReport, string, error) {
+	limit := options.Limit
+	if options.Followup && limit <= 0 {
+		return DiscoveryReport{}, "", fmt.Errorf("-followup requires -receipts")
+	}
+	if limit < 0 || limit > 0 && applied == "" {
+		return DiscoveryReport{}, "", fmt.Errorf("-receipts requires a positive key limit and -applied with a rollout log")
+	}
 	net, err := load(network)
 	if err != nil {
 		return DiscoveryReport{}, "", err
@@ -133,9 +147,22 @@ func PrepareDiscovery(network, input, applied string) (DiscoveryReport, string, 
 	}
 	certificate := discoveryCertificate(pairProof, net, raw, p, result, book)
 	if applied != "" {
-		result.Applied, err = p.applyLog(applied, verify.Digest([]byte(certificate)), result.Handoff, kinds)
+		result.Applied, err = p.applyLog(applied, verify.Digest([]byte(certificate)), result.Handoff, host, kinds)
 		if err != nil {
 			return DiscoveryReport{}, "", err
+		}
+		r := result.Applied.Rollout
+		if limit == 0 && r != nil && len(r.snapshotSources) != 0 {
+			return DiscoveryReport{}, "", fmt.Errorf("snapshot_sources requires -receipts")
+		}
+		if limit > 0 {
+			if r == nil || !r.Compatible {
+				return DiscoveryReport{}, "", fmt.Errorf("-receipts requires a compatible rollout")
+			}
+			r.Receipts, err = deriveReceipts(ctx, r.Routes, r.snapshotSources, options)
+			if err != nil {
+				return DiscoveryReport{}, "", err
+			}
 		}
 		certificate = discoveryCertificate(pairProof, net, raw, p, result, book)
 	}

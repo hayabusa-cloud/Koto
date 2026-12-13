@@ -444,7 +444,8 @@ Commands:
 For ir, check, compile, verify and trace, pass a .koto file, a .kir endpoint
 image, or '-' to read either format from standard input.
 Use link -discover policy.json to check a pair across changing rosters.
-Add -applied log.json to check a handoff in visibility order and list enabled changes.
+Add -applied log.json to check a handoff or a change of publication rules and list enabled changes.
+Add -receipts N to derive the smallest shared reply for a rollout with at most N grouped keys.
 Recurring roles support fmt, check, ir, target, compile, verify, relocate and link -repeat.
 Use link -repeat -fifo or link -repeat -placements for bounded queues between roles.
 Use link -repeat -pool budget.json for optimal admission under a shared slot budget.

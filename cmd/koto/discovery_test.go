@@ -253,12 +253,26 @@ func TestDiscoveryApplied(t *testing.T) {
 	if err != nil || empty.Applied == nil || empty.Applied.Remaining != 3 || !slices.Equal(empty.Current.Roster, empty.Applied.Roster) {
 		t.Fatalf("empty log changed the roster: %+v, %v", empty.Applied, err)
 	}
+	if peak := empty.Applied.PublicationsFirst; peak.Forced || peak.Alternative == nil ||
+		peak.Alternative.First != "Lantern" || len(peak.Roster) != 3 {
+		t.Fatalf("missing counterexample before either departure: %+v", peak)
+	}
 	if _, _, err := link.PrepareDiscovery(pair, dir+"open.json", log); err == nil || !strings.Contains(err.Error(), "requires a handoff") {
 		t.Fatalf("log without handoff: %v", err)
 	}
 	// Either departure leaves two changes pending. Only the selected
 	// withdrawal enables Cy. A completed batch must report an empty array.
 	binary := cliBinary(t)
+	counter, err := proofCommand(t, binary, "link", "-emit-lean", "-discover", input, "-applied", log, pair).CombinedOutput()
+	if err != nil || !strings.Contains(string(counter), "theorem orderMatters") {
+		t.Fatalf("unchecked counterexample: %v\n%s", err, counter)
+	}
+	// The visible roster still forces Grove. Substituting it for the
+	// publications-first replay must fail even with a valid roster.
+	swapped := strings.Replace(string(counter), "some peakBook := by decide", "some afterBook := by decide", 1)
+	if _, err := verify.Check(t.Context(), swapped); err == nil || !strings.Contains(err.Error(), "decide") {
+		t.Fatalf("Lean accepted the wrong replay book: %v", err)
+	}
 	for _, tc := range []struct{ visible, enabled string }{
 		{free, wait},
 		{wait, join + "," + free},
@@ -277,6 +291,9 @@ func TestDiscoveryApplied(t *testing.T) {
 		if err := json.Unmarshal(out, &report); err != nil || report.Applied == nil ||
 			report.Applied.Enabled == nil || !slices.Equal(report.Applied.Enabled, want.Enabled) {
 			t.Fatalf("after %s: want enabled [%s], got %s: %v", tc.visible, tc.enabled, out, err)
+		}
+		if !report.Applied.PublicationsFirst.Forced {
+			t.Fatalf("after %s every remaining order should preserve Grove", tc.visible)
 		}
 	}
 	raw := save("[" + wait + "," + join + "]")

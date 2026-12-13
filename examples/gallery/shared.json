@@ -1,0 +1,32 @@
+{
+  "format": "koto/discovery/1",
+  "request": "Pip",
+  "accepts": ["Light"],
+  "kinds": [
+    {"name": "Light", "accepts": ["Music"], "leave": "retire"},
+    {"name": "Music", "accepts": ["Paint"], "leave": "retire"},
+    {"name": "Paint", "accepts": ["Stone"], "leave": "retire"},
+    {"name": "Stone", "accepts": ["Wood"], "leave": "retire"},
+    {"name": "Wood", "accepts": ["Glass"], "leave": "retire"},
+    {"name": "Glass", "accepts": ["Grove"], "leave": "retire"},
+    {"name": "Clay", "accepts": [], "leave": "retire"}
+  ],
+  "events": [
+    {"op": "join", "id": "Iris", "generation": 1, "kind": "Light"},
+    {"op": "join", "id": "Fern", "generation": 1, "kind": "Music"},
+    {"op": "join", "id": "Lily", "generation": 1, "kind": "Paint"},
+    {"op": "join", "id": "Rose", "generation": 1, "kind": "Stone"},
+    {"op": "join", "id": "Aster", "generation": 1, "kind": "Wood"}
+  ],
+  "handoff": [
+    {"op": "leave", "id": "Iris", "generation": 1},
+    {"op": "leave", "id": "Fern", "generation": 1},
+    {"op": "leave", "id": "Lily", "generation": 1},
+    {"op": "leave", "id": "Rose", "generation": 1},
+    {"op": "leave", "id": "Aster", "generation": 1},
+    {"op": "join", "id": "Arch", "generation": 1, "kind": "Glass"},
+    {"op": "join", "id": "Bay", "generation": 1, "kind": "Clay"},
+    {"op": "join", "id": "Court", "generation": 1, "kind": "Clay"},
+    {"op": "join", "id": "Deck", "generation": 1, "kind": "Clay"}
+  ]
+}

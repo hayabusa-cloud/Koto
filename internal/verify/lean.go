@@ -115,6 +115,11 @@ func CheckDiscovery(ctx context.Context, certificate, network, policy, applied s
 	return evidence, err
 }
 
+// RenderReceipts reopens the same inputs and returns the checked reply table.
+func RenderReceipts(ctx context.Context, certificate, network, policy, applied string) ([]byte, Evidence, error) {
+	return replayLink(ctx, certificate, "receipts.json", network, policy, applied)
+}
+
 func replayLink(ctx context.Context, certificate, filename string, paths ...string) ([]byte, Evidence, error) {
 	target := renderedTarget{filename: filename}
 	for _, path := range paths {

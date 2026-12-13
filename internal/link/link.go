@@ -97,15 +97,22 @@ func readJSON(path string, dest any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := decodeJSON(path, data, dest); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func decodeJSON(path string, data []byte, dest any) error {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(dest); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	if err := d.Decode(new(any)); err != io.EOF {
-		return nil, fmt.Errorf("%s: expected one JSON object", path)
+		return fmt.Errorf("%s: expected one JSON object", path)
 	}
-	return data, nil
+	return nil
 }
 
 // Prepare checks declarations and constructs a candidate Lean certificate.

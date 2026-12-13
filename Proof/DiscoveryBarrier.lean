@@ -39,7 +39,8 @@ abbrev Within (b : Batch) (wait : Waits) (drop hold : List String) :=
 
 abbrev Subset (a b : List String) := ∀ x ∈ a, x ∈ b
 
-private theorem shrink {b : Batch} {p : Policy} (apart : p.host ∉ p.accepts)
+/-- Hiding additional changing rows cannot introduce an alternative peer. -/
+theorem hide_more {b : Batch} {p : Policy} (apart : p.host ∉ p.accepts)
     {small large} (safe : Forced p (b.probe small)) (more : Subset small large) :
     Forced p (b.probe large) := by
   obtain ⟨cut, ⟨covers, keeps⟩, _⟩ := (forced_iff p _ apart).mp safe
@@ -65,8 +66,8 @@ theorem extremes {b : Batch} {p : Policy} (apart : p.host ∉ p.accepts)
   · rintro ⟨left, right⟩
     refine ⟨barrier drop hold, fun _ _ _ _ w => w, fun h allowed => ?_⟩
     by_cases all : Subset drop h
-    · exact shrink apart left all
-    · exact shrink apart right fun z uz => Classical.byContradiction fun missing =>
+    · exact hide_more apart left all
+    · exact hide_more apart right fun z uz => Classical.byContradiction fun missing =>
         all fun a da => (allowed a (d a da) z (u z uz) ⟨da, uz⟩).resolve_right missing
 
 theorem protect {b : Batch} {p : Policy} (apart : p.host ∉ p.accepts)
@@ -117,7 +118,7 @@ private theorem floor {b : Batch} {p : Policy} (apart : p.host ∉ p.accepts)
   apply Classical.byContradiction
   intro h
   obtain ⟨legal, diff⟩ := cert.2 c hc
-  exact diff (shrink apart safe (large := side.filter (· ∉ c.support))
+  exact diff (hide_more apart safe (large := side.filter (· ∉ c.support))
     (fun a ha => List.mem_filter.mpr ⟨incl a ha, decide_eq_true fun used =>
       h ⟨a, ha, used⟩⟩) c.assignment legal)
 

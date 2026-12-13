@@ -20,7 +20,19 @@ If every queue has the same capacity, `-fifo` finds the smallest size that lets 
 
 ### Change the roster
 
-`koto link -discover examples/gallery/preview.json examples/gallery/pair.json` checks whether the same peer is required for one roster and for every population the policy admits. A different legal assignment comes with a witness. Use [handoff.json](examples/gallery/handoff.json) in place of `preview.json` to derive the minimum number of changes that must coordinate. Add `-applied log.json` to [check each visible change](realization/discovery.md#did-the-host-follow-the-plan) against the selected plan. Read [`applied.enabled`](realization/discovery.md#what-can-the-host-do-next) for the changes the host can apply next in any order.
+`koto link -discover examples/gallery/preview.json examples/gallery/pair.json` checks whether the same peer is required for one roster and for every population the policy admits. A different legal assignment comes with a witness. Use [handoff.json](examples/gallery/handoff.json) in place of `preview.json` to derive the minimum number of changes that must coordinate.
+
+Add `-applied log.json` to [check each visible change](realization/discovery.md#did-the-host-follow-the-plan) against the selected plan. Read [`applied.enabled`](realization/discovery.md#what-can-the-host-do-next) for the changes the plan allows next in any order. Read [`applied.publications_first.forced`](realization/discovery.md#can-the-host-drop-the-remaining-waits) to see whether a replacement plan could drop every remaining wait.
+
+When several rules may be live together, use the same command with a [`koto/rollout/1` log](realization/discovery.md#can-publishers-follow-different-rules). Check `applied.rollout.compatible` before installing the rules. A negative decision gives an allowed history that changes the peer. On success, `enabled` lists the next changes and `guard` tests whether any rule allows a publication. Use [`routes`](realization/discovery.md#which-notices-must-reach-a-publisher) to deliver the withdrawals each publisher needs to choose among individual rules.
+
+To let the host choose which publication to move after it receives a single reply, add [`-receipts N`](realization/discovery.md#how-small-can-the-reply-be). For a compatible rollout, Lean checks the minimum number of distinct replies and emits the table in `applied.rollout.receipts`. Start with `-receipts 32`. The limit counts combinations of reported withdrawals after grouping them by audience. The exact search can still be expensive.
+
+If the owner can advance its snapshot after the reply is sent, set [`snapshot_sources`](realization/discovery.md#what-if-the-snapshot-changes-after-the-reply) in the rollout log. Each listed withdrawal has its own digit. The same reply then identifies the notices the snapshot must supply or tells the owner to wait for a new report.
+
+If the plans change while a reply is in flight, [recheck the original label](realization/discovery.md#can-a-reply-survive-a-change-of-plans) against the new dependencies. The proof emitted with `-receipts` exposes `oldReply`, `replyRecheck` and `replyLeast`. The host keeps the original table, binds the report to its candidate and supplies the new observation.
+
+To retain just one answer per attempt, add [`-followup`](realization/discovery.md#can-the-sender-keep-just-one-bit) to `-receipts N`. The bound now counts all subsets of routed withdrawals. The `followup` table gives two keys per label. The sender keeps one bit identifying the key, so a single answer can settle different questions at several publishers.
 
 ### Link recurring roles
 

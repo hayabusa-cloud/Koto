@@ -56,7 +56,7 @@ private theorem replayRows {b : Batch} {p : Policy} {es} (ok : b.Checked p es)
         by_cases h : x.id = id <;> simp [h, missing.1]
       rw [clean, eq, beq_eq_false_iff_ne.mpr (Ne.symm missing.1)]
 
-private theorem sides {b : Batch} {p : Policy} {es} (ok : b.Checked p es)
+theorem sides {b : Batch} {p : Policy} {es} (ok : b.Checked p es)
     {id} (d : id ∈ b.withdrawals) (u : id ∈ b.publications) : False := by
   obtain ⟨t, ht, rfl⟩ := List.mem_map.mp d
   obtain ⟨v, hv, eq⟩ := List.mem_map.mp u
@@ -147,6 +147,23 @@ private theorem atPrefix {b : Batch} {p : Policy} {es log h}
   rw [run, probe_iff apart ok snap valid same]
   simp
 
+def withdrawn (b : Batch) (log : List Event) :=
+  b.withdrawals.filter (· ∈ log.map Event.id)
+
+private def hidden (b : Batch) (log : List Event) (allow : String → Bool) :=
+  b.withdrawn log ++ b.publications.filter fun i =>
+    decide (i ∉ log.map Event.id ∧ allow i ≠ true)
+
+private theorem hidden_now {b : Batch} {p : Policy} {es log} (ok : b.Checked p es) :
+    b.Corresponds (log.map Event.id) (b.hidden log (fun _ => false)) := by
+  constructor
+  · intro id d
+    have neg : id ∉ b.publications := fun u => sides ok d u
+    simp [hidden, withdrawn, d, neg]
+  · intro id u
+    have neg : id ∉ b.withdrawals := fun d => sides ok d u
+    simp [hidden, withdrawn, u, neg]
+
 /-- Exactness for every selection of events in every order. A selection
     respecting the waits at its end can be reached by withdrawing first. -/
 theorem replay_iff {b : Batch} {p : Policy} {es wait}
@@ -154,19 +171,10 @@ theorem replay_iff {b : Batch} {p : Policy} {es wait}
     b.Safe p wait ↔ b.Preserves p es wait := by
   constructor
   · intro safe log sub held
-    let done := log.map Event.id
-    let h := b.withdrawals.filter (· ∈ done) ++ b.publications.filter (· ∉ done)
-    have same : b.Corresponds done h := by
-      constructor
-      · intro id d
-        have neg : id ∉ b.publications := fun u => sides ok d u
-        simp [h, d, neg]
-      · intro id u
-        have neg : id ∉ b.withdrawals := fun d => sides ok d u
-        simp [h, u, neg]
+    have same := hidden_now (log := log) ok
     apply (atPrefix apart ok sub same).mp
-    refine safe h fun a d z u w => ?_
-    by_cases seen : z ∈ done
+    refine safe _ fun a d z u w => ?_
+    by_cases seen : z ∈ log.map Event.id
     · exact .inl ((same.1 a d).mpr (held a d z u w seen))
     · exact .inr ((same.2 z u).mpr seen)
   · intro preserve h allowed
@@ -404,5 +412,216 @@ theorem enabled_empty_iff {b : Batch} {p : Policy} {es plan log}
     have longer := step.1.length_le_of_subset (List.map_subset Event.id (fun _ h => step.2 _ h))
     simp only [List.length_map, List.length_append, List.length_cons, List.length_nil] at longer
     omega
+
+/-- A host may issue these permissions together. Every prefix formed by
+    committing any subset in any order must preserve the original peer. -/
+def FreeWindow (p : Policy) (start es log : List Event) (allow : String → Bool) : Prop :=
+  ∀ more, PrefixOfBatch es (log ++ more) → (∀ e ∈ more, allow e.id = true) →
+    ∃ state, replay p (start ++ (log ++ more)) = some state ∧
+      Valid p state ∧ Forced p (slots state)
+
+/-- A real continuation. Classify each event by its resulting ticket,
+    including a departure that publishes a spare. -/
+def publicationsFirst (b : Batch) (es log : List Event) (allow : String → Bool) :=
+  es.filter fun e => decide (e.id ∈ b.publications ∧ e.id ∉ log.map Event.id ∧ allow e.id = true)
+
+private theorem peak {b : Batch} {p : Policy} {es log} (ok : b.Checked p es)
+    (sub : PrefixOfBatch es log) (allow : String → Bool) :
+    let more := b.publicationsFirst es log allow
+    PrefixOfBatch es (log ++ more) ∧ (∀ e ∈ more, allow e.id = true) ∧
+      b.Corresponds ((log ++ more).map Event.id) (b.hidden log allow) := by
+  let more := b.publicationsFirst es log allow
+  have selected (e) : e ∈ more ↔ e ∈ es ∧ e.id ∈ b.publications ∧
+      e.id ∉ log.map Event.id ∧ allow e.id = true := by
+    simp [more, publicationsFirst]
+  have mem (id) : id ∈ more.map Event.id ↔
+      id ∈ b.publications ∧ id ∉ log.map Event.id ∧ allow id = true := by
+    constructor
+    · intro h
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp h
+      exact ((selected _).mp he).2
+    intro h
+    obtain ⟨t, ht, eq⟩ := List.mem_map.mp h.1
+    have present : id ∈ es.map Event.id := by
+      rw [← ok.2.1]
+      exact List.mem_map.mpr ⟨t, (List.mem_filter.mp ht).1, eq⟩
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp present
+    exact List.mem_map.mpr ⟨e, (selected e).mpr ⟨he, h⟩, rfl⟩
+  refine ⟨⟨?_, ?_⟩, fun e he => ((selected e).mp he).2.2.2, ?_, ?_⟩
+  · rw [List.map_append, List.nodup_append]
+    refine ⟨sub.1, ok.1.sublist (List.filter_sublist.map Event.id), ?_⟩
+    exact fun i hi j hj eq => ((mem j).mp hj).2.1 (eq ▸ hi)
+  · intro e he
+    exact (List.mem_append.mp he).elim (sub.2 e) fun h => ((selected e).mp h).1
+  · intro id d
+    have neg : id ∉ b.publications := fun u => sides ok d u
+    rw [List.map_append, List.mem_append, mem]
+    simp only [hidden, withdrawn, List.mem_filter, List.mem_append, decide_eq_true_eq]
+    grind only
+  intro id u
+  have neg : id ∉ b.withdrawals := fun d => sides ok d u
+  rw [List.map_append, List.mem_append, mem]
+  simp only [hidden, withdrawn, List.mem_filter, List.mem_append, decide_eq_true_eq]
+  grind only
+
+private theorem replay_probe {b : Batch} {p : Policy} {es log start h}
+    (input : replay p start = some b.before) (apart : p.host ∉ p.accepts)
+    (ok : b.Checked p es) (sub : PrefixOfBatch es log)
+    (same : b.Corresponds (log.map Event.id) h) :
+    Forced p (b.probe h) ↔ ∃ state, replay p (start ++ log) = some state ∧
+      Valid p state ∧ Forced p (slots state) := by
+  rw [atPrefix apart ok sub same]
+  have eq : replay p (start ++ log) = log.foldlM (step p) b.before := by
+    unfold replay at *
+    rw [List.foldlM_append, input]
+    rfl
+  constructor
+  · rintro ⟨state, run, fixed⟩
+    exact ⟨state, eq.trans run, replay_valid (eq.trans run), fixed⟩
+  rintro ⟨state, run, _, fixed⟩
+  exact ⟨state, eq.symm.trans run, fixed⟩
+
+private theorem window_probe {b : Batch} {p : Policy} {es start log allow}
+    (input : replay p start = some b.before) (apart : p.host ∉ p.accepts)
+    (ok : b.Checked p es) (sub : PrefixOfBatch es log) :
+    FreeWindow p start es log allow ↔ Forced p (b.probe (b.hidden log allow)) := by
+  constructor
+  · intro free
+    obtain ⟨part, yes, same⟩ := peak ok sub allow
+    exact (replay_probe input apart ok part same).mpr (free _ part yes)
+  intro fixed more part permit
+  have same := hidden_now (log := log ++ more) ok
+  apply (replay_probe input apart ok part same).mp
+  apply hide_more apart fixed
+  intro id h
+  simp only [hidden, withdrawn, List.mem_append, List.mem_filter, decide_eq_true_eq] at h
+  rcases h with ⟨d, past⟩ | ⟨u, pending, held⟩
+  · exact (same.1 id d).mpr ((List.prefix_append log more).map Event.id |>.subset past)
+  apply (same.2 id u).mpr
+  rw [List.map_append, List.mem_append]
+  rintro (seen | new)
+  · exact pending seen
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp new
+  exact held (permit e he)
+
+/-- One replay decides all permutations and subsets of a proposed window.
+    A failed test exhibits an actual prefix, with the original incarnations. -/
+theorem window_iff {b : Batch} {p : Policy} {es start log allow state}
+    (input : replay p start = some b.before) (apart : p.host ∉ p.accepts)
+    (ok : b.Checked p es) (sub : PrefixOfBatch es log)
+    (seen : replay p (start ++ (log ++ b.publicationsFirst es log allow)) = some state) :
+    FreeWindow p start es log allow ↔ Forced p (slots state) := by
+  obtain ⟨part, _, same⟩ := peak ok sub allow
+  rw [window_probe input apart ok sub, replay_probe input apart ok part same, seen]
+  simp [replay_valid seen]
+
+/-- At full release the only hidden rows are completed withdrawals. -/
+theorem all_iff {b : Batch} {p : Policy} {es start log}
+    (input : replay p start = some b.before) (apart : p.host ∉ p.accepts)
+    (ok : b.Checked p es) (sub : PrefixOfBatch es log) :
+    FreeWindow p start es log (fun _ => true) ↔ Forced p (b.probe (b.withdrawn log)) := by
+  rw [window_probe input apart ok sub]
+  have none : b.publications.filter (fun _ => false) = [] := by
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    simp
+  simp [hidden, none]
+
+/-- Even a host deciding adaptively must witness at least this many
+    withdrawals before dropping every remaining order restriction. -/
+theorem release_bound {b : Batch} {p : Policy} {es start log plan}
+    (input : replay p start = some b.before) (ok : b.Checked p es)
+    (cert : b.Certifies p plan) (sub : PrefixOfBatch es log)
+    (free : FreeWindow p start es log (fun _ => true)) :
+    plan.drop.length ≤ (b.withdrawn log).length := by
+  have left := (all_iff input cert.1 ok sub).mp free
+  have d : Subset (b.withdrawn log) b.withdrawals := fun _ h => (List.mem_filter.mp h).1
+  have u := cert.2.2.1
+  have right := cert.2.2.2.2.1
+  have safe := protect cert.1 d u left (forced right.1 right.2)
+  exact (minimum ok cert d u (fun _ _ _ _ h => h) ((replay_iff cert.1 ok).mp safe)).1
+
+/-- Different publishers can follow different installed plans. Each change
+    needs one complete authorization using withdrawals visible before it. -/
+def Coexist (p : Policy) (start es log : List Event) (a c : Plan) : Prop :=
+  ∀ more, PrefixOfBatch es (log ++ more) →
+    (∀ pre e tail, more = pre ++ e :: tail →
+      (e.id ∈ a.hold → Subset a.drop ((log ++ pre).map Event.id)) ∨
+      (e.id ∈ c.hold → Subset c.drop ((log ++ pre).map Event.id))) →
+    ∃ state, replay p (start ++ (log ++ more)) = some state ∧
+      Valid p state ∧ Forced p (slots state)
+
+def opening (a c : Plan) (id : String) := decide (id ∉ a.hold ∨ id ∉ c.hold)
+
+/-- Check the union of unconditional permissions once. Once either
+    barrier opens, its own certificate justifies every remaining order. -/
+theorem coexist_iff {b : Batch} {p : Policy} {es start log a c}
+    (input : replay p start = some b.before) (ok : b.Checked p es)
+    (first : b.Certifies p a) (second : b.Certifies p c) :
+    Coexist p start es log a c ↔ FreeWindow p start es log (opening a c) := by
+  constructor
+  · intro shared more part yes
+    apply shared more part
+    intro pre e tail eq
+    have h := of_decide_eq_true (yes e (eq.symm ▸ List.mem_append.mpr (.inr (.head _))))
+    exact h.imp (fun no held => (no held).elim) (fun no held => (no held).elim)
+  intro free more part auth
+  by_cases left : Subset a.drop ((log ++ more).map Event.id)
+  · exact commit input ok first part fun x _ _ _ w _ => left x w.1
+  by_cases right : Subset c.drop ((log ++ more).map Event.id)
+  · exact commit input ok second part fun x _ _ _ w _ => right x w.1
+  apply free more part
+  intro e he
+  obtain ⟨pre, tail, eq⟩ := List.append_of_mem he
+  have cut : log ++ pre <+: log ++ more := ⟨e :: tail, by rw [List.append_assoc, eq]⟩
+  apply decide_eq_true
+  rcases auth pre e tail eq with l | r
+  · exact .inl fun h => left fun x hx => (cut.map Event.id).subset (l h x hx)
+  exact .inr fun h => right fun x hx => (cut.map Event.id).subset (r h x hx)
+
+private theorem opening_min {b : Batch} {p : Policy} {es start a c}
+    (input : replay p start = some b.before) (ok : b.Checked p es)
+    (first : b.Certifies p a) (second : b.Certifies p c)
+    (shared : Coexist p start es [] a c) : Subset a.hold c.hold := by
+  have free := (coexist_iff input ok first second).mp shared
+  have empty : PrefixOfBatch es [] := ⟨by simp, by simp⟩
+  let both := a.hold.filter (· ∈ c.hold)
+  have u : Subset both b.publications :=
+    fun _ h => first.2.2.1 _ (List.mem_filter.mp h).1
+  have fixed : Forced p (b.probe both) := by
+    apply hide_more first.1 ((window_probe input first.1 ok empty).mp free)
+    intro i h
+    simp only [hidden, withdrawn, List.map_nil, List.mem_append, List.mem_filter,
+      decide_eq_true_eq, List.not_mem_nil, opening, ne_eq] at h
+    simp only [both, List.mem_filter, decide_eq_true_eq]
+    grind only
+  have d := first.2.1
+  have left := first.2.2.2.1
+  have safe := protect first.1 d u (forced left.1 left.2) fixed
+  have bound := (minimum ok first d u (fun _ _ _ _ h => h)
+    ((replay_iff first.1 ok).mp safe)).2
+  intro i hi
+  exact Classical.byContradiction fun missing => Nat.not_lt_of_ge bound
+    (List.length_filter_lt_length_iff_exists.mpr ⟨i, hi, by simp [missing]⟩)
+
+/-- At the start of a batch, minimum barriers can be mixed exactly when
+    they hold the same publications. The withdrawal sets may differ. -/
+theorem initial_coexist_iff {b : Batch} {p : Policy} {es start a c}
+    (input : replay p start = some b.before) (ok : b.Checked p es)
+    (first : b.Certifies p a) (second : b.Certifies p c) :
+    Coexist p start es [] a c ↔ Subset a.hold c.hold ∧ Subset c.hold a.hold := by
+  constructor
+  · intro shared
+    refine ⟨opening_min input ok first second shared, opening_min input ok second first ?_⟩
+    exact fun more part auth => shared more part fun pre e tail eq => (auth pre e tail eq).symm
+  rintro ⟨same, _⟩
+  apply (coexist_iff input ok first second).mpr
+  intro more part yes
+  apply commit input ok first part
+  intro _ _ _ _ w posted
+  rw [List.nil_append] at posted
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp posted
+  rcases of_decide_eq_true (yes e he) with free | free
+  · exact (free w.2).elim
+  exact (free (same _ w.2)).elim
 
 end Koto.Discovery.Batch

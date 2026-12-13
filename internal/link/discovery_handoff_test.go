@@ -53,6 +53,7 @@ func TestHandoffAgainstOrders(t *testing.T) {
 			t.Fatal(err)
 		}
 		var bad [16]bool
+		var books [16][]Offer
 		for done := range bad {
 			q := p
 			q.Events = slices.Clone(p.Events)
@@ -65,8 +66,8 @@ func TestHandoffAgainstOrders(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			room := slices.DeleteFunc(actual, func(t Offer) bool { return t.Kind == "" })
-			bad[done] = alternateExists(p, kinds, room)
+			books[done] = actual
+			bad[done] = alternateExists(p, kinds, roster(actual))
 		}
 		if bad[0] {
 			continue
@@ -85,6 +86,40 @@ func TestHandoffAgainstOrders(t *testing.T) {
 		batches++
 		if bad[12] {
 			conflicts++
+		}
+		// Compare a single replay to all supersets, including departures
+		// that create spares. A finished event stays in the same incarnation.
+		for done, current := range books {
+			var log []discoveryEvent
+			for i, e := range p.Handoff {
+				if done&(1<<i) != 0 {
+					log = append(log, e)
+				}
+			}
+			free := true
+			for later, ambiguous := range bad {
+				if later&done == done && ambiguous {
+					free = false
+					break
+				}
+			}
+			peak := h.publicationsFirst(current, log)
+			if p.decide("home", kinds, roster(peak), false).Forced != free {
+				t.Fatalf("menu %d after %04b: expected all orders safe = %t", mask, done, free)
+			}
+			// The last two proposals publish. Compare the full move-to-front
+			// book, including the position of every previous tombstone.
+			q := p
+			q.Events = slices.Concat(p.Events, log)
+			for i := 2; i < 4; i++ {
+				if done&(1<<i) == 0 {
+					q.Events = append(q.Events, p.Handoff[i])
+				}
+			}
+			want, err := q.replay(kinds)
+			if err != nil || !slices.Equal(peak, want) {
+				t.Fatalf("menu %d after %04b: got %v, want %v (%v)", mask, done, peak, want, err)
+			}
 		}
 		for wait := range 16 {
 			orders++

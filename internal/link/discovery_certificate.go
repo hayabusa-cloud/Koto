@@ -136,7 +136,24 @@ theorem admitted : Valid policy book := replay_valid observed
 				fmt.Fprintf(&b, "def afterBook : List Ticket := %s\n", discoveryList(a.book, ticket))
 				fmt.Fprintf(&b, "theorem remaining : proposed.length - applied.length = %d := by decide +kernel\n", a.Remaining)
 				b.WriteString(appliedTheorems)
+				fmt.Fprintf(&b, "def peakBook : List Ticket := %s\n", discoveryList(a.peak, ticket))
+				b.WriteString(`theorem peakReplay : replay policy
+    (changes ++ (applied ++ batch.publicationsFirst proposed applied (fun _ => true))) =
+      some peakBook := by decide +kernel
+theorem allOrdersIff : FreeWindow policy changes proposed applied (fun _ => true) ↔
+    Forced policy (slots peakBook) :=
+  window_iff observed bounds.1 localChanges recorded peakReplay
+`)
+				if d := a.PublicationsFirst; d.Forced {
+					fmt.Fprintf(&b, "theorem allOrders : FreeWindow policy changes proposed applied (fun _ => true) :=\n  allOrdersIff.mpr (forced (cut := %s) (by decide +kernel) (by decide +kernel))\n#print axioms allOrders\n", list(d.Protected))
+				} else {
+					alternative(d.Alternative, "(slots peakBook)", "premature")
+					b.WriteString("theorem orderMatters : ¬ FreeWindow policy changes proposed applied (fun _ => true) :=\n  fun safe => prematureChanges (allOrdersIff.mp safe)\n#print axioms orderMatters\n")
+				}
 				writeHandoffInput(&b, raw, a)
+				if r := a.Rollout; r != nil {
+					writeRollout(&b, r, event, ticket, list, alternative)
+				}
 			}
 		}
 	}
@@ -175,13 +192,29 @@ theorem admitted : Valid policy book := replay_valid observed
 		b.WriteString(`def checkLog (file : System.FilePath) : IO Unit := do
   checkFile file logBytes none
   let _ ← IO.ofExcept (fileInput.check policyBytes logBytes)
-end Koto.DiscoveryCertificate
+`)
+		if r := result.Applied.Rollout; r != nil && r.Receipts != nil {
+			sources := "[]"
+			if len(r.Receipts.SnapshotSources) != 0 {
+				sources = "snapshotSources"
+			}
+			fmt.Fprintf(&b, "  IO.ofExcept (fileInput.checkSources logBytes %s)\n", sources)
+		}
+		b.WriteString(`end Koto.DiscoveryCertificate
 
 def main : List String → IO Unit
   | [network, request, file] => do
     Koto.DiscoveryCertificate.checkFiles network request
     Koto.DiscoveryCertificate.checkLog file
-  | _ => throw (IO.userError "expected a pair manifest, a discovery policy and an applied log")
+`)
+		if r := result.Applied.Rollout; r != nil && r.Receipts != nil {
+			b.WriteString(`  | [network, request, file, output] => do
+    Koto.DiscoveryCertificate.checkFiles network request
+    Koto.DiscoveryCertificate.checkLog file
+    IO.FS.writeFile output Koto.DiscoveryCertificate.replyTable.compress
+`)
+		}
+		b.WriteString(`  | _ => throw (IO.userError "expected a pair manifest, a discovery policy and an applied log")
 `)
 	} else {
 		b.WriteString(`end Koto.DiscoveryCertificate
@@ -197,11 +230,18 @@ def main : List String → IO Unit
 // The reader interprets the very bytes it compares with the files. Only
 // replay includes this witness, so the original plan keeps its identity.
 func writeHandoffInput(b *strings.Builder, policy []byte, a *Applied) {
-	fmt.Fprintf(b, "def fileInput : HandoffInput := ⟨client, policy, changes, proposed, %q, applied⟩\n", a.PlanSHA256)
+	name := "fileInput"
+	if a.Rollout != nil {
+		name = "baseInput"
+	}
+	fmt.Fprintf(b, "def %s : HandoffInput := ⟨client, policy, changes, proposed, %q, applied⟩\n", name, a.PlanSHA256)
 	b.WriteString("def policyBytes : ByteArray := ")
 	lang.WriteSourceBytes(b, string(policy))
 	b.WriteString("\ndef logBytes : ByteArray := ")
 	lang.WriteSourceBytes(b, string(a.raw))
+	if a.Rollout != nil {
+		return
+	}
 	b.WriteString(`
 theorem fileAccepted {actual} (ok : fileInput.check policyBytes logBytes = .ok actual) :
     HandoffInput.read host policyBytes logBytes = .ok actual ∧ actual = fileInput ∧

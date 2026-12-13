@@ -930,6 +930,7 @@ private def required : List Name :=
   , ``Discovery.through_changes
   , ``Discovery.interleave
   , ``Discovery.finished
+  , ``Discovery.Batch.hide_more
   , ``Discovery.Batch.extremes
   , ``Discovery.Batch.protect
   , ``Discovery.Batch.lower
@@ -943,7 +944,148 @@ private def required : List Name :=
   , ``Discovery.Batch.enabled_iff
   , ``Discovery.Batch.enabled_second
   , ``Discovery.Batch.enabled_empty_iff
+  , ``Discovery.Batch.window_iff
+  , ``Discovery.Batch.sides
+  , ``Discovery.Batch.all_iff
+  , ``Discovery.Batch.release_bound
+  , ``Discovery.Batch.coexist_iff
+  , ``Discovery.Batch.initial_coexist_iff
   , ``Discovery.HandoffInput.check_iff
+  , ``Discovery.Rollout.permit_iff
+  , ``Discovery.Rollout.ordered_iff
+  , ``Discovery.Rollout.run_prefix
+  , ``Discovery.Rollout.pending_part
+  , ``Discovery.Rollout.safe_iff
+  , ``Discovery.Rollout.certify
+  , ``Discovery.Rollout.conflict
+  , ``Discovery.Rollout.atPrefix
+  , ``Discovery.Rollout.enabled_order
+  , ``Discovery.Rollout.enabled_iff
+  , ``Discovery.Rollout.sameEvent
+  , ``Discovery.Rollout.hits_iff
+  , ``Discovery.Rollout.guard_iff
+  , ``Discovery.Rollout.essential
+  , ``Discovery.Notice.mem_watch
+  , ``Discovery.Notice.together
+  , ``Discovery.Notice.same_iff
+  , ``Discovery.Notice.local_iff
+  , ``Discovery.Notice.run_append
+  , ``Discovery.Notice.preserve
+  , ``Discovery.Notice.necessary
+  , ``Discovery.Notice.restore
+  , ``Discovery.Notice.transfer_iff
+  , ``Discovery.Notice.reported
+  , ``Discovery.Notice.lower
+  , ``Discovery.Notice.after
+  , ``Discovery.Notice.distinct
+  , ``Discovery.Receipt.decreases
+  , ``Discovery.Receipt.rank_iff
+  , ``Discovery.Receipt.exact_iff
+  , ``Discovery.Receipt.withdrawals
+  , ``Discovery.Receipt.feasible
+  , ``Discovery.Receipt.lower
+  , ``Discovery.Receipt.invariant
+  , ``Discovery.Receipt.ready_iff
+  , ``Discovery.Receipt.install
+  , ``Discovery.Receipt.revoked
+  , ``Discovery.Receipt.localize
+  , ``Discovery.Receipt.settles
+  , ``Discovery.Broadcast.balanced_iff
+  , ``Discovery.Broadcast.necessary
+  , ``Discovery.Broadcast.sufficient
+  , ``Discovery.Broadcast.global
+  , ``Discovery.Broadcast.central_iff
+  , ``Discovery.Broadcast.local_iff
+  , ``Discovery.Broadcast.together
+  , ``Discovery.Broadcast.row
+  , ``Discovery.Broadcast.compose
+  , ``Discovery.Broadcast.layout
+  , ``Discovery.Broadcast.covers_iff
+  , ``Discovery.Broadcast.accept_iff
+  , ``Discovery.Broadcast.install
+  , ``Discovery.Broadcast.exact
+  , ``Discovery.Broadcast.upper
+  , ``Discovery.Broadcast.lower
+  , ``Discovery.Broadcast.three
+  , ``ReplyBound.lower
+  , ``Discovery.Replies.Group.perm
+  , ``Discovery.Replies.count_lt
+  , ``Discovery.Replies.limit
+  , ``Discovery.Replies.digit
+  , ``Discovery.Replies.inside
+  , ``Discovery.Replies.roundtrip
+  , ``Discovery.Replies.below_iff
+  , ``Discovery.Replies.sample_iff
+  , ``Discovery.Replies.extend
+  , ``Discovery.Replies.localOrder
+  , ``Discovery.Replies.compatible_iff
+  , ``Discovery.Replies.forced
+  , ``Discovery.Replies.balanced
+  , ``Discovery.Replies.price
+  , ``Discovery.Replies.valid_iff
+  , ``Discovery.Replies.bounded
+  , ``Discovery.Replies.share
+  , ``Discovery.Replies.expires
+  , ``Discovery.Replies.least
+  , ``Discovery.Replies.compare
+  , ``Discovery.Replies.upper
+  , ``Discovery.Replies.lower
+  , ``Discovery.Replies.install
+  , ``Discovery.Replies.member
+  , ``Discovery.Replies.counted
+  , ``Discovery.Replies.validFor_iff
+  , ``Discovery.Replies.below_trans
+  , ``Discovery.Snapshot.credit
+  , ``Discovery.Snapshot.opposite
+  , ``Discovery.Snapshot.fixed_iff
+  , ``Discovery.Snapshot.compatible_iff
+  , ``Discovery.Snapshot.lower
+  , ``Discovery.Snapshot.bounded
+  , ``Discovery.Snapshot.recover
+  , ``Discovery.Snapshot.repair
+  , ``Discovery.Snapshot.compose
+  , ``Discovery.Snapshot.covered_iff
+  , ``Discovery.Snapshot.compare
+  , ``Discovery.Snapshot.upper
+  , ``Discovery.Snapshot.install
+  , ``Discovery.Replies.address_of_counts
+  , ``Discovery.Recheck.valid_iff
+  , ``Discovery.Recheck.fits_iff
+  , ``Discovery.Recheck.realizes
+  , ``Discovery.Recheck.possible_iff
+  , ``Discovery.Recheck.omit_iff
+  , ``Discovery.Recheck.together
+  , ``Discovery.Recheck.Query.exists_iff
+  , ``Discovery.Recheck.Query.missing_iff
+  , ``Discovery.Recheck.Query.outside
+  , ``Discovery.Recheck.Query.in_group
+  , ``Discovery.Recheck.Query.may_iff
+  , ``Discovery.Recheck.Query.least
+  , ``Discovery.Recheck.Query.classify_spec
+  , ``Discovery.Recheck.Query.confirm_iff
+  , ``Discovery.Recheck.Query.necessary
+  , ``Discovery.Recheck.Query.future
+  , ``Discovery.Recheck.Query.install
+  , ``Discovery.Pairing.greatest
+  , ``Discovery.Pairing.contained
+  , ``Discovery.Pairing.invariant
+  , ``Discovery.Pairing.admissible
+  , ``Discovery.Pairing.involution
+  , ``Discovery.Pairing.recover
+  , ``Discovery.Pairing.code_eq
+  , ``Discovery.Pairing.stable_iff
+  , ``Discovery.Pairing.reads
+  , ``Discovery.Pairing.paired
+  , ``Discovery.Pairing.forced
+  , ``Discovery.Pairing.self_iff
+  , ``Discovery.Pairing.back
+  , ``Discovery.Pairing.separates
+  , ``Discovery.Pairing.decoded
+  , ``Discovery.Pairing.resolves
+  , ``Discovery.Pairing.valid
+  , ``Discovery.Pairing.minimum
+  , ``Discovery.RolloutInput.check_iff
+  , ``Discovery.RolloutInput.sources_iff
   , ``Sequence.check_iff
   , ``Sequence.Step.preserves_typing
   , ``Sequence.Step.noncommitting

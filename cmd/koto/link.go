@@ -22,7 +22,9 @@ func linkEndpoints(args []string) error {
 	flags.SetOutput(io.Discard)
 	proof := flags.Bool("emit-lean", false, "print the checked Lean certificate instead of the JSON result")
 	discover := flags.String("discover", "", "check peer discovery under arrivals and departures for one communicating pair")
-	applied := flags.String("applied", "", "check visible changes against the selected handoff and list enabled changes")
+	applied := flags.String("applied", "", "check a handoff or rollout log and list the changes that preserve the peer")
+	receipts := flags.Int("receipts", 0, "derive a minimum shared reply for a compatible rollout with at most this many grouped keys")
+	followup := flags.Bool("followup", false, "with -receipts, retain one answer bit for later plans and count every withdrawal subset as a key")
 	recurring := flags.Bool("repeat", false, "link recurring roles synchronously or with -fifo, -placements or -pool")
 	pool := flags.String("pool", "", "derive optimal bit admissions from a shared slot budget, history and paused roles")
 	local := flags.Bool("local", false, "emit the checked local admission plan for -pool")
@@ -56,17 +58,36 @@ Flags:`)
 	if *applied != "" && *discover == "" {
 		return fmt.Errorf("-applied requires -discover")
 	}
+	var synthesize bool
+	flags.Visit(func(f *flag.Flag) { synthesize = synthesize || f.Name == "receipts" })
+	if synthesize && (*receipts <= 0 || *applied == "") {
+		return fmt.Errorf("-receipts requires a positive key limit and -applied with a rollout log")
+	}
+	if *followup && !synthesize {
+		return fmt.Errorf("-followup requires -receipts")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 	if *discover != "" {
 		if *recurring || *local || *pool != "" || *replace != "" || *resize != "" || *calls != "" || *fifo || *placements {
 			return fmt.Errorf("-discover requires its own link invocation")
 		}
-		report, certificate, err := link.PrepareDiscovery(flags.Arg(0), *discover, *applied)
+		options := link.ReceiptOptions{Limit: *receipts, Followup: *followup}
+		report, certificate, err := link.PrepareDiscoveryWithReceipts(ctx, flags.Arg(0), *discover, *applied, options)
 		if err != nil {
 			return err
 		}
-		report.Proof, err = verify.CheckDiscovery(ctx, certificate, flags.Arg(0), *discover, *applied)
+		if synthesize {
+			var data []byte
+			data, report.Proof, err = verify.RenderReceipts(ctx, certificate, flags.Arg(0), *discover, *applied)
+			if err == nil {
+				var table link.ReceiptTable
+				err = json.Unmarshal(data, &table)
+				report.Applied.Rollout.Receipts = &table
+			}
+		} else {
+			report.Proof, err = verify.CheckDiscovery(ctx, certificate, flags.Arg(0), *discover, *applied)
+		}
 		if err != nil {
 			return err
 		}
