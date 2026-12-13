@@ -16,6 +16,8 @@ See [installation](README.md#installation) for the `code.hybscloud.com` package 
 
 `koto link examples/lobby/inferred.json` recovers missing peers from the local session types and declared names, then prints the checked wire history and returned values as JSON. Add `-emit-lean` before the path to inspect the proof of peer uniqueness and joint execution. [Link input and semantics](realization/linking.md)
 
+If every queue has the same capacity, `-fifo` finds the smallest size that lets the room finish. If queues can differ, `-placements` lists every minimal allocation by route. Run these checks separately.
+
 ### Change the roster
 
 `koto link -discover examples/gallery/preview.json examples/gallery/pair.json` checks whether the same peer is required for one roster and for every population the policy admits. A different legal assignment comes with a witness. Use [handoff.json](examples/gallery/handoff.json) in place of `preview.json` to derive the minimum number of changes that must coordinate. Add `-applied log.json` to [check each visible change](realization/discovery.md#did-the-host-follow-the-plan) against the selected plan. Read [`applied.enabled`](realization/discovery.md#what-can-the-host-do-next) for the changes the host can apply next in any order.
@@ -54,6 +56,7 @@ Choose another output directory as needed. These builds use the standard library
 | Format standard input | `koto fmt -` |
 | Check source and inspect obligations | `koto check -json source.koto` |
 | Inspect the messages and return values of [one round](#link-one-round) | `koto link network.json` |
+| Find the smallest uniform queue capacity for [one round](realization/linking.md#buffered-delivery) | `koto link -fifo network.json` |
 | Find the initial rounds and [repeating schedule](#link-recurring-roles) | `koto link -repeat series.json` |
 | Find the smallest uniform queue capacity for a [recurring FIFO link](realization/roles.md#when-everyone-sends-first) | `koto link -repeat -fifo network.json` |
 | Check whether arrivals or departures can change a peer | `koto link -discover policy.json pair.json` |
@@ -90,7 +93,11 @@ Use a `.kir` input with `compile`, `verify`, `trace` or a manifest role to prese
 
 `refine` accepts single-file iox, HTTP/2, WebSocket and QUIC operations. For a WebSocket text receiver, pass any additional Go files that define its continuation opcode after the receiver file. The urex mode follows the completion flag through stream publication and retirement across four Linux build inputs. An optional fifth file checks when the backend hands back a completed context with outstanding control references. [Operation inputs](refs/protocols.md#supported-go-operations) · [Stream and custody inputs](refs/lifetimes.md#stream-completion-refinement)
 
-Use `koto help <command>` or `koto-validate -h` for flags. Put flags before the source path; the validator takes no positional arguments. Both commands print help to standard output and exit successfully without inspecting sources or starting tools. Errors exit with status 1 and diagnostics on standard error. Successful results go to standard output. The [compiler guide](compiler.md) defines the source language, host signatures, and evidence limits.
+Use `koto help <command>` or `koto-validate -h` for flags. Put flags before the source path. The validator takes no positional arguments. Both commands print help to standard output and exit successfully without inspecting sources or starting tools.
+
+Koto requires a nonempty path for each file flag you supply. For example, `koto link -calls "$log" network.json` fails before reading the manifest if `$log` is empty. Omit `-calls` to link the room without checking a recording.
+
+Errors exit with status 1 and diagnostics on standard error. Successful results go to standard output. The [compiler guide](compiler.md) defines the source language, host signatures, and evidence limits.
 
 ## Formatting
 

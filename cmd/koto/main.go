@@ -42,6 +42,21 @@ func readEndpoint(path string, data []byte) (lang.Endpoint, error) {
 	return lang.ReadEndpoint(path, data)
 }
 
+// These commands use string flags only for paths. Keep the empty default
+// for omitted flags, but never let an explicit empty path skip a check.
+func parsePathFlags(flags *flag.FlagSet, args []string) error {
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	var err error
+	flags.Visit(func(f *flag.Flag) {
+		if err == nil && f.Value.String() == "" {
+			err = fmt.Errorf("-%s requires a nonempty path", f.Name)
+		}
+	})
+	return err
+}
+
 func run(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("expected a command; run 'koto help' for usage")
@@ -128,7 +143,7 @@ func run(args []string) error {
 		}
 	}
 	timeout := flags.Duration("timeout", 2*time.Minute, "compilation and proof-checking timeout")
-	if err := flags.Parse(args[1:]); err != nil {
+	if err := parsePathFlags(flags, args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Printf("Usage: koto %s [flags] source.koto | endpoint.kir | -\n\n", command)
 			if command == "ir" {

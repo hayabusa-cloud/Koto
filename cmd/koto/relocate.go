@@ -27,7 +27,7 @@ func relocateEndpoint(args []string) error {
 	hostReport := flags.String("host-report", "", "with -check, match the table to its embedded input in the Go host's adjacent compilation report")
 	const usage = "koto relocate [-check [-host-report target.go.json]] [-history] -o resume.json OLD NEW\n       koto relocate [-check] -pc address -o change.lean OLD NEW\n       Each endpoint is a .koto source or .kir image. Use - for one input on stdin."
 	timeout := flags.Duration("timeout", 2*time.Minute, "proof-checking timeout")
-	if err := flags.Parse(args); err != nil {
+	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Println("Usage: " + usage)
 			flags.SetOutput(os.Stdout)

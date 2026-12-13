@@ -25,7 +25,7 @@ func projectTarget(args []string) error {
 	check := flags.Bool("check", false, "compare both saved files with a fresh projection")
 	fuel := flags.Uint64("fuel", 64, "maximum symbolic source steps for a pure utility")
 	timeout := flags.Duration("timeout", 2*time.Minute, "proof and rendering timeout")
-	if err := flags.Parse(args); err != nil {
+	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Println("Usage: koto target [-check] [-fuel steps] -o file.{go,hpp,cs,ts,wasm} source.koto | program.kir | -")
 			fmt.Println("       koto target [-check] [-fuel steps] -bind module.wasm -o bindings.json utility.kir | -")

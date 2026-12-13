@@ -26,7 +26,7 @@ func specializePure(args []string) error {
 	prefixOnly := flags.Bool("prefix", false, "report the role calls reached within the step allowance")
 	profile := flags.Bool("profile", false, "report setup and per-call costs of a closed pure utility")
 	timeout := flags.Duration("timeout", 2*time.Minute, "proof and rendering timeout")
-	if err := flags.Parse(args); err != nil {
+	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Println("Usage: koto specialize [-check] [-prefix|-profile] [-fuel steps] -o result.json program.kir | -")
 			fmt.Println("Use '-' to read a utility from standard input.")

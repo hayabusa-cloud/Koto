@@ -24,7 +24,7 @@ func refineSource(args []string) error {
 	output := flags.String("o", "", "standalone Lean certificate output")
 	layout := flags.String("layout", "", "resource and per-entry exclusion ranges for issuer refinement")
 	timeout := flags.Duration("timeout", 2*time.Minute, "proof-checking timeout")
-	if err := flags.Parse(args); err != nil {
+	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Println("Usage: koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go")
 			fmt.Println("       koto refine -o proof.lean websocket-text receiver.go [declarations.go ...]")

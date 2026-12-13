@@ -32,11 +32,17 @@ func linkEndpoints(args []string) error {
 	resize := flags.String("resize", "", "derive safe FIFO widths at a cut, with optional progress thresholds for one layout or every width")
 	replace := flags.String("replace", "", "check a role change using named reports or derive its progress guard")
 	timeout := flags.Duration("timeout", 2*time.Minute, "proof-checking timeout")
-	if err := flags.Parse(args); err != nil {
+	if err := parsePathFlags(flags, args); err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
 			return err
 		}
-		fmt.Println("Usage: koto link [flags] network.json")
+		fmt.Println(`Usage: koto link [flags] network.json
+
+Link one round by default. Use -repeat for recurring roles.
+For either, -fifo finds the minimum uniform queue capacity and
+-placements lists all minimal allocations by route. Run them separately.
+
+Flags:`)
 		flags.SetOutput(os.Stdout)
 		flags.PrintDefaults()
 		return nil
@@ -44,19 +50,17 @@ func linkEndpoints(args []string) error {
 	if flags.NArg() != 1 || *timeout <= 0 {
 		return fmt.Errorf("link requires one network manifest and a positive timeout")
 	}
+	if *fifo && *placements {
+		return fmt.Errorf("choose either -fifo or -placements")
+	}
+	if *applied != "" && *discover == "" {
+		return fmt.Errorf("-applied requires -discover")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	var discovery, replay bool
-	flags.Visit(func(f *flag.Flag) {
-		discovery = discovery || f.Name == "discover"
-		replay = replay || f.Name == "applied"
-	})
-	if replay && (*applied == "" || !discovery) {
-		return fmt.Errorf("-applied requires an event log and -discover")
-	}
-	if discovery {
-		if *discover == "" || *recurring || *local || *pool != "" || *replace != "" || *resize != "" || *calls != "" || *fifo || *placements {
-			return fmt.Errorf("-discover requires a policy and its own link invocation")
+	if *discover != "" {
+		if *recurring || *local || *pool != "" || *replace != "" || *resize != "" || *calls != "" || *fifo || *placements {
+			return fmt.Errorf("-discover requires its own link invocation")
 		}
 		report, certificate, err := link.PrepareDiscovery(flags.Arg(0), *discover, *applied)
 		if err != nil {
@@ -101,8 +105,8 @@ func linkEndpoints(args []string) error {
 		return printLink(ctx, certificate, &report, &report.Proof, *proof)
 	}
 	if *recurring {
-		if *replace != "" || *resize != "" || *calls != "" || (*fifo && *placements) {
-			return fmt.Errorf("-repeat accepts at most one of -fifo and -placements, with no other link modes")
+		if *replace != "" || *resize != "" || *calls != "" {
+			return fmt.Errorf("-repeat cannot be combined with -replace, -resize or -calls")
 		}
 		if *fifo {
 			report, certificate, err := link.PrepareRecurringFIFO(flags.Arg(0))

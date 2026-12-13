@@ -31,7 +31,7 @@ func TestToolingWithoutToolchains(t *testing.T) {
 		err := cmd.Run()
 		return stdout.String(), stderr.String(), err
 	}
-	for _, command := range []string{"guide", "fmt", "doctor", "ir", "target", "relocate", "refine", "specialize", "check", "compile", "verify", "trace"} {
+	for _, command := range []string{"guide", "fmt", "doctor", "infer", "ir", "target", "relocate", "refine", "specialize", "check", "compile", "verify", "trace", "link"} {
 		for _, args := range [][]string{{"help", command}, {command, "--help"}} {
 			out, diagnostic, err := run("", args...)
 			if err != nil || diagnostic != "" || !strings.Contains(out, "Usage: koto "+command) {
@@ -39,6 +39,28 @@ func TestToolingWithoutToolchains(t *testing.T) {
 			}
 		}
 	}
+	// A path expanded from an empty shell variable must not silently
+	// select a different check. Diagnose it before opening any inputs.
+	reject := func(want string, args ...string) {
+		t.Helper()
+		if out, diagnostic, err := run("", args...); err == nil || out != "" || !strings.Contains(diagnostic, want) {
+			t.Errorf("invalid request %v: %v; %q; %s", args, err, out, diagnostic)
+		}
+	}
+	for _, name := range []string{"-calls", "-replace", "-resize", "-discover"} {
+		reject(name+" requires", "link", name, "", "room.json")
+	}
+	for _, name := range []string{"-admission", "-issuer", "-next-issuer", "-retry-policy", "-proof"} {
+		reject(name+" requires", "trace", "-events", "cut.json", name+"=", "role.koto")
+	}
+	reject("-pool requires", "link", "-repeat", "-pool=", "room.json")
+	reject("-applied requires", "link", "-discover", "policy.json", "-applied=", "pair.json")
+	reject("-host-report requires", "relocate", "-check", "-host-report=", "-o", "resume.json", "old.kir", "new.kir")
+	reject("-bind requires", "target", "-bind=", "-o", "client.ts", "utility.kir")
+	reject("-layout requires", "refine", "-layout=", "-o", "proof.lean", "iox", "source.go")
+	reject("-fifo or -placements", "link", "-fifo", "-placements", "room.json")
+	reject("-fifo or -placements", "link", "-repeat", "-placements", "-fifo", "room.json")
+
 	guide, err := os.ReadFile(filepath.Join("..", "..", "AGENTS.md"))
 	if err != nil {
 		t.Fatal(err)
