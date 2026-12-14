@@ -34,6 +34,8 @@ If the plans change while a reply is in flight, [recheck the original label](rea
 
 To retain just one answer per attempt, add [`-followup`](realization/discovery.md#can-the-sender-keep-just-one-bit) to `-receipts N`. The bound now counts all subsets of routed withdrawals. The `followup` table gives two keys per label. The sender keeps one bit identifying the key, so a single answer can settle different questions at several publishers.
 
+For [two independent rooms](realization/placement.md), read each `applied.rollout.receipts` into a [`receipt.Table`](receipt/receipt.go). Call `receipt.Compose` to encode both reports at one site, or use the result’s `Split` method to assign the two senders before the reports arrive.
+
 ### Link recurring roles
 
 For [recurring roles](realization/roles.md), run `koto link -repeat examples/penalty-kick/series/series.json`. The result separates the initial rounds from a nonempty repeating schedule. Use `-emit-lean` with `-repeat` to inspect the proof of arbitrary repetitions.
@@ -83,6 +85,17 @@ Choose another output directory as needed. These builds use the standard library
 | Compile endpoint source or a portable image for a host event loop | `koto target -o endpoint.wasm endpoint.koto`. Use a `.kir` file for a specific layout, or `-` to read either format from standard input. |
 | Compile a pure utility to native calls | `koto target -fuel 3 -o utility.go examples/roles.kir` |
 | Inspect the next callback in a utility supplied on standard input | `koto specialize -prefix -fuel 2 -o prefix.json - < examples/roles.kir`. [Read the result](examples/pure.md#callable-roles) |
+| Derive an initial sequence and a repeating sequence | `koto specialize -cycle -fuel 4 -o reviews.json examples/lobby/referee/reviews.kir`. [Recurring calls](examples/pure.md#recurring-calls) |
+| Find the fewest distinct reports for growing rounds | `koto specialize -growth -o schedule.json examples/lobby/referee/growing.kir`. [Handoff decision](examples/pure.md#when-rounds-grow) |
+| Decide what to retain before changing role bindings | `koto specialize -growth -from old.kir -o change.json new.kir`. [Sharing a report](examples/pure.md#changing-role-bindings) |
+| Compile one round for both installations | `koto target -block round -from old.kir -o shared.wasm new.kir`. [Callback order](examples/pure.md#compile-once-for-both-bindings) |
+| Compile one round with a repetition count | `koto target -block round -o review.go examples/lobby/referee/growing.kir`. [Invocation and bindings](examples/pure.md#run-one-round) |
+| Resume a growing review at any reply | `koto target -block resume -from old.kir -o review.wasm new.kir`. Omit `-from` for one binding. [Example](examples/pure.md#resume-after-any-reply) |
+| Keep a review ready for successive moves | `koto specialize -growth -routes routes.json -o retention.json review.kir`. Use the same `-routes` with `koto target -block resume`. [Policy and phases](examples/pure.md#keeping-a-review-ready-for-another-move) |
+| Check a deployed module at every reachable phase | `koto target -block resume -routes routes.json -bind review.wasm -o installation.json review.kir`. The [installation report](examples/pure.md#can-the-installed-module-stay) gives import offsets and per-site role schedules. |
+| Change the route policy | `koto specialize -growth -from-routes old.json -routes new.json -o transfer.json review.kir`. The [transfer report](examples/pure.md#changing-the-policy-mid-review) gives the minimum rank to keep at each old site before switching. |
+| Install the current phase | `koto target -block resume -bind review.wasm -phase 1 -o imports.json new.kir`. The phase defaults to zero. |
+| Compile a repeating sequence for the host | `koto target -block period -fuel 4 -o review.go examples/lobby/referee/reviews.kir`. Select `-block stem` for the initial sequence. |
 | Bind an existing WebAssembly module to a utility | `koto target -bind utility.wasm -o bindings.json program.kir`. [Example and replay](examples/pure.md#binding-an-existing-module) |
 | Check a WebSocket masking operation and save the proof | `koto refine -o mask.lean websocket examples/protocol/mask.go` |
 | Derive the minimum exclusions for a resource across issuer versions | `koto refine -layout ranges.json -o proof.lean issuer original.go revised.go` |
@@ -108,6 +121,8 @@ A `.kir` image fixes the instruction addresses used by `compile`, `verify`, `tra
 Use `koto help <command>` or `koto-validate -h` for flags. Put flags before the source path. The validator takes no positional arguments. Both commands print help to standard output and exit successfully without inspecting sources or starting tools.
 
 Koto requires a nonempty path for each file flag you supply. For example, `koto link -calls "$log" network.json` fails before reading the manifest if `$log` is empty. Omit `-calls` to link the room without checking a recording.
+
+Keep reports and proofs separate from the files needed to replay them. For example, use `-routes routes.json -o installation.json` when binding a module. When compiling to `server.go`, reserve `server.go.proof.lean` and `server.go.json` for the proof and receipt. Before publishing any file, `specialize`, `target`, `compile`, `relocate`, `refine` and `trace` check every output against the explicit inputs. They reject paths that refer to the same file, including a file redirected to standard input.
 
 Successful commands write their reports to standard output. Errors produce a diagnostic on standard error and exit with status 1. `koto doctor -json` also writes a report on a failed tool check. [Compiler and host contract](compiler.md)
 

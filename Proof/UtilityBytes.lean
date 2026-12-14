@@ -200,6 +200,11 @@ private theorem sections_write (missing : UInt8 → Option Bytes) (ss : List (UI
     rw [ih (fun x h => std x (by simp [h])) (fun x h => fits x (by simp [h]))]
     rfl
 
+theorem readSections_write (ss : List (UInt8 × Bytes)) (std : ∀ s ∈ ss, s.1 ≠ 0)
+    (fits : ∀ s ∈ ss, s.2.length < 2^32) :
+    readSections (ss.map Prod.fst) (ss.flatMap (fun (id, data) => WasmBinary.sectionBytes id data)) =
+      some (ss.map Prod.snd) := sections_write _ ss std fits
+
 private def expectU32 (expected : Nat) (bs : Bytes) : Option Bytes := do
   let (n, rest) ← unsigned 32 bs
   if n = expected then some rest else none
@@ -218,7 +223,7 @@ def readImports : Nat → Bytes → Option (List ImportName × Bytes)
     let (more, tail) ← readImports n rest
     return ((modName,fieldName) :: more,tail)
 
-private def field (i : Nat) := ("roles".toUTF8.data.toList,("role" ++ toString i).toUTF8.data.toList)
+def field (i : Nat) := ("roles".toUTF8.data.toList,("role" ++ toString i).toUTF8.data.toList)
 
 private theorem imports_write (ids : List Nat) (tail : Bytes)
     (fits : (ids.flatMap UtilityTarget.Wasm.importEntry).length < 2^32) :
@@ -252,7 +257,7 @@ def importTable (bs : Bytes) : Option (List ImportName) := do
   let (rows, []) ← readImports n rest | none
   return rows
 
-private theorem table_write (n : Nat) (fits : n < 2^32)
+theorem table_write (n : Nat) (fits : n < 2^32)
     (size : ((List.range n).flatMap UtilityTarget.Wasm.importEntry).length < 2^32) :
     importTable (WasmBinary.uleb n ++ (List.range n).flatMap UtilityTarget.Wasm.importEntry) =
       some ((List.range n).map field) := by
@@ -266,7 +271,7 @@ def readExport (bs : Bytes) : Option Nat := do
   let (index, tail) ← unsigned 32 desc
   if name = "KotoApply".toUTF8.data.toList && tail.isEmpty then some index else none
 
-private theorem export_write (n : Nat) (fits : n < 2^32) :
+theorem export_write (n : Nat) (fits : n < 2^32) :
     readExport ([1] ++ WasmBinary.name "KotoApply" ++ [0] ++ WasmBinary.uleb n) = some n := by
   have hn : "KotoApply".toUTF8.data.toList.length < 2^32 := by decide
   have idx := unsigned_uleb 32 n [] fits
@@ -285,7 +290,7 @@ def readCode (bs : Bytes) : Option (List Nat) := do
   let instrs ← expectU32 0 index
   consumeCalls instrs.length instrs
 
-private theorem call_length (calls : List Nat) : calls.length ≤ (callBytes calls).length := by
+theorem call_length (calls : List Nat) : calls.length ≤ (callBytes calls).length := by
   induction calls with
   | nil => exact Nat.le_refl 0
   | cons i more ih =>
@@ -330,6 +335,21 @@ def read (bytes : ByteArray) : Option (Nat × List Nat) :=
     (readLayout utilityDefault [1,2,3,7,10] rest).bind readFields
   | _ => none
 
+/-- All decoded call indices refer to declared imports, including
+    modules produced outside Koto. -/
+theorem read_bounds (hit : read bytes = some (count,slots)) : ∀ a ∈ slots, a < count := by
+  unfold read at hit
+  split at hit <;> try contradiction
+  obtain ⟨ss,_,h⟩ := Option.bind_eq_some_iff.mp hit
+  unfold readFields at h
+  split at h <;> try contradiction
+  repeat' first
+    | contradiction
+    | simp only [Bind.bind,Option.bind_eq_some_iff] at h
+    | split at h
+    | (rcases h with ⟨_,_,h⟩)
+  simpa using (by assumption : (slots.all (· < count)) = true)
+
 /-- Before the function section, writing out the empty import vector preserves
     the result for any remaining bytes, including an ill-formed function body. -/
 theorem read_omitted_imports (types suffix rest : Bytes) (fits : types.length < 2^32)
@@ -368,19 +388,12 @@ private theorem fields_write (n : Nat) (calls : List Nat) (fits : n < 2^32)
   simp [cb]
   exact inside
 
-/-- Every successful native rendering decodes to the original binding count
-    and every issued slot, including repeated calls through the same import. -/
-theorem read_render {word : List String} {bytes : ByteArray}
-    (rendered : UtilityTarget.render "wasm" word = .ok bytes) :
-    read bytes = some ((UtilityTarget.bindings word).length, UtilityTarget.instructions word) := by
-  let n := (UtilityTarget.bindings word).length
-  let calls := UtilityTarget.instructions word
+/-- The import count and all call indices round trip even when two
+    different imports will be bound to the same callback. -/
+theorem read_wasm {n : Nat} {calls : List Nat} {bytes : ByteArray}
+    (inside : ∀ i ∈ calls, i < n) (rendered : UtilityTarget.wasm n calls = .ok bytes) :
+    read bytes = some (n, calls) := by
   let ss := UtilityTarget.Wasm.sections n calls
-  have inside : ∀ i ∈ calls, i < n := by
-    intro i hi
-    obtain ⟨name,mem,rfl⟩ := List.mem_map.mp hi
-    exact List.idxOf_lt_length_of_mem (List.mem_eraseDups.mpr mem)
-  change UtilityTarget.wasm n calls = .ok bytes at rendered
   unfold UtilityTarget.wasm at rendered
   by_cases bound : (decide (n < 2^32) && ss.all (fun s => s.2.length < 2^32)) = true
   · have limits := Bool.and_eq_true_iff.mp bound
@@ -397,6 +410,19 @@ theorem read_render {word : List String} {bytes : ByteArray}
     exact root
   · rw [ite_eq_right bound] at rendered
     cases rendered
+
+/-- Every successful native rendering decodes to the original binding count
+    and every issued slot, including repeated calls through the same import. -/
+theorem read_render {word : List String} {bytes : ByteArray}
+    (rendered : UtilityTarget.render "wasm" word = .ok bytes) :
+    read bytes = some ((UtilityTarget.bindings word).length, UtilityTarget.instructions word) := by
+  let n := (UtilityTarget.bindings word).length
+  let calls := UtilityTarget.instructions word
+  have inside : ∀ i ∈ calls, i < n := by
+    intro i hi
+    obtain ⟨name,mem,rfl⟩ := List.mem_map.mp hi
+    exact List.idxOf_lt_length_of_mem (List.mem_eraseDups.mpr mem)
+  exact read_wasm inside rendered
 
 /-- The independently decoded indices recover each source name in order. -/
 theorem names_render {word : List String} {bytes : ByteArray}

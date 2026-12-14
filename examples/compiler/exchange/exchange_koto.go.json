@@ -5,7 +5,7 @@
   "target_sha256": "5a6f158b4c898f3bd74505737fc128e667004b6a5db2343526ddb64d980f3d58",
   "proof": {
     "toolchain": "leanprover/lean4:v4.35.0",
-    "inputs_sha256": "4a20e74ed4d97c6ebe9d6f3e304bba50afbc54905e4c810f292b3831e5e3df90",
+    "inputs_sha256": "721a5bfb1d7fe0d875f746d3c6af1bc314c25fb3b2f4c3a36f23068eb2e60bc6",
     "certificate_sha256": "71ac9d709b240bf7077c7a97366dacbf22116bf157c1f17eaeeb1fb990bb2137"
   },
   "host_typing": {

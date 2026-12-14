@@ -176,6 +176,21 @@ theorem replyInverse : Pairing.inverse replyGroups replyLabels replySlots = true
 theorem replyCount : Replies.width replyGroups +
     (Pairing.singletons replyGroups snapshotSources).length = 2 * replyAlphabet := by
   decide +kernel
+def replyCode : Placement.Table := ⟨replyLabels, replySlots⟩
+theorem replyPlacement : replyCode.check = true := by decide +kernel
+theorem replyKeys : replyCode.keys = 2 ^ replyGroups.length :=
+  Placement.Table.binary_keys replyBinary replyPairs
+theorem replyIsolated {α : Type} {other : List Discovery.Event → α}
+    (works : Snapshot.Correct plans proposed (applied ++ commits) replyOwners snapshotSources other)
+    {i j} (hi : i ∈ replyCode.isolated) (hj : j < replyCode.keys)
+    (eq : other (Replies.sample replyGroups [] i) = other (Replies.sample replyGroups [] j)) :
+    i = j := by
+  apply Placement.Table.forced replyBinary groupedLayout replyPairs hi hj
+  exact Snapshot.compatible_iff.mpr fun _ hz =>
+    ⟨Snapshot.force localChanges typedPlans mixedPart groupedLayout replySplit works eq hz,
+      Snapshot.force localChanges typedPlans mixedPart groupedLayout replySplit works eq.symm hz⟩
+#print axioms replyPlacement
+#print axioms replyIsolated
 `
 
 const followupMinimum = `def replyBit (a : List Discovery.Event) :=

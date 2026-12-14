@@ -35,6 +35,32 @@ func readInput(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
+func readProgramInputs(path, from, routes string) (current, companion []byte, err error) {
+	if from != "" && routes != "" {
+		return nil, nil, fmt.Errorf("select only one of -from and -routes")
+	}
+	side := from
+	if routes != "" {
+		if routes != "-" && filepath.Ext(routes) != ".json" {
+			return nil, nil, fmt.Errorf("-routes requires a .json policy or '-'")
+		}
+		side = routes
+	} else if from != "" && from != "-" && filepath.Ext(from) != ".kir" {
+		return nil, nil, fmt.Errorf("-from requires a previous .kir utility or '-'")
+	}
+	if side != "" {
+		if side == "-" && path == "-" {
+			return nil, nil, fmt.Errorf("only one utility can come from stdin")
+		}
+		companion, err = readInput(side)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	current, err = readInput(path)
+	return current, companion, err
+}
+
 func readEndpoint(path string, data []byte) (lang.Endpoint, error) {
 	if path == "-" {
 		return lang.ReadEndpointStream(data)
@@ -42,15 +68,15 @@ func readEndpoint(path string, data []byte) (lang.Endpoint, error) {
 	return lang.ReadEndpoint(path, data)
 }
 
-// These commands use string flags only for paths. Keep the empty default
-// for omitted flags, but never let an explicit empty path skip a check.
+// These commands reserve string flags for paths. A flag.Func validates its
+// argument during parsing and has no stored value to inspect here.
 func parsePathFlags(flags *flag.FlagSet, args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	var err error
 	flags.Visit(func(f *flag.Flag) {
-		if err == nil && f.Value.String() == "" {
+		if value, ok := f.Value.(flag.Getter); ok && err == nil && value.Get() == "" {
 			err = fmt.Errorf("-%s requires a nonempty path", f.Name)
 		}
 	})
@@ -217,7 +243,7 @@ func run(args []string) error {
 		return endpointIR(ctx, endpoint, sourcePath, output, checkIR)
 	}
 	if command == "trace" {
-		return checkTrace(ctx, endpoint, data, events, admission, issuer, replacement, retryPolicy, traceProof)
+		return checkTrace(ctx, endpoint, data, sourcePath, events, admission, issuer, replacement, retryPolicy, traceProof)
 	}
 	var tree *lang.Tree
 	var out lang.BranchResult
@@ -384,7 +410,8 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeArtifacts([]artifact{{target, code}, {target + ".proof.lean", []byte(certificate)}, {target + ".json", metadata}}); err != nil {
+	files := []artifact{{target, code}, {target + ".proof.lean", []byte(certificate)}, {target + ".json", metadata}}
+	if err := writeArtifacts(files, sourcePath, bindingPath); err != nil {
 		return err
 	}
 	fmt.Printf("compiled %s: %d %s; Lean and Go checks passed\n", target, count, unit)
@@ -405,15 +432,15 @@ Usage:
   koto fmt [-check] -
   koto doctor [-json] [-timeout duration]
   koto ir [-check] -o endpoint.kir [flags] source.koto
-  koto target [-check] [-fuel steps] -o target.{go,hpp,cs,ts,wasm} source.koto | program.kir | -
-  koto target [-check] [-fuel steps] -bind module.wasm -o bindings.json utility.kir | -
+  koto target [-check] [-fuel steps] [-block stem|period|round|resume [-from old.kir|-routes policy.json]] -o file.{go,hpp,cs,ts,wasm} source.koto | program.kir | -
+  koto target [-check] [-fuel steps] [-block stem|period|round|resume] -bind module.wasm [-phase n|-routes policy.json] -o bindings.json utility.kir | -
   koto relocate [-check [-host-report target.go.json]] [-history] -o resume.json OLD NEW
   koto relocate [-check] -pc address -o change.lean OLD NEW
        OLD and NEW each accept a .koto source or .kir image. Use - for one input on stdin.
   koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go
   koto refine -o proof.lean quic-vote|quic-vote-end vote_end.go vote.go
   koto refine -o proof.lean websocket-text receiver.go [declarations.go ...]
-  koto refine -o proof.lean urex stream_backend.go cqe_extended_unix.go cqe_flags_unix.go io_uring_linux.go
+  koto refine -o proof.lean urex stream_backend.go cqe_extended_unix.go cqe_flags_unix.go io_uring_linux.go [backend.go]
   koto refine -layout ranges.json -o proof.lean issuer original.go [revised.go ...]
   koto check [flags] source.koto
   koto compile -binding host.json -host directory -o target.go [flags] source.koto
@@ -421,7 +448,7 @@ Usage:
   koto trace -events trace.json [flags] source.koto
   koto link [flags] network.json
   koto infer 'expression'
-  koto specialize [-check] [-prefix|-profile] [-fuel steps] -o result.json program.kir | -
+  koto specialize [-check] [-prefix|-cycle|-growth [-from old.kir|-routes policy.json [-from-routes old.json]]|-profile] [-fuel steps] -o result.json program.kir | -
   koto guide
   koto help [guide|fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|link]
 
@@ -433,7 +460,7 @@ Commands:
   target   Project endpoint source, a checked graph, or a completed pure utility to a native target.
   relocate Derive a table of certified resume addresses or check one live address.
   refine   Extract a supported Go decision procedure and check its protocol or host contract.
-  specialize  Certify a pure utility, derive its role calls, or inspect a role prefix.
+  specialize  Certify a pure utility or derive a role schedule.
   check    Check source typing and residual obligations with Lean.
   compile  Check a concrete host and emit Go, a Lean certificate, and evidence JSON.
   verify   Recheck saved artifacts and evidence against current source and host inputs.
@@ -474,9 +501,44 @@ func checkArtifacts(files []artifact) error {
 	return nil
 }
 
+// Check the entire output set, including implicit proofs and receipts, before
+// publishing any member. A path through a symlink can name the same input.
+func checkArtifactInputs(files []artifact, inputs []string) error {
+	for _, file := range files {
+		output, err := os.Stat(file.path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		for _, path := range inputs {
+			if path == "" {
+				continue
+			}
+			var input os.FileInfo
+			if path == "-" {
+				input, err = os.Stdin.Stat()
+			} else {
+				input, err = os.Stat(path)
+			}
+			if err != nil {
+				return err
+			}
+			if os.SameFile(output, input) {
+				return fmt.Errorf("output %q would overwrite input %q", file.path, path)
+			}
+		}
+	}
+	return nil
+}
+
 // Prepare all files before replacement. Validation failure never writes output;
 // filesystem failures are reported, including a partial rename if one occurs.
-func writeArtifacts(files []artifact) error {
+func writeArtifacts(files []artifact, inputs ...string) error {
+	if err := checkArtifactInputs(files, inputs); err != nil {
+		return err
+	}
 	var temporary []string
 	defer func() {
 		for _, path := range temporary {

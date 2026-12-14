@@ -69,7 +69,8 @@ func refineSource(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err = writeArtifacts([]artifact{{*output, []byte(certificate)}}); err != nil {
+		paths := append([]string{*layout}, flags.Args()[1:]...)
+		if err = writeArtifacts([]artifact{{*output, []byte(certificate)}}, paths...); err != nil {
 			return err
 		}
 		_, err = os.Stdout.Write(report)
@@ -85,7 +86,7 @@ func refineSource(args []string) error {
 	if _, err := verify.Check(ctx, certificate); err != nil {
 		return err
 	}
-	if err := writeArtifacts([]artifact{{*output, []byte(certificate)}}); err != nil {
+	if err := writeArtifacts([]artifact{{*output, []byte(certificate)}}, flags.Args()[1:]...); err != nil {
 		return err
 	}
 	fmt.Printf("checked %s against the %s contract\n", strings.Join(flags.Args()[1:], ", "), flags.Arg(0))

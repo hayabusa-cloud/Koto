@@ -113,26 +113,25 @@ def singletons (ds : List Group) (allowed : List Event) :=
 
 /-- Each report needs one distinct label and bit combination.
     An isolated report also excludes its label's other combination. -/
-private theorem capacity {size : Nat} {single : List Nat}
-    {code : Nat → Fin n × Bool} (isolated : single.Nodup)
-    (sep : ∀ i < size, ∀ j < size, code i = code j → i = j)
-    (inRange : ∀ i ∈ single, i < size)
-    (only : ∀ i ∈ single, ∀ j < size, (code i).1 = (code j).1 → i = j) :
-    size + single.length ≤ 2 * n := by
-  let unused (i : Nat) := ((code i).1,!(code i).2)
-  let xs := (List.range size).map code ++ single.map unused
+theorem capacity {keys single : List α} {code : α → Fin n × Bool}
+    (distinct : keys.Nodup) (isolated : single.Nodup)
+    (sep : ∀ i ∈ keys, ∀ j ∈ keys, code i = code j → i = j)
+    (inRange : single ⊆ keys)
+    (only : ∀ i ∈ single, ∀ j ∈ keys, (code i).1 = (code j).1 → i = j) :
+    keys.length + single.length ≤ 2 * n := by
+  let unused (i : α) := ((code i).1,!(code i).2)
+  let xs := keys.map code ++ single.map unused
   have unique : xs.Nodup := by
     apply List.nodup_append.mpr
     refine ⟨List.pairwise_map.mpr ?_,List.pairwise_map.mpr ?_,?_⟩
+    · exact List.Pairwise.imp_of_mem (fun ha hb ne eq => ne (sep _ ha _ hb eq)) distinct
     · exact List.Pairwise.imp_of_mem (fun ha hb ne eq => ne
-        (sep _ (List.mem_range.mp ha) _ (List.mem_range.mp hb) eq)) List.nodup_range
-    · exact List.Pairwise.imp_of_mem (fun ha hb ne eq => ne
-        (only _ ha _ (inRange _ hb) (by have same := congrArg Prod.fst eq; exact same))) isolated
+        (only _ ha _ (inRange hb) (by have same := congrArg Prod.fst eq; exact same))) isolated
     intro x hx y hy eq
     obtain ⟨i,hi,rfl⟩ := List.mem_map.mp hx
     obtain ⟨j,hj,rfl⟩ := List.mem_map.mp hy
     have first := congrArg Prod.fst eq.symm
-    have same := only j hj i (List.mem_range.mp hi) first
+    have same := only j hj i hi first
     subst j
     have bitEq := congrArg Prod.snd eq
     change (code i).2 = !(code i).2 at bitEq
@@ -152,8 +151,11 @@ theorem minimum {b : Batch} {p : Policy} {es log : List Event} {gs : List Gate}
     width ds + (singletons ds allowed).length ≤ 2 * n := by
   let report (i : Nat) := Replies.sample ds [] i
   let code (i : Nat) := (other (report i),tell (report i))
-  apply capacity (code := code) (List.nodup_range.filter _)
-  · intro i hi j hj eq
+  suffices (List.range (width ds)).length + (singletons ds allowed).length ≤ 2 * n by
+    simpa using this
+  apply capacity (code := code) List.nodup_range (List.nodup_range.filter _)
+  · simp only [List.mem_range]
+    intro i hi j hj eq
     have same := separates future (inside plan [] i) (inside plan [] j)
       (congrArg Prod.fst eq) (congrArg Prod.snd eq)
     have keys : address ds (report i) = address ds (report j) := by
@@ -166,10 +168,10 @@ theorem minimum {b : Batch} {p : Policy} {es log : List Event} {gs : List Gate}
       rw [List.filter_congr (l := g.sources) (p := fun e => decide (e ∉ report i))
         (q := fun e => decide (e ∉ report j)) (fun e h => by simp only [hit e h])]
     exact (roundtrip [] plan hi).symm.trans (keys.trans (roundtrip [] plan hj))
-  · exact fun i h => List.mem_range.mp (List.mem_filter.mp h).1
+  · exact fun _ h => (List.mem_filter.mp h).1
   intro i hi j hj eq
   obtain ⟨index,aloneAt⟩ := List.mem_filter.mp hi
-  apply forced one plan (List.mem_range.mp index) hj aloneAt
+  apply forced one plan (List.mem_range.mp index) (List.mem_range.mp hj) aloneAt
   exact Snapshot.compatible_iff.mpr fun _ hz =>
     ⟨Snapshot.force ok wf part plan apart works eq hz,
       Snapshot.force ok wf part plan apart works eq.symm hz⟩

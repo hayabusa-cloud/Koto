@@ -197,6 +197,7 @@ func TestNativeTargets(t *testing.T) {
 		})
 	}
 	testUtilities(t, root, extensions)
+	t.Run("resume", func(t *testing.T) { testResume(t, root, extensions) })
 	if slices.Contains(extensions, "hpp") {
 		t.Run("linked-cpp", func(t *testing.T) { testLinkedCPP(t, root) })
 	}

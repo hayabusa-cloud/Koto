@@ -14,6 +14,7 @@ These companions connect the [source calculus](../kernel.md) to explicit executi
 | [Recurring roles](roles.md) | Executable recursive sessions with state arguments, invariants and checked back edges |
 | [Finite protocol linking](linking.md) | Inferred peer identities, joint execution from local projections and exact wire slots |
 | [Peer discovery](discovery.md) | Keep a promised peer as participants arrive, withdraw and return. [Check a handoff](discovery.md#did-the-host-follow-the-plan), [find enabled changes](discovery.md#what-can-the-host-do-next) and [replay the log in Lean](discovery.md#replay-the-log-in-lean). |
+| [One answer for two rooms](placement.md) | Compose two checked follow-up tables at one site or two independent sites. |
 | [Live role changes](role-guards.md) | Derive the progress condition and minimum set of current counts for a held role |
 | [Branch programs](role-branches.md) | Compile open agreement into short-circuit tests on incomplete reports |
 | [Retaining local reports](retained-reports.md) | Least information for future decisions, correlated observations and independent moves |

@@ -9,18 +9,18 @@ import (
 	"strings"
 	"testing"
 
+	"code.hybscloud.com/koto/receipt"
 	"code.hybscloud.com/tempo"
 )
 
 type receiptTable struct {
+	receipt.Table
 	Groups []struct {
 		Withdrawals, Publications []change
 		Stride                    int
 	}
-	Labels          []int
 	Alphabet        int
 	SnapshotSources []change `json:"snapshot_sources,omitempty"`
-	Followup        [][2]int `json:"followup,omitempty"`
 }
 
 type replySender struct {

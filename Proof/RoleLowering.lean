@@ -87,7 +87,7 @@ theorem compile_returns (p : Path n e a w token) (d : Code (context n) atom) (ok
     obtain ⟨rfl,rfl⟩ := uniqueReturn (.nil (e := x)) vx head ready
     exact ⟨_,calls,by omega⟩
 
-private theorem installed_type (d : Typed (context n) e atom)
+theorem installed_type (d : Typed (context n) e atom)
     (vf : ∀ i, Value (f i)) (vx : Value x) (hf : ∀ i : Fin n, Typed [] (f i) (.arr t t))
     (tx : Typed [] x t) : Typed [] (e.sub (supply f x)) t := by
   have opened := d.types (Ty.head t)

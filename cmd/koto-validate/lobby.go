@@ -109,13 +109,19 @@ func validateLinks(ctx context.Context, root string, env []string, transport str
 			routes := filepath.Join(root, "route-ballot-calls.json")
 			mixed := filepath.Join(root, "mixed-ballot-calls.json")
 			cyclic := filepath.Join(root, "cyclic-ballot-calls.json")
+			growing := filepath.Join(root, "growing-ballot-calls.json")
+			inspect := filepath.Join(root, "inspect-ballot-calls.json")
+			resume := filepath.Join(root, "resume-ballot")
 			evidence := filepath.Join(root, "cyclic-observations.txt")
-			if err := runNative("test", "-race", "-count=1", "-run", "^Test(Pending|Withdrawn|Scheduled|Route|Mixed|Cyclic)BallotHandoff$", ".",
+			if err := runNative("test", "-race", "-count=1", "-run", "^Test(Pending|Withdrawn|Scheduled|Route|Mixed|Cyclic|Growing|Resume)BallotHandoff$", ".",
 				"-args", "-review-calls", calls, "-withdrawal-calls", withdrawal, "-menu-calls", menus, "-route-calls", routes, "-mixed-calls", mixed,
-				"-cycle-calls", cyclic, "-cycle-evidence", evidence); err != nil {
+				"-cycle-calls", cyclic, "-cycle-evidence", evidence,
+				"-growing-calls", growing, "-inspect-calls", inspect, "-growing-evidence", filepath.Join(root, "growing-observations.txt"),
+				"-resume-calls", resume, "-resume-evidence", filepath.Join(root, "resume-observations.txt")); err != nil {
 				return err
 			}
-			for _, history := range []string{calls, withdrawal + "-original.json", withdrawal + "-revised.json", menus, routes, mixed, cyclic} {
+			for _, history := range []string{calls, withdrawal + "-original.json", withdrawal + "-revised.json",
+				menus, routes, mixed, cyclic, growing, inspect, resume + "-cs.json", resume + "-ccs.json"} {
 				if err := call(root, os.Stdout, "run", "./cmd/koto", "link", "-calls", history, path); err != nil {
 					return err
 				}

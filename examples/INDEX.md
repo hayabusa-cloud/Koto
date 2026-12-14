@@ -55,5 +55,9 @@ Each example identifies its assumptions, the rules it uses and the result they e
 | [Observable inputs](environment.lean) | Which bindings in an open endpoint's environment can any future typed role distinguish? |
 | [Testing a consumer](indices.lean) | A single Boolean offer distinguishes arguments admitted at a lower index with more persistent evidence. |
 | [Pure utility specialization](pure.md) | Check an owned utility, inspect its next named callback and compile the resulting calls for five targets. |
+| [Recurring calls](pure.md#recurring-calls) | Derive the referee's repeating requests and compile one round for a host. |
+| [Growing rounds](pure.md#when-rounds-grow) | Determine what to retain before [changing role bindings](pure.md#changing-role-bindings) and [finish a round in progress](lobby/README.md#resuming-a-growing-review). |
+| [Resume after any reply](pure.md#resume-after-any-reply) | Choose a referee at handoff and repeat one block from the current value. |
+| [Successive moves](pure.md#keeping-a-review-ready-for-another-move) | Derive what an inspection desk must remember for the next referee, [check an existing module](pure.md#can-the-installed-module-stay) and [change the policy](pure.md#changing-the-policy-mid-review). |
 | [Reusing a pure callback](pure.md#reusing-a-callback) | Compare two utilities that tie on first use and distinguish them by caching the callback. |
 | [A nonblocking send](nonblocking-session-runtime-bridge.md) | Compare the sender's and receiver's session states after a blocked or successful send, then follow the send into Go. |

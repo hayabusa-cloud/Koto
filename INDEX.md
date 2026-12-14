@@ -30,6 +30,7 @@ The [kernel](kernel.md) defines the calculus. The [proof correspondence](corresp
 | [Developer tools](tooling.md) | Build standalone commands, format source, diagnose tools, and consume JSON results |
 | [Compiler](compiler.md) | Source grammar, CLI, concrete Go bindings, certificates, and trust boundary |
 | [Peer discovery](realization/discovery.md) | Derive [which changes have to wait](realization/discovery.md#which-changes-have-to-wait) and [check the order the host applied](realization/discovery.md#did-the-host-follow-the-plan) |
+| [One answer for two rooms](realization/placement.md) | Choose what each observer sends and recover both reports after a change of plans |
 | [Recurring roles](realization/roles.md) | Named states, finite data, invariants, synchronous turns and live replacement |
 | [Live role changes](realization/role-guards.md) | Derive when a replacement is safe, which participants must report and which FIFO sizes remain valid |
 | [Compiling a change into branches](realization/role-branches.md) | Ask only the next relevant participant and verify the order and cost of the tests |

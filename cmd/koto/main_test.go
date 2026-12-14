@@ -27,6 +27,26 @@ func TestCompileAndPreserveOutputOnRejection(t *testing.T) {
 		}
 	}
 	args := []string{"compile", "-binding", filepath.Join(dir, "host.json"), "-host", dir, "-o", filepath.Join(dir, "machine.go"), filepath.Join(dir, "source.koto")}
+	// The receipt is published last. A collision must also spare the Go
+	// target and its proof, even when neither file exists yet.
+	receipt := filepath.Join(dir, "machine.go.json")
+	if err := os.Rename(filepath.Join(dir, "host.json"), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(receipt, filepath.Join(dir, "host.json")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := proofCommand(t, binary, args...).CombinedOutput(); err == nil || !bytes.Contains(out, []byte("would overwrite input")) {
+		t.Fatalf("binding aliases receipt: %v\n%s", err, out)
+	}
+	for _, name := range []string{"machine.go", "machine.go.proof.lean"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected %s after rejection: %v", name, err)
+		}
+	}
+	if err := os.Rename(receipt, filepath.Join(dir, "host.json")); err != nil {
+		t.Fatal(err)
+	}
 	cmd := proofCommand(t, binary, args...)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("compile: %v\n%s", err, output)

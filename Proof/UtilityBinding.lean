@@ -99,7 +99,7 @@ def Realizes (bytes : ByteArray) (roles : List String) (installed : Table) : Pro
   | some (n,slots) => installed.size = n ∧ Matches installed slots roles
   | none => False
 
-private theorem empty_extends (n : Nat) (installed : Table) :
+theorem empty_extends (n : Nat) (installed : Table) :
     Extends (Array.replicate n none) installed ↔ installed.size = n := by
   simp [Extends,Array.getElem?_replicate,eq_comm]
 
@@ -124,7 +124,7 @@ theorem bindings_iff {bytes : ByteArray} {roles : List String} {result : Table}
     Realizes bytes roles installed ↔ Extends result installed := by
   simpa [ok] using (principal bytes roles installed).symm
 
-private theorem position {table : Table} {slots : List Nat} {roles : List String}
+theorem position {table : Table} {slots : List Nat} {roles : List String}
     (matchRows : Matches table slots roles) (i : Nat) :
     slots[i]?.map (fun slot => table[slot]?) = roles[i]?.map (fun r => some (some r)) := by
   simpa [List.getElem?_map] using

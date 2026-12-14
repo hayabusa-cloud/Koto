@@ -17,14 +17,18 @@ func (s replySender) encode(w waiting) (byte, bool) {
 	return byte(m), key != s.table.Followup[m][0]
 }
 
-// Translate the decoded key back to the proposal's event order.
-// Individual groups in a follow-up table contain just one event.
 func (s replySender) recover(m byte, bit bool) uint64 {
 	pair := s.table.Followup[m]
 	key := pair[0]
 	if bit {
 		key = pair[1]
 	}
+	return s.reported(key)
+}
+
+// Translate the decoded key back to the proposal's event order.
+// Individual groups in a follow-up table contain just one event.
+func (s replySender) reported(key int) uint64 {
 	var reported uint64
 	for i, mask := range s.masks {
 		if key&s.table.Groups[i].Stride != 0 {

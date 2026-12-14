@@ -6,10 +6,12 @@ package main_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,11 +33,23 @@ func TestToolingWithoutToolchains(t *testing.T) {
 		err := cmd.Run()
 		return stdout.String(), stderr.String(), err
 	}
+	usage, stderr, err := run("", "help")
+	if err != nil || stderr != "" {
+		t.Fatalf("help: %v; %s", err, stderr)
+	}
 	for _, command := range []string{"guide", "fmt", "doctor", "infer", "ir", "target", "relocate", "refine", "specialize", "check", "compile", "verify", "trace", "link"} {
 		for _, args := range [][]string{{"help", command}, {command, "--help"}} {
 			out, diagnostic, err := run("", args...)
 			if err != nil || diagnostic != "" || !strings.Contains(out, "Usage: koto "+command) {
 				t.Fatalf("help %v: %v; %s; %s", args, err, out, diagnostic)
+			}
+			if args[0] == "help" && (command == "target" || command == "specialize" || command == "refine") {
+				for line := range strings.Lines(out) {
+					form := strings.TrimSpace(strings.TrimPrefix(line, "Usage: "))
+					if strings.HasPrefix(form, "koto ") && !strings.Contains(usage, "  "+form+"\n") {
+						t.Errorf("missing from koto help: %s", form)
+					}
+				}
 			}
 		}
 	}
@@ -56,6 +70,31 @@ func TestToolingWithoutToolchains(t *testing.T) {
 	reject("-pool requires", "link", "-repeat", "-pool=", "room.json")
 	reject("-applied requires", "link", "-discover", "policy.json", "-applied=", "pair.json")
 	reject("-host-report requires", "relocate", "-check", "-host-report=", "-o", "resume.json", "old.kir", "new.kir")
+	for _, mode := range []string{"-prefix", "-profile"} {
+		reject("select only one", "specialize", "-cycle", mode, "-o", "report.json", "-")
+	}
+	reject("-cycle requires a koto/roles/1", "specialize", "-cycle", "-o", "cycle.json", "../../examples/identity.kir")
+	reject("select only one", "specialize", "-cycle", "-growth", "-o", "report.json", "-")
+	reject("-growth requires a koto/roles/1", "specialize", "-growth", "-o", "report.json", "../../examples/identity.kir")
+	reject("-from requires -growth", "specialize", "-from", "old.kir", "-o", "report.json", "-")
+	reject("-from requires a nonempty path", "specialize", "-growth", "-from=", "-o", "report.json", "-")
+	reject("only one utility", "specialize", "-growth", "-from", "-", "-o", "report.json", "-")
+	reject("-from-routes requires -growth and -routes", "specialize", "-growth", "-from-routes", "old.json", "-o", "report.json", "-")
+	reject("-from-routes requires a .json policy", "specialize", "-growth", "-from-routes", "old.kir", "-routes", "new.json", "-o", "report.json", "-")
+	reject("only one input", "specialize", "-growth", "-from-routes", "-", "-routes", "-", "-o", "report.json", "source.kir")
+	reject("-routes requires -growth", "specialize", "-routes", "sites.json", "-o", "report.json", "-")
+	reject("-routes requires a nonempty path", "specialize", "-growth", "-routes=", "-o", "report.json", "-")
+	reject("only one utility", "specialize", "-growth", "-routes", "-", "-o", "report.json", "-")
+	reject("select only one", "specialize", "-growth", "-routes", "sites.json", "-from", "old.kir", "-o", "report.json", "-")
+	reject("-routes requires -block resume", "target", "-block", "round", "-routes", "sites.json", "-o", "block.go", "-")
+	reject("without -routes", "target", "-block", "resume", "-routes", "sites.json", "-phase", "0", "-bind", "x.wasm", "-o", "table.json", "-")
+	reject("select stem, period, round or resume", "target", "-block=lap", "-o", "block.go", "-")
+	reject("-phase requires -block resume with -bind", "target", "-block=round", "-phase=0", "-bind", "x.wasm", "-o", "table.json", "-")
+	reject("-phase requires -block resume with -bind", "target", "-block=resume", "-phase=1", "-o", "block.go", "-")
+	reject("-block requires a koto/roles/1", "target", "-block", "period", "-o", "block.go", "../../examples/identity.kir")
+	reject("-from requires -block round", "target", "-block", "period", "-from", "old.kir", "-o", "block.go", "-")
+	reject("without -bind", "target", "-block", "round", "-from", "old.kir", "-bind", "x.wasm", "-o", "table.json", "-")
+	reject("-o requires a nonempty path", "target", "-block", "stem", "-o=", "-")
 	reject("-bind requires", "target", "-bind=", "-o", "client.ts", "utility.kir")
 	reject("-layout requires", "refine", "-layout=", "-o", "proof.lean", "iox", "source.go")
 	reject("-fifo or -placements", "link", "-fifo", "-placements", "room.json")
@@ -169,6 +208,64 @@ func TestToolingWithoutToolchains(t *testing.T) {
 	}
 }
 
+func TestArtifactInputs(t *testing.T) {
+	binary := cliBinary(t)
+	dir := t.TempDir()
+	const lobby = "../../examples/lobby/referee/"
+	const source = lobby + "single.kir"
+	module := filepath.Join(dir, "review.wasm")
+	if out, err := proofCommand(t, binary, "target", "-block", "resume", "-routes", lobby+"routes.json", "-o", module, source).CombinedOutput(); err != nil {
+		t.Fatalf("build module: %v\n%s", err, out)
+	}
+	// Use real inputs so a missing check would publish a valid result.
+	reject := func(path, example string, args ...string) {
+		t.Helper()
+		before, err := os.ReadFile(example)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, before, 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := proofCommand(t, binary, args...)
+		if slices.Contains(args, "-") {
+			input, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer input.Close()
+			cmd.Stdin = input
+		}
+		var diagnostic bytes.Buffer
+		cmd.Stderr = &diagnostic
+		if out, err := cmd.Output(); err == nil || len(out) != 0 || !strings.Contains(diagnostic.String(), "would overwrite input") {
+			t.Errorf("%v: %v, %d stdout bytes, stderr %q", args, err, len(out), diagnostic.String())
+		}
+		if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+			t.Errorf("%v changed %s: %v", args, path, err)
+		}
+	}
+	routes := filepath.Join(dir, "routes.json")
+	reject(routes, lobby+"routes.json", "specialize", "-growth", "-routes", routes, "-o", dir+"/./routes.json", source)
+	reject(routes, lobby+"routes.json", "specialize", "-growth", "-routes", "-", "-o", routes, source)
+	reject(routes, lobby+"routes.json", "specialize", "-growth", "-from-routes", routes, "-routes", lobby+"return.json", "-o", routes, source)
+	reject(routes, lobby+"routes.json", "target", "-block", "resume", "-routes", routes, "-bind", module, "-o", routes, source)
+	if _, err := os.Stat(routes + ".proof.lean"); !os.IsNotExist(err) {
+		t.Errorf("unexpected proof after rejection: %v", err)
+	}
+	// Replacing a distinct file with the same name and contents is valid.
+	for _, check := range []string{"-check=false", "-check"} {
+		cmd := proofCommand(t, binary, "specialize", check, "-growth", "-routes", lobby+"routes.json", "-o", routes, source)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("distinct report %s: %v\n%s", check, err, out)
+		}
+	}
+	const execution = "../../examples/execution/"
+	proof := filepath.Join(dir, "result.lean")
+	reject(proof, execution+"release.json", "trace", "-events", proof, "-proof", proof, execution+"release.koto")
+	reject(proof, execution+"exclusion.json", "refine", "-layout", proof, "-o", proof, "issuer", execution+"testdata/issuer.go")
+}
+
 func TestSpecializeStdin(t *testing.T) {
 	binary := cliBinary(t)
 	path := filepath.Join("..", "..", "examples", "roles.kir")
@@ -195,6 +292,121 @@ func TestSpecializeStdin(t *testing.T) {
 	}
 	if out, err := run(source, "-check", "-"); err != nil {
 		t.Fatalf("recheck original bytes after rejection: %v\n%s", err, out)
+	}
+}
+
+func checkSchedule(t *testing.T, binary, input, want, reject string, args ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	cmd := proofCommand(t, binary, append([]string{"specialize", "-o", "schedule.json"}, args...)...)
+	cmd.Dir, cmd.Stdin = dir, strings.NewReader(input)
+	out, err := cmd.CombinedOutput()
+	if reject != "" {
+		if err == nil || !bytes.Contains(out, []byte(reject)) {
+			t.Fatalf("want %q, got %v\n%s", reject, err, out)
+		}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Fatalf("unexpected files after rejection: %v %v", entries, err)
+		}
+		return ""
+	}
+	if err != nil {
+		t.Fatalf("specialize: %v\n%s", err, out)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "schedule.json"))
+	if err != nil || strings.TrimSpace(string(got)) != want {
+		t.Fatalf("saved schedule: %v %s", err, got)
+	}
+	proof, err := os.ReadFile(filepath.Join(dir, "schedule.json.proof.lean"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(proof)
+}
+
+func TestRecurringRole(t *testing.T) {
+	binary := cliBinary(t)
+	const silent = `["koto/roles/1",["vote"],["app",["rec",0,0,["app",1,0]],["app",1,0]]]`
+	program, err := os.ReadFile("../../examples/lobby/referee/growing.kir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	aliased := strings.Replace(string(program), `["camera","score"]`, `["watch","watch"]`, 1)
+	seed := strings.Replace(string(program), `["lam",0,0]`, `["lam",0,["app",2,0]]`, 1)
+	for _, tc := range []struct {
+		name, mode, input, fuel, want, reject string
+	}{
+		{"vote then wait", "-cycle", silent, "2", `{"entry_calls":0,"lap_calls":1,"period":[],"stem":["vote"]}`, ""},
+		{"unfinished prefix", "-cycle", silent, "1", "", "no strict recurrence"},
+		{"returned token", "-cycle", `["koto/roles/1",[],0]`, "4", "", "no strict recurrence"},
+		{"captured argument", "-cycle", `["koto/roles/1",[],["app",["rec",0,0,["app",1,["app",["lam","Unit",1],"()"]]],0]]`,
+			"2", "", "role body does not check"},
+		{"same operation", "-growth", aliased, "0", `{"finish":["watch"],"increment":["watch"],"reports":1}`, ""},
+		{"nonidentity seed", "-growth", seed, "0", "", "expected a growing role body with an identity seed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkSchedule(t, binary, tc.input, tc.want, tc.reject, tc.mode, "-fuel", tc.fuel, "-")
+		})
+	}
+}
+
+func TestGrowthRebinding(t *testing.T) {
+	binary := cliBinary(t)
+	// Score every fourth request, then every sixth. The combined trace
+	// visits four callback pairs but has twelve distinguishable phases.
+	block := `["app",2,0]`
+	for slot := 5; slot < 17; slot++ {
+		block = fmt.Sprintf(`["app",%d,%s]`, slot, block)
+	}
+	source := func(names, increment string) string {
+		return fmt.Sprintf(`["koto/roles/1",[%s],["app",["app",["rec",["arr",0,0],["arr",0,0],["lam",0,["app",["app",2,["lam",0,%s]],["app",1,0]]]],["lam",0,0]],0]]`, names, increment)
+	}
+	const four = `"view","view","view","score"`
+	const six = `"view","view",` + four
+	old := source(four+","+four+","+four, block)
+	next := source(six+","+six, block)
+	path := filepath.Join(t.TempDir(), "next.kir")
+	if err := os.WriteFile(path, []byte(next), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, previous, reject string }{
+		{"changed increment", source(six+","+six, `["app",5,["app",2,0]]`), "role bindings or source differ"},
+		{"extra position", source(six+","+six+`,"view"`, block), "same number of role positions"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkSchedule(t, binary, tc.previous, "", tc.reject, "-growth", "-from", "-", path)
+		})
+	}
+	want := `{"finish":[],"handoff":{"additional":3,"joint":12,"previous":4,"slots":[["view","view"],["score","view"],["view","score"],["score","score"]]},"increment":[` + six + "," + six + `],"reports":6}`
+	proof := checkSchedule(t, binary, old, want, "", "-growth", "-from", "-", path)
+	for _, pair := range [][2]string{{old + " ", next}, {old, next + " "}} {
+		_, err := verify.RenderRelocationTable(t.Context(), proof, []byte(pair[0]), []byte(pair[1]))
+		if err == nil || !strings.Contains(err.Error(), "source bytes differ") {
+			t.Fatalf("replaying with a changed source: %v", err)
+		}
+	}
+	module := filepath.Join(t.TempDir(), "shared.wasm")
+	cmd := proofCommand(t, binary, "target", "-block", "round", "-from", "-", "-o", module, path)
+	cmd.Stdin = strings.NewReader(old)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("shared target: %v\n%s", err, out)
+	}
+	if saved, err := os.ReadFile(module + ".proof.lean"); err != nil || string(saved) != proof {
+		t.Fatalf("report and module require the same certificate: %v", err)
+	}
+	for _, tc := range []struct{ input, table string }{
+		{old, `["view","score","view","score"]`},
+		{next, `["view","view","score","score"]`},
+	} {
+		table := filepath.Join(t.TempDir(), "imports.json")
+		cmd := proofCommand(t, binary, "target", "-block", "round", "-bind", module, "-o", table, "-")
+		cmd.Stdin = strings.NewReader(tc.input)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("bind: %v\n%s", err, out)
+		}
+		if got, err := os.ReadFile(table); err != nil || strings.TrimSpace(string(got)) != tc.table {
+			t.Fatalf("expected %s, got %s (%v)", tc.table, got, err)
+		}
 	}
 }
 

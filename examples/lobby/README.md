@@ -464,7 +464,11 @@ go run ./cmd/koto link -calls /tmp/koto-mixed-calls.json examples/lobby/inferred
 
 A disputed score starts a repeating review schedule. For example, one referee asks for camera, camera, score. A proposed replacement asks for camera three times. Neither schedule returns. A handler can still tell them apart by answering the first two camera requests and stopping on a score request. Only the first schedule reaches that handler's session close. [Review model](referee/cycle.lean)
 
-A referee that only checks the first camera request makes the same decision for both schedules. A check through the third request can distinguish them. For a known positive period of `n` binary requests starting at its first slot, a check of the first `k` requests reads only the first `min(k, n)` bits. Supporting every later check requires all `n` bits.
+Koto [derives the three positions](../pure.md#recurring-calls) from the [recursive referee](referee/reviews.kir). The lobby binds each position of the [generated Go block](referee/period/review.go) to camera or score. All eight schedules run the same block. Only the third reply starts another lap.
+
+Consider camera, camera, score again. A score-first referee would disagree at entry. After two camera replies, its opening sequence of score, camera, camera matches everything the first referee still has to ask. The replay checks this handoff again one lap later. The worker rotates the three schedule bits once per reply, keeping the next request in the low bit. Two workers agree on every future review test exactly when these rotated values agree. Even if the receiver knows how many replies have arrived, it still needs eight possible reports to distinguish all schedules. The three bits describe the requests. The worker keeps the suspended computation separately.
+
+A referee that only checks the first camera request makes the same decision for camera, camera, score and three cameras. A check through the third request can distinguish them. For a known positive period of `n` binary requests starting at its first slot, a check of the first `k` requests reads only the first `min(k, n)` bits. Supporting every later check requires all `n` bits.
 
 A vote takes a reply. A withdrawal has an empty reply type. A handler can answer a vote and stop at the next withdrawal. The graph checker constructs that handler and reports the request where the two ballots differ.
 
@@ -476,13 +480,70 @@ Now let the old ballot withdraw after one vote or wait after two. An edit permit
 
 A separately authored ballot stage may withdraw or keep waiting. Allow it to return and its own vote count remains zero, but another author's voting stage can now run. The checker supplies a caller that asks one vote before the edit and one afterward. The new path reaches the second vote and returns with a close due. If the original stage can already withdraw after arbitrarily many votes, the same return edit preserves every discard decision for this review receiver. [Composing voting stages](referee/cycle.lean)
 
-The example sends the three slots in one byte over a bounded session. The successor tests the pending ballot, either discards it or resumes it once, and records each request it actually sees. Lean replays the observations from the installed handlers. [Session example](cycle_test.go)
+The example sends the three slots in one byte over a bounded session. The successor tests the pending ballot, either discards it or resumes it once, and records each request it actually sees. Lean replays the observations from the installed handlers. A separate check transfers the report after zero, one and five replies. At each point it runs every proposed three-request schedule against the live continuation. [Session example](cycle_test.go)
 
 ```sh
 lake build Proof.Audit
+go run ./cmd/koto target -check -block period -fuel 4 -o examples/lobby/referee/period/review.go examples/lobby/referee/reviews.kir
 go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestCyclicBallotHandoff$' . -args -cycle-evidence /tmp/review-observations.txt
 lake env lean --run examples/lobby/referee/cycle.lean /tmp/review-observations.txt
 ```
+
+### Resuming a growing review
+
+Suppose each score requires one more camera view than the last. The referee asks for a score, then a view and a score, then two views and a score. After four replies the ballot holds the first view of round two. A replacement needs to ask for just one more view before scoring. Replaying the first view would change the ballot.
+
+The [session test](growing_test.go) keeps the current value in the suspended ballot and sends the number of answered requests over a bounded session. The receiver recovers the round and the number of views left, resumes the ballot once and runs the [generated block](referee/round/review.go) twice. The first call finishes the round. The second runs the next round in full.
+
+Across 32 rooms the test hands off at each count from 0 through 191. The first run uses the same two operations throughout. The second starts with [one shared inspection](referee/inspect.kir) that always returns its input. At the handoff the worker switches to [camera and score](referee/growing.kir). Every suspended value is now identical, yet the next two scores still separate the cuts.
+
+Go checks the order and values against the original slot sequence. Lean independently reconstructs the prefix under the old bindings and the suffix under the new ones from the [source recurrence](referee/growing.lean). The four-byte count covers these runs. With distinct operations and no shared history, [no fixed number of bits suffices](../pure.md#changing-role-bindings) for every future handoff.
+
+```sh
+lake build Proof.Audit
+go run ./cmd/koto target -check -block round -o examples/lobby/referee/round/review.go examples/lobby/referee/growing.kir
+go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestGrowingBallotHandoff$' . -args -growing-evidence /tmp/growing-observations.txt
+lake env lean --run examples/lobby/referee/growing.lean /tmp/growing-observations.txt
+```
+
+### Choosing a referee at handoff
+
+A [referee](referee/single.kir) asks for one camera view per score. A review goes through an inspection desk before returning to that referee or continuing with a [second referee](referee/double.kir) who needs two views. The desk makes the same call every time. It must still preserve enough information for either choice.
+
+The [test](resume_test.go) parks the current value in a one-shot suspension and sends the reply count modulo six as a byte over a session. The desk answers once and sends the updated byte. The [compiled policy](referee/resume/retention.json) lets the second referee reduce it modulo three. The original referee keeps all six possibilities because it can send the review back through inspection.
+
+The receiver installs six callbacks once and runs the [same Go block](referee/resume/review.go) three times. Only the test log retains the absolute cut. [Lean](referee/resume.lean) uses the source rounds to check the prefix, both messages, the retained phase, the inspection, the next 18 calls and the values before and after the move.
+
+From the repository root, run both choices at every cut from 0 through 191.
+
+```sh
+lake build Proof.Audit
+src=examples/lobby/referee
+go run ./cmd/koto specialize -check -growth -routes "$src/routes.json" -o "$src/resume/retention.json" "$src/single.kir"
+go run ./cmd/koto target -check -block resume -routes "$src/routes.json" -o "$src/resume/review.go" "$src/single.kir"
+go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestResumeBallotHandoff$' . -args -resume-evidence /tmp/resume-observations.txt
+lake env lean --run "$src/resume.lean" /tmp/resume-observations.txt
+```
+
+To compare the Go and WebAssembly callbacks on those same handoffs, run the [replay](referee/resume/replay.mjs) with the observation file above. Each installation uses only the rank sent by the desk and the selected destination. Each call receives the value returned by its predecessor.
+
+```sh
+go run ./cmd/koto target -block resume -routes "$src/routes.json" -o review.wasm "$src/single.kir"
+go run ./cmd/koto target -block resume -routes "$src/routes.json" -bind review.wasm -o installation.json "$src/single.kir"
+node "$src/resume/replay.mjs" review.wasm installation.json /tmp/resume-observations.txt
+```
+
+A creator now wants the option to reopen a review at the [one-view referee](referee/return.json) after final inspection. Compare the policies, bind the same module at the new entry and replay the change.
+
+```sh
+go run ./cmd/koto specialize -check -growth -from-routes "$src/routes.json" -routes "$src/return.json" -o "$src/resume/transfer.json" "$src/single.kir"
+go run ./cmd/koto target -block resume -routes "$src/return.json" -bind review.wasm -o return-installation.json "$src/single.kir"
+node "$src/resume/replay.mjs" review.wasm installation.json /tmp/resume-observations.txt return-installation.json
+```
+
+The [transfer report](referee/resume/transfer.json) tells the two-view referee to keep the six possible ranks it received. The final inspector can then project them to two. In the replay, the inspector completes a block and reopens the review. The test checks the next six callbacks and the final value against the original reply count. [How to read the report](../pure.md#changing-the-policy-mid-review)
+
+[Install the WebAssembly callbacks](../pure.md#can-the-installed-module-stay) · [Why six slots suffice](../../correspondence.md#successive-moves)
 
 ## Reproduce acceptance
 

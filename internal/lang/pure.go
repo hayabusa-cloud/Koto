@@ -85,12 +85,43 @@ func SpecializationCertificate(input []byte, fuel uint64, prefixOnly bool) (stri
 	if prefixOnly {
 		mode = prefixOutput
 	}
-	return utilityCertificate(input, fuel, mode, nil)
+	return utilityCertificate(input, fuel, utilityRequest{mode: mode})
 }
 
 // ProfileCertificate measures obtaining a pure callback and invoking it once.
 func ProfileCertificate(input []byte, fuel uint64) (string, error) {
-	return utilityCertificate(input, fuel, profileOutput, nil)
+	return utilityCertificate(input, fuel, utilityRequest{mode: profileOutput})
+}
+
+// CycleCertificate derives all finite requests of a recurring role body.
+func CycleCertificate(input []byte, fuel uint64) (string, error) {
+	return utilityCertificate(input, fuel, utilityRequest{mode: cycleOutput})
+}
+
+// GrowthCertificate reads both blocks and optionally compares a previous
+// naming of the same role body, without sampling a prefix.
+func GrowthCertificate(input, previous []byte) (string, error) {
+	return utilityCertificate(input, 0, utilityRequest{mode: growthOutput, previous: previous})
+}
+
+// SharedTargetCertificate checks both installations against one role body.
+func SharedTargetCertificate(input, previous []byte, block string) (string, error) {
+	return utilityCertificate(input, 0, utilityRequest{mode: nativeOutput, block: block, previous: previous})
+}
+
+// ResumeBindingCertificate checks every repetition under one static table.
+func ResumeBindingCertificate(input, wasm []byte, phase uint64) (string, error) {
+	return utilityCertificate(input, 0, utilityRequest{mode: bindingOutput, block: "resume", wasm: wasm, phase: phase})
+}
+
+type utilityRequest struct {
+	mode           utilityOutput
+	block          string
+	phase          uint64
+	wasm           []byte
+	previous       []byte
+	routes         []byte
+	previousRoutes []byte
 }
 
 type utilityOutput uint8
@@ -99,6 +130,8 @@ const (
 	expressionOutput utilityOutput = iota
 	prefixOutput
 	profileOutput
+	cycleOutput
+	growthOutput
 	nativeOutput
 	bindingOutput
 )
@@ -110,14 +143,14 @@ const wasmLayoutProof = `theorem wasmLayout {bytes : ByteArray} (image : Koto.Ut
 `
 
 // UtilityTargetCertificate replays the source before rendering native calls.
-func UtilityTargetCertificate(input []byte, fuel uint64) (string, error) {
-	return utilityCertificate(input, fuel, nativeOutput, nil)
+func UtilityTargetCertificate(input []byte, fuel uint64, block string) (string, error) {
+	return utilityCertificate(input, fuel, utilityRequest{mode: nativeOutput, block: block})
 }
 
 // UtilityBindingCertificate checks the static imports of an existing module
 // against the role sequence derived from the supplied source.
-func UtilityBindingCertificate(input, wasm []byte, fuel uint64) (string, error) {
-	return utilityCertificate(input, fuel, bindingOutput, wasm)
+func UtilityBindingCertificate(input, wasm []byte, fuel uint64, block string) (string, error) {
+	return utilityCertificate(input, fuel, utilityRequest{mode: bindingOutput, block: block, wasm: wasm})
 }
 
 // IsUtilityImage reads the format tag. Admission still checks the whole document.
@@ -131,27 +164,45 @@ func IsUtilityImage(input []byte) bool {
 	return err == nil && (tag == "koto/roles/1" || tag == "koto/pure/1")
 }
 
-func utilityCertificate(input []byte, fuel uint64, mode utilityOutput, wasm []byte) (string, error) {
+func readUtility(input []byte) ([]any, error) {
 	dec := json.NewDecoder(bytes.NewReader(input))
 	dec.UseNumber()
 	var row []any
 	if err := dec.Decode(&row); err != nil {
-		return "", fmt.Errorf("read pure IR: %w", err)
+		return nil, fmt.Errorf("read pure IR: %w", err)
 	}
 	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("expected exactly one pure IR document")
+		return nil, fmt.Errorf("expected exactly one pure IR document")
+	}
+	return row, nil
+}
+
+func utilityCertificate(input []byte, fuel uint64, req utilityRequest) (string, error) {
+	mode := req.mode
+	row, err := readUtility(input)
+	if err != nil {
+		return "", err
 	}
 	if len(row) == 3 && row[0] == "koto/roles/1" {
 		if mode == profileOutput {
 			return "", fmt.Errorf("-profile requires a koto/pure/1 utility")
 		}
-		return roleCertificate(input, row[1], row[2], fuel, mode, wasm)
+		return roleCertificate(input, row[1], row[2], fuel, req)
+	}
+	if req.block != "" {
+		return "", fmt.Errorf("-block requires a koto/roles/1 role body")
 	}
 	if len(row) != 2 || row[0] != "koto/pure/1" {
 		return "", fmt.Errorf("expected a koto/pure/1 utility or a koto/roles/1 role body")
 	}
 	if mode == prefixOutput {
 		return "", fmt.Errorf("-prefix requires a koto/roles/1 role body")
+	}
+	if mode == cycleOutput {
+		return "", fmt.Errorf("-cycle requires a koto/roles/1 role body")
+	}
+	if mode == growthOutput {
+		return "", fmt.Errorf("-growth requires a koto/roles/1 role body")
 	}
 	var b strings.Builder
 	module, renderer := "Proof.PureImage", "render"
@@ -176,7 +227,7 @@ func utilityCertificate(input []byte, fuel uint64, mode utilityOutput, wasm []by
 	if mode == nativeOutput || mode == bindingOutput {
 		b.WriteString("def calls : List String := []\n")
 		if mode == bindingOutput {
-			return finishBinding(&b, "Koto.PureCertificate", "Identity", "program", input, wasm), nil
+			return finishBinding(&b, "Koto.PureCertificate", "Identity", "program", input, req), nil
 		}
 		b.WriteString(wasmLayoutProof)
 	}
@@ -187,46 +238,125 @@ func utilityCertificate(input []byte, fuel uint64, mode utilityOutput, wasm []by
 	return b.String(), nil
 }
 
-func roleCertificate(input []byte, bindings, body any, fuel uint64, mode utilityOutput, wasm []byte) (string, error) {
+func writeRoleNames(b *strings.Builder, ident string, bindings any) error {
+	fmt.Fprintf(b, "def %s : List String := ", ident)
+	if err := writeBindings(b, bindings); err != nil {
+		return err
+	}
+	b.WriteByte('\n')
+	return nil
+}
+
+func writeBindings(b *strings.Builder, bindings any) error {
 	roles, ok := bindings.([]any)
 	if !ok {
-		return "", fmt.Errorf("role bindings must be an array of names")
+		return fmt.Errorf("role bindings must be an array of names")
 	}
+	b.WriteByte('[')
+	for i, binding := range roles {
+		name, ok := binding.(string)
+		if !ok {
+			return fmt.Errorf("role binding %d must be a string", i)
+		}
+		if i != 0 {
+			b.WriteString(", ")
+		}
+		WriteLeanString(b, name)
+	}
+	b.WriteByte(']')
+	return nil
+}
+
+func roleCertificate(input []byte, bindings, body any, fuel uint64, req utilityRequest) (string, error) {
+	mode := req.mode
 	var b strings.Builder
 	module := "Proof.RoleImage"
-	if mode == nativeOutput {
+	if req.routes != nil {
+		module = "Proof.RoleGrowthRouteImage"
+		if req.previousRoutes != nil {
+			module = "Proof.RoleGrowthTransferImage"
+		} else if req.wasm != nil {
+			module = "Proof.RoleGrowthInstall"
+		}
+	} else if req.block == "resume" {
+		module = "Proof.RoleGrowthResumeTarget"
+	} else if req.previous != nil {
+		module = "Proof.RoleGrowthShared"
+	} else if req.block == "round" {
+		module = "Proof.RoleGrowthTarget"
+	} else if mode == growthOutput {
+		module = "Proof.RoleGrowthImage"
+	} else if req.block != "" {
+		if req.block != "stem" && req.block != "period" {
+			return "", fmt.Errorf("select stem, period, round or resume")
+		}
+		module = "Proof.RoleCycleTarget"
+	} else if mode == cycleOutput {
+		module = "Proof.RoleCycleImage"
+	} else if mode == nativeOutput {
 		module = "Proof.UtilityBytes"
 	} else if mode == bindingOutput {
 		module = "Proof.UtilityBinding"
 	}
 	fmt.Fprintf(&b, "import %s\nopen Koto.RecursiveFunctions.Usage\nopen Koto.RecursiveFunctions.Usage.Roles\nnamespace Koto.RoleCertificate\n", module)
-	b.WriteString("def names : List String := [")
-	for i, binding := range roles {
-		name, ok := binding.(string)
-		if !ok {
-			return "", fmt.Errorf("role binding %d must be a string", i)
-		}
-		if i != 0 {
-			b.WriteString(", ")
-		}
-		WriteLeanString(&b, name)
+	if err := writeRoleNames(&b, "names", bindings); err != nil {
+		return "", err
 	}
-	b.WriteString("]\ndef program : Source := ")
+	if req.routes != nil {
+		if req.previousRoutes != nil {
+			b.WriteString("namespace Previous\n")
+			if err := writeRoutes(&b, req.previousRoutes); err != nil {
+				return "", fmt.Errorf("previous routes: %w", err)
+			}
+			b.WriteString("end Previous\n")
+		}
+		if err := writeRoutes(&b, req.routes); err != nil {
+			return "", err
+		}
+	}
+	if req.previous != nil {
+		row, err := readUtility(req.previous)
+		if err != nil {
+			return "", fmt.Errorf("previous role body: %w", err)
+		}
+		if len(row) != 3 || row[0] != "koto/roles/1" {
+			return "", fmt.Errorf("-from requires a koto/roles/1 role body")
+		}
+		if err := writeRoleNames(&b, "previous", row[1]); err != nil {
+			return "", err
+		}
+	}
+	b.WriteString("def program : Source := ")
 	if err := writePure(&b, body, pureTerm); err != nil {
 		return "", err
 	}
-	fmt.Fprintf(&b, "\ndef fuel : Nat := %d\ndef prefixOnly : Bool := %t\n", fuel, mode == prefixOutput)
-	b.WriteString("theorem accepted : admitted names program fuel prefixOnly = true := by decide +kernel\n")
-	b.WriteString("theorem meaning : Contract names program fuel prefixOnly := checked accepted\n#print axioms meaning\n")
+	if mode == growthOutput || req.block == "round" || req.block == "resume" {
+		return growingRole(&b, input, req), nil
+	}
+	fmt.Fprintf(&b, "\ndef fuel : Nat := %d\n", fuel)
 	renderer, arguments := "render", " names program fuel prefixOnly accepted args\n"
+	if mode == cycleOutput || req.block != "" {
+		b.WriteString(cycleProof)
+		renderer, arguments = "Cycle.render", " names program schedule meaning args\n"
+	} else {
+		fmt.Fprintf(&b, "def prefixOnly : Bool := %t\n", mode == prefixOutput)
+		b.WriteString("theorem accepted : admitted names program fuel prefixOnly = true := by decide +kernel\n")
+		b.WriteString("theorem meaning : Contract names program fuel prefixOnly := checked accepted\n#print axioms meaning\n")
+	}
 	if mode == nativeOutput || mode == bindingOutput {
-		b.WriteString("open Koto.UtilityTarget\ndef calls := protocol names program fuel\n")
+		b.WriteString("open Koto.UtilityTarget\n")
+		if req.block == "" {
+			b.WriteString("def calls := protocol names program fuel\n")
+			renderer, arguments = "Koto.UtilityTarget.replayRoles", " names program fuel accepted args\n"
+		} else {
+			fmt.Fprintf(&b, "def part : Cycle.Block := .%s\ndef calls := (Cycle.bind names schedule).block part\n", req.block)
+			renderer, arguments = "Cycle.renderBlock", " names program schedule meaning part args\n"
+		}
 		if mode == bindingOutput {
-			return finishBinding(&b, "Koto.RoleCertificate", "Roles", "names program", input, wasm), nil
+			return finishBinding(&b, "Koto.RoleCertificate", "Roles", "names program", input, req), nil
 		}
 		b.WriteString("theorem layout : (instructions calls).map (fun i => (bindings calls)[i]?) = calls.map some := decode calls\n#print axioms layout\n")
 		b.WriteString(wasmLayoutProof)
-		renderer, arguments = "Koto.UtilityTarget.replayRoles", " names program fuel accepted args\n"
 	}
 	fmt.Fprintf(&b, "end Koto.RoleCertificate\nopen Koto.RoleCertificate\ndef main (args : List String) : IO UInt32 := %s ", renderer)
 	WriteSourceBytes(&b, string(input))
@@ -234,21 +364,180 @@ func roleCertificate(input []byte, bindings, body any, fuel uint64, mode utility
 	return b.String(), nil
 }
 
-func finishBinding(b *strings.Builder, namespace, reader, program string, source, wasm []byte) string {
-	b.WriteString("open Koto.UtilityBinding\ndef moduleBytes : ByteArray := ")
-	WriteSourceBytes(b, string(wasm))
-	b.WriteString(`
-def result := infer moduleBytes calls
+const roleTyping = `theorem typed : (elaborate names.length program).isSome = true := by
+  first | decide +kernel | fail "the role body does not check at its declared interface"
+`
+
+const cycleProof = roleTyping + `def recurrence := Cycle.search names.length program.raw fuel
+theorem found : recurrence.isSome = true := by
+  first | decide +kernel | fail "no strict recurrence found within the step allowance"
+def schedule := recurrence.get found
+theorem meaning : Cycle.Certified program schedule :=
+  Cycle.checked typed (Option.some_get found).symm
+theorem protocolExact : (Cycle.bind names schedule).graph.source =
+    Cycle.requests program.raw (fun i : Fin names.length => names[i.val]) :=
+  meaning.protocol
+#print axioms meaning
+#print axioms protocolExact
+`
+
+func growingRole(b *strings.Builder, input []byte, req utilityRequest) string {
+	b.WriteByte('\n')
+	b.WriteString(roleTyping)
+	b.WriteString(`def parsed := Growth.read names.length program.raw
+theorem found : parsed.isSome = true := by
+  first | decide +kernel | fail "expected a growing role body with an identity seed"
+def schedule := parsed.get found
+theorem meaning : Growth.Certified program schedule :=
+  Growth.checked typed (Option.some_get found).symm
+def calls := Growth.bind names schedule
+theorem memory {R : String → Type} (reply : ∀ a, R a) :
+    FiniteReports names.length program.raw (fun i => names[i.val]) R ↔ calls.commutes :=
+  meaning.memory reply
+theorem capacity {R : String → Type} (reply : ∀ a, R a) (m : Nat) :
+    Growth.Fits names.length program.raw (fun i => names[i.val]) R m ↔
+    ∃ d, calls.reports = some d ∧ d ≤ m :=
+  meaning.capacity reply m
+#print axioms meaning
+#print axioms memory
+#print axioms capacity
+`)
+	if req.routes != nil {
+		if req.previousRoutes != nil {
+			b.WriteString("namespace Previous\n")
+			b.WriteString(routeProof)
+			b.WriteString("end Previous\n")
+		}
+		b.WriteString(routeProof)
+		if req.previousRoutes != nil {
+			return finishTransfer(b, input, req.previousRoutes, req.routes)
+		}
+		return finishRoutes(b, input, req.routes, req.wasm)
+	}
+	if req.previous != nil {
+		b.WriteString(`theorem arity : previous.length = names.length := by
+  first | decide +kernel | fail "rebinding requires the same number of role positions"
+def old := Growth.naming previous arity
+def next (i : Fin names.length) := names[i.val]
+theorem retention : Growth.Transfer program.raw old next
+    (schedule.map old).modulus calls.modulus :=
+  meaning.rebind old next
+`)
+	}
+	if req.block == "resume" {
+		return resumeRole(b, input, req)
+	}
+	if req.previous != nil {
+		b.WriteString(`theorem shared : Growth.Shared (schedule.paired old next) (schedule.map old) calls :=
+  schedule.shared old next
+#print axioms retention
+#print axioms shared
+end Koto.RoleCertificate
+open Koto.RoleCertificate
+def main (args : List String) : IO UInt32 := Growth.renderChange `)
+		WriteSourceBytes(b, string(req.previous))
+		b.WriteByte(' ')
+		WriteSourceBytes(b, string(input))
+		b.WriteString(" previous names arity program schedule meaning args\n")
+		return b.String()
+	}
+	renderer := "Growth.render"
+	if req.mode == bindingOutput {
+		return finishBinding(b, "Koto.RoleCertificate", "Roles", "names program", input, req)
+	}
+	if req.mode == nativeOutput {
+		renderer = "Growth.renderRound"
+		b.WriteString(`open Koto.UtilityTarget
+theorem layout (i : Nat) :
+    (calls.slots.round i).map (fun j => (bindings calls.period)[j]?) = (calls.round i).map some :=
+  calls.layout i
+theorem wasmLayout {bytes : ByteArray} (image : Growth.native "wasm" calls = .ok bytes) :
+    Growth.Wasm.decode bytes = some ((bindings calls.period).length,calls.slots) :=
+  Growth.read_native image
+#print axioms layout
+#print axioms wasmLayout
+`)
+	}
+	fmt.Fprintf(b, "end Koto.RoleCertificate\nopen Koto.RoleCertificate\ndef main (args : List String) : IO UInt32 := %s ", renderer)
+	WriteSourceBytes(b, string(input))
+	b.WriteString(" names program schedule meaning args\n")
+	return b.String()
+}
+
+func resumeRole(b *strings.Builder, input []byte, req utilityRequest) string {
+	b.WriteString(`open Growth.Resume
+theorem periodic : calls.commutes := by
+  first | decide +kernel | fail "a noncommuting plan has no repeating resume block"
+#print axioms periodic
+`)
+	if req.mode == bindingOutput {
+		fmt.Fprintf(b, "def installation : Growth String × Nat := (calls, %d)\n", req.phase)
+		b.WriteString(`theorem phase : installation.2 < calls.modulus := by
+  first | decide +kernel | fail "resume phase must be smaller than the number of reports"
+#print axioms phase
+`)
+		return finishBinding(b, "Koto.RoleCertificate", "Roles", "names program", input, req)
+	}
+	if req.previous == nil {
+		b.WriteString(`def prior := calls
+theorem layout : Optimal prior calls (span prior calls) :=
+  optimal prior calls periodic periodic Iff.rfl
+`)
+	} else {
+		b.WriteString(`def prior := schedule.map old
+theorem earlier : prior.commutes := by
+  first | decide +kernel | fail "the previous plan has no repeating resume block"
+theorem layout : Optimal prior calls (span prior calls) :=
+  Growth.Resume.shared schedule old next earlier periodic
+#print axioms retention
+`)
+	}
+	b.WriteString(`theorem wasmLayout {bytes : ByteArray} (image : native "wasm" (span prior calls) = .ok bytes) :
+    Koto.UtilityBytes.read bytes = some (span prior calls,List.range (span prior calls)) :=
+  read_native image
+#print axioms layout
+#print axioms wasmLayout
+end Koto.RoleCertificate
+open Koto.RoleCertificate
+def main (args : List String) : IO UInt32 := Growth.Resume.render `)
+	WriteSourceBytes(b, string(input))
+	b.WriteString(" names program schedule meaning ")
+	if req.previous == nil {
+		b.WriteString("none")
+	} else {
+		b.WriteString("(some (")
+		WriteSourceBytes(b, string(req.previous))
+		b.WriteString(", ⟨previous,arity⟩))")
+	}
+	b.WriteString(" args\n")
+	return b.String()
+}
+
+func finishBinding(b *strings.Builder, namespace, reader, program string, source []byte, req utilityRequest) string {
+	plan := "calls"
+	switch req.block {
+	case "round":
+		b.WriteString("open Koto.UtilityBinding (Table Extends)\nopen Growth.Wasm\n")
+	case "resume":
+		plan = "installation"
+		b.WriteString("open Koto.UtilityBinding (Table Extends)\n")
+	default:
+		b.WriteString("open Koto.UtilityBinding\n")
+	}
+	b.WriteString("def moduleBytes : ByteArray := ")
+	WriteSourceBytes(b, string(req.wasm))
+	fmt.Fprintf(b, `
+def result := infer moduleBytes %[1]s
 theorem compatible : result.isSome = true := by
   first | decide +kernel | fail "the module does not admit a static binding for this source protocol"
 def table : Table := result.get compatible
-theorem binding : Realizes moduleBytes calls table :=
-  inferred_realizes (Option.some_get compatible).symm
-theorem allBindings (t : Table) : Realizes moduleBytes calls t ↔ Extends table t :=
+theorem allBindings (t : Table) : Realizes moduleBytes %[1]s t ↔ Extends table t :=
   bindings_iff (Option.some_get compatible).symm t
+theorem binding : Realizes moduleBytes %[1]s table :=
+  (allBindings table).mpr (Koto.UtilityBinding.Extends.refl _)
 #print axioms binding
 #print axioms allBindings
-`)
+`, plan)
 	fmt.Fprintf(b, "end %s\nopen %s\ndef main (args : List String) : IO UInt32 :=\n  Koto.UtilityBinding.replay moduleBytes table (fun path => %s.checkSource path ", namespace, namespace, reader)
 	WriteSourceBytes(b, string(source))
 	fmt.Fprintf(b, " %s) args\n", program)

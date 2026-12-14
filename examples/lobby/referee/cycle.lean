@@ -141,6 +141,154 @@ theorem message_bound (send : BitVec (n+1) → Fin k)
 
 private def requests : Enumeration Bool := ⟨[false,true], by intro b; cases b <;> simp⟩
 
+namespace Reviews
+open RecursiveFunctions.Usage RecursiveFunctions.Usage.Roles
+
+-- The fourth role runs only if the recursive call returns. Each lap
+-- adds a frame waiting for that result.
+private def body : Source :=
+  .app (.recFun atom atom (.app (.var 6)
+    (.app (.var 1) (.app (.var 5) (.app (.var 4) (.app (.var 3) (.var 0))))))) (.var 0)
+
+private def schedule : Cycle (Fin 4) :=
+  (Cycle.search 4 body.raw 4).get (by decide +kernel)
+
+theorem certified : Cycle.Certified body schedule :=
+  Cycle.checked (by decide +kernel) (Option.some_get _).symm
+
+private def slots (m : BitVec 3) := schedule.map fun i => m.getLsbD i.val
+
+def derived (m : BitVec 3) := (slots m).graph
+
+private theorem periods (m : BitVec 3) (i : Nat) :
+    (slots m).word i = word m 0 (3*i) := by
+  induction i with
+  | zero => rfl
+  | succ i ih =>
+    rw [Cycle.word,ih,Nat.mul_succ,snoc_word,snoc_word,snoc_word]
+    have lap : (slots m).period = [m.getLsbD 0,m.getLsbD 1,m.getLsbD 2] := rfl
+    simp [lap,label,phase,Nat.add_mod]
+
+/-- The source program and the rotating three-bit host have exactly the
+    same request cuts, including all unfinished votes. -/
+theorem source_exact (m : BitVec 3) (w : List Bool) (b : Boundary) :
+    (Cycle.requests body.raw (fun i : Fin 4 => m.getLsbD i.val)).cut w b ↔
+      (graph m).source.cut w b := by
+  rw [← certified.recurrence.source,Cycle.graph_exact]
+  cases b with
+  | returned => exact iff_of_false (by simp) (never_returns _ _)
+  | pending =>
+    change (_ = _ ∧ (slots m).covers w) ↔
+      (w.foldl (graph m).step (some (phase 2 0))).isSome = true
+    rw [prefix_exact]
+    constructor
+    · rintro ⟨_,i,p⟩
+      rw [periods] at p
+      apply List.ext_getElem (by simp)
+      intro j hj _
+      have bound : j < 3*i := by simpa using Nat.lt_of_lt_of_le hj p.length_le
+      rw [p.getElem hj,bit_at _ _ _ _ bound,bit_at _ _ _ _ hj]
+    · intro eq
+      refine ⟨rfl,w.length,?_⟩
+      rw [periods]
+      have longer (k : Nat) (le : w.length ≤ k) : w <+: word m 0 k := by
+        obtain ⟨extra,rfl⟩ := Nat.exists_eq_add_of_le le
+        clear le
+        induction extra with
+        | zero => rw [Nat.add_zero,← eq]; exact List.prefix_rfl
+        | succ _ ih => rw [Nat.add_succ,snoc_word]; exact ih.trans (List.prefix_append ..)
+      exact longer _ (by omega)
+
+private theorem suffix (m : BitVec 3) (t k : Nat) :
+    word m 0 (t+k) = word m 0 t ++ word (m.rotateRight t) 0 k := by
+  have split (i : Nat) : word m i (t+k) = word m i t ++ word m (i+t) k := by
+    induction t generalizing i with
+    | zero => simp [word]
+    | succ t ih =>
+      rw [Nat.succ_add,word,ih,word,List.cons_append,show i+1+t = i+t.succ by omega]
+  rw [split,Nat.zero_add]
+  congr 1
+  apply List.ext_getElem (by simp)
+  intro i hi _
+  have inside : i < k := by simpa using hi
+  rw [bit_at _ _ _ i inside,bit_at _ _ _ i inside]
+  simp only [label,phase,Nat.zero_add,BitVec.getLsbD_rotateRight]
+  split
+  · congr 1; omega
+  · rw [decide_eq_true (by omega),Bool.true_and]
+    congr 1; omega
+
+private def live (m : BitVec 3) (p : Residual 4 body.raw) :=
+  Cycle.requests p.remaining (fun i : Fin 4 => m.getLsbD i.val)
+
+/-- Rotate once per answer. Local computation and waiting stack frames
+    contribute no bits to the future request schedule. -/
+theorem current (m : BitVec 3) (p : Residual 4 body.raw) :
+    live m p = (graph (m.rotateRight p.word.length)).source := by
+  suffices (live m p).cut = (graph (m.rotateRight p.word.length)).source.cut from
+    congrArg (OpenHandler.Discard.Recursive.Source.mk True) this
+  let u := p.word.map fun i => m.getLsbD i.val
+  have seen : (graph m).source.cut u .pending :=
+    (source_exact m _ _).mp ⟨_,_,_,p.path,rfl,by simp⟩
+  have past := (prefix_exact m 0 u).mp seen
+  funext w b
+  apply propext
+  rw [live,Cycle.after_path p.path,source_exact]
+  cases b with
+  | returned => exact iff_of_false (never_returns _ _) (never_returns _ _)
+  | pending =>
+    refine (prefix_exact m 0 (u ++ w)).trans (Iff.trans ?_ (prefix_exact _ 0 w).symm)
+    rw [List.length_append,suffix,← past,List.append_cancel_left_eq]
+    simp [u]
+
+/-- The two workers need not start with the same schedule or have
+    answered the same number of requests. -/
+theorem handoff_iff (a b : BitVec 3) (p q : Residual 4 body.raw) :
+    Indistinguishable (live a p) (live b q) Answers ↔
+      a.rotateRight p.word.length = b.rotateRight q.word.length := by
+  rw [current,current,schedule_exact]
+
+/-- Even at a fixed live cut, supporting every later test needs eight
+    distinct reports when the sender alone knows the schedule. -/
+theorem live_bound (p : Residual 4 body.raw) (send : BitVec 3 → Fin k)
+    (ok : ∀ a b, send a = send b → Indistinguishable (live a p) (live b p) Answers) :
+    8 ≤ k := by
+  have inj : ∀ r : Fin 3, ∀ a b : BitVec 3, a.rotateRight r.val = b.rotateRight r.val → a = b :=
+    by decide +kernel
+  apply message_bound (n := 2) send
+  intro a b eq
+  apply (schedule_exact a b).mpr
+  apply inj ⟨p.word.length % 3, by omega⟩
+  simpa using (handoff_iff a b p p).mp (ok a b eq)
+
+theorem host_step (m : BitVec 3) :
+    (m.rotateRight 1).toNat = m.toNat >>> 1 ||| ((m.toNat &&& 1) <<< 2) := by
+  revert m
+  decide +kernel
+
+private def atStep (m : BitVec 3) (fuel : Nat) :=
+  Cycle.future certified.recurrence (fun i => m.getLsbD i.val) (observe 4 fuel body.raw)
+
+#eval show IO Unit from do
+  let path := "examples/lobby/referee/reviews.kir"
+  let bytes ← IO.FS.readBinFile path
+  checkSource path bytes ["first","second","third","award"] body
+  -- At entry the first requests differ. After two camera answers the
+  -- old callback has the same future as a fresh score-first callback.
+  let fresh := atStep 1 0
+  unless Graph.compare requests (atStep 4 0) fresh == some ⟨[false],.pending⟩ &&
+      (Graph.compare requests (atStep 4 3) fresh).isNone &&
+      (Graph.compare requests (atStep 4 7) fresh).isNone do
+    throw (IO.userError "incorrect review handoff after rotation")
+
+#koto_audit certified
+#koto_audit source_exact
+#koto_audit current
+#koto_audit handoff_iff
+#koto_audit live_bound
+#koto_audit host_step
+end Reviews
+
 private def silent (returns : Bool) : Graph Bool Unit where
   states := ⟨[()], by intro x; cases x; simp⟩
   initial := ()
@@ -184,8 +332,8 @@ theorem different_presentations :
       (Graph.compare requests (graph (0#1)) (graph (0#3))).isNone do
     throw (IO.userError "unexpected recurring review comparison")
 
-private def marked (m : BitVec 3) : Graph (Option Bool) (Fin 3) :=
-  { graph m with next := fun q event => event.bind ((graph m).next q) }
+private def marked (m : BitVec 3) : Graph (Option Bool) (Reviews.slots m).Cursor :=
+  { Reviews.derived m with next := fun q event => event.bind ((Reviews.derived m).next q) }
 
 private def markedLabels : Enumeration (Option Bool) := requests.option
 
@@ -196,14 +344,14 @@ private def requestString (w : List Bool) : String := String.ofList (w.map fun b
 private def row (ticket : Nat) : String :=
   let old := BitVec.ofNat 3 (ticket / 8 % 8)
   let new := BitVec.ofNat 3 (ticket % 8)
-  let same := (Graph.compare requests (graph old) (graph new)).isNone
+  let same := (Graph.compare requests (Reviews.derived old) (Reviews.derived new)).isNone
   let round := ticket / 64
   let length := ((List.range 3).find? (fun i => old.getLsbD i != new.getLsbD i)).map (·+1) |>.getD 3
   let depth := if round = 1 then new.toNat % 3 + 1 else length + (if round = 2 then 6 else 0)
   let want := if round = 2 then old else new
   let returnOnly := round = 0 && same
   let program := if returnOnly then returnsExactly answer [] else prefixHandler want (depth-1)
-  let tree := (marked old).unfold markedLabels depth 0
+  let tree := (marked old).unfold markedLabels depth (marked old).initial
   let allows := (Tree.plug program tree).check fun _ _ => true
   let dropped := round = 1 && allows
   let observed := if dropped then "-" else requestString (word old 0 (if returnOnly then 1 else depth))

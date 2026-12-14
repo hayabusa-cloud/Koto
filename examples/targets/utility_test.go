@@ -18,6 +18,10 @@ import (
 // Evaluation calls score, award, award. Only two callback bindings survive.
 const namedUtility = `["koto/roles/1",["award","unused","score","award"],["app",4,["app",1,["app",3,0]]]]`
 
+// The stem calls score, award, award. Each lap calls poll, notify, notify.
+// They have different bindings and the same instruction sequence.
+const recurringUtility = `["koto/roles/1",["score","award","poll","notify"],["app",["rec",0,0,["app",1,["app",6,["app",6,["app",5,0]]]]],["app",2,["app",2,["app",1,0]]]]]`
+
 func testUtilities(t *testing.T, root string, extensions []string) {
 	t.Helper()
 	identity, err := os.ReadFile(filepath.Join("..", "identity.kir"))
@@ -28,13 +32,17 @@ func testUtilities(t *testing.T, root string, extensions []string) {
 		name     string
 		source   []byte
 		hasRoles bool
+		block    string
 	}{
-		{"identity", identity, false},
-		{"roles", []byte(namedUtility), true},
+		{"identity", identity, false, ""},
+		{"roles", []byte(namedUtility), true, ""},
+		{"stem", []byte(recurringUtility), true, "stem"},
+		{"period", []byte(recurringUtility), true, "period"},
+		{"round", []byte(growingUtility), true, "round"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			cert, err := lang.UtilityTargetCertificate(tc.source, 8)
+			cert, err := lang.UtilityTargetCertificate(tc.source, 8, tc.block)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -45,8 +53,15 @@ func testUtilities(t *testing.T, root string, extensions []string) {
 					output := t.TempDir()
 					run(t, root, "lake", "env", "lean", "-DwarningAsError=true", "--run",
 						filepath.Join(dir, "Utility.lean"), filepath.Join(dir, "input.kir"), filepath.Join(output, "utility."+ext))
+					if tc.block == "round" {
+						probeRound(t, root, output, ext)
+						return
+					}
 					probeUtility(t, output, ext, tc.hasRoles)
 					if ext == "wasm" {
+						if tc.block == "period" {
+							testBlockBindings(t, root, output)
+						}
 						checkWasmCalls(t, root, output, tc.hasRoles)
 						if !tc.hasRoles {
 							testOmittedImports(t, root, output, tc.source)
@@ -56,6 +71,38 @@ func testUtilities(t *testing.T, root string, extensions []string) {
 			}
 		})
 	}
+}
+
+func testBlockBindings(t *testing.T, root, dir string) {
+	t.Helper()
+	module := filepath.Join(dir, "utility.wasm")
+	wasm, err := os.ReadFile(module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := filepath.Join(dir, "recurring.kir")
+	write(t, dir, "recurring.kir", recurringUtility)
+	for _, block := range []string{"stem", "period"} {
+		cert, err := lang.UtilityBindingCertificate([]byte(recurringUtility), wasm, 8, block)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, dir, "Bindings.lean", cert)
+		run(t, root, "lake", "env", "lean", "-DwarningAsError=true", "--run",
+			filepath.Join(dir, "Bindings.lean"), input, module, filepath.Join(dir, block+".json"))
+	}
+	write(t, dir, "blocks.mjs", `import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const code = await WebAssembly.compile(readFileSync('utility.wasm'));
+async function bind(block) {
+  const slots = JSON.parse(readFileSync(block+'.json'));
+  const roles = Object.fromEntries(slots.map((name,i) => ['role'+i, xs => [...xs,name]]));
+  return (await WebAssembly.instantiate(code,{roles})).exports.KotoApply;
+}
+const start = await bind('stem'), lap = await bind('period');
+assert.deepEqual(lap(lap(start([]))), ['score','award','award','poll','notify','notify','poll','notify','notify']);
+`)
+	run(t, dir, "node", "blocks.mjs")
 }
 
 func testOmittedImports(t *testing.T, root, dir string, source []byte) {
@@ -83,7 +130,7 @@ func testOmittedImports(t *testing.T, root, dir string, source []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert, err := lang.UtilityBindingCertificate(source, module, 3)
+	cert, err := lang.UtilityBindingCertificate(source, module, 3, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +233,7 @@ func testStaticBindings(t *testing.T, root, dir string, original []byte, first i
 		if err != nil {
 			t.Fatal(err)
 		}
-		cert, err := lang.UtilityBindingCertificate([]byte(source), module, 8)
+		cert, err := lang.UtilityBindingCertificate([]byte(source), module, 8, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -212,7 +259,7 @@ assert.deepEqual(instance.exports.KotoApply({v:0}),{v:111});
 	args := []string{"env", "lean", "-DwarningAsError=true", "--run", filepath.Join(dir, "Bindings.lean"),
 		filepath.Join(dir, "merged.kir"), filepath.Join(dir, "utility.wasm"), filepath.Join(dir, "bindings.json")}
 	rejectBinding(t, root, args, "module bytes differ from the certificate")
-	cert, err := lang.UtilityBindingCertificate([]byte(namedUtility), oneSlot, 8)
+	cert, err := lang.UtilityBindingCertificate([]byte(namedUtility), oneSlot, 8, "")
 	if err != nil {
 		t.Fatal(err)
 	}

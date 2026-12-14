@@ -199,6 +199,10 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 		{"identity-setup", []string{"-profile", "-fuel", "3"}, `{"per_call":1,"setup":1}`},
 		{"roles", []string{"-fuel", "3"}, `{"calls_removed":1,"protocol":["score","award"],"term":["app",1,["app",2,0]]}`},
 		{"roles", []string{"-prefix", "-fuel", "2"}, `{"complete":false,"local_calls":1,"next_role":"award","protocol":["score"]}`},
+		{"lobby/referee/reviews", []string{"-cycle", "-fuel", "4"}, `{"entry_calls":0,"lap_calls":1,"period":["first","second","third"],"stem":[]}`},
+		{"lobby/referee/growing", []string{"-growth"}, `{"finish":["score"],"increment":["camera"],"reports":null}`},
+		{"lobby/referee/growing", []string{"-growth", "-from", "examples/lobby/referee/inspect.kir"}, `{"finish":["score"],"handoff":{"additional":null,"joint":null,"previous":1,"slots":[["inspect","camera"],["inspect","score"]]},"increment":["camera"],"reports":null}`},
+		{"lobby/referee/growing", []string{"-prefix", "-fuel", "25"}, `{"complete":false,"local_calls":19,"next_role":"camera","protocol":["score","camera","score","camera","camera","score"]}`},
 	} {
 		output := filepath.Join(targetDir, "expression.json")
 		for _, flags := range [][]string{{"-o", output}, {"-check", "-o", output}} {
@@ -216,12 +220,37 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 			return fmt.Errorf("unexpected %s specialization: %s", example.source, result)
 		}
 	}
+	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "target", "-check", "-block", "period", "-fuel", "4",
+		"-o", "examples/lobby/referee/period/review.go", "examples/lobby/referee/reviews.kir"); err != nil {
+		return err
+	}
+	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "target", "-check", "-block", "round",
+		"-o", "examples/lobby/referee/round/review.go", "examples/lobby/referee/growing.kir"); err != nil {
+		return err
+	}
+	const referee = "examples/lobby/referee/"
+	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "specialize", "-check", "-growth",
+		"-routes", referee+"routes.json", "-o", referee+"resume/retention.json", referee+"single.kir"); err != nil {
+		return err
+	}
+	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "specialize", "-check", "-growth",
+		"-from-routes", referee+"routes.json", "-routes", referee+"return.json",
+		"-o", referee+"resume/transfer.json", referee+"single.kir"); err != nil {
+		return err
+	}
+	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "target", "-check", "-block", "resume",
+		"-routes", referee+"routes.json", "-o", referee+"resume/review.go", referee+"single.kir"); err != nil {
+		return err
+	}
 	for _, job := range []struct {
 		source, output string
 		flags          []string
 	}{
 		{"examples/branching/echo.kir", "echo.wasm", nil},
 		{"examples/roles.kir", "utility.go", []string{"-fuel", "3"}},
+		{"examples/lobby/referee/reviews.kir", "review.wasm", []string{"-block", "period", "-fuel", "4"}},
+		{"examples/lobby/referee/growing.kir", "round.wasm", []string{"-block", "round"}},
+		{"examples/lobby/referee/growing.kir", "shared.wasm", []string{"-block", "round", "-from", "examples/lobby/referee/inspect.kir"}},
 	} {
 		target := filepath.Join(targetDir, job.output)
 		for _, mode := range [][]string{{"-o", target}, {"-check", "-o", target}} {
@@ -259,19 +288,41 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 	if err := validateExamples(ctx, root, env, lobby); err != nil {
 		return err
 	}
+	if lobby == "sess" && slices.Contains(strings.Split(os.Getenv("KOTO_NATIVE_TARGETS"), ","), "wasm") {
+		block := filepath.Join(targetDir, "resume.wasm")
+		report := filepath.Join(targetDir, "installation.json")
+		for _, flags := range [][]string{{"-o", block}, {"-bind", block, "-o", report}} {
+			args := []string{"run", "./cmd/koto", "target", "-block", "resume", "-routes", referee + "routes.json"}
+			args = append(args, flags...)
+			if err := runGo(ctx, root, env, os.Stdout, append(args, referee+"single.kir")...); err != nil {
+				return err
+			}
+		}
+		next := filepath.Join(targetDir, "return.json")
+		if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "target", "-block", "resume",
+			"-routes", referee+"return.json", "-bind", block, "-o", next, referee+"single.kir"); err != nil {
+			return err
+		}
+		if err := runCommand(ctx, root, env, os.Stdout, "node", referee+"resume/replay.mjs",
+			block, report, "resume-observations.txt", next); err != nil {
+			return err
+		}
+	}
 	fmt.Println("PASS standalone acceptance: formatting, documentation, vet, race tests, fresh Lean audit, saved artifacts, and execution trace")
 	return nil
 }
 
 func validateExamples(ctx context.Context, root string, env []string, lobby string) error {
 	for _, example := range []string{
-		"suspension", "environment", "indices", "utility-costs", "gallery/Admission",
+		"suspension", "environment", "indices", "utility-costs",
+		"gallery/Admission", "gallery/Placement", "gallery/Observers",
 		"port-support", "optional-reports", "participation", "penalty-kick/series/Memory",
 		"lobby/testdata/views/Order", "lobby/testdata/views/Precedence", "lobby/testdata/views/Switch",
 		"lobby/testdata/views/SignalCut",
 		"resize-equivalence", "exchange-support", "replanning",
 		"lobby/referee/pending", "lobby/referee/withdrawal", "lobby/referee/routes",
-		"lobby/referee/mixed", "lobby/referee/cycle", "execution/retry-policy", "penalty-kick/inequality", "protocol/vote",
+		"lobby/referee/mixed", "lobby/referee/cycle", "lobby/referee/growing", "lobby/referee/resume",
+		"execution/retry-policy", "penalty-kick/inequality", "protocol/vote",
 	} {
 		source := "examples/" + example + ".lean"
 		args := []string{"env", "lean", "-DwarningAsError=true"}
@@ -283,8 +334,15 @@ func validateExamples(ctx context.Context, root string, env []string, lobby stri
 		case "lobby/testdata/views/Order":
 			args = append(args, "-o", ".lake/build/lib/lean/Order.olean")
 		}
-		if example == "lobby/referee/cycle" && lobby == "sess" {
-			args = append(args, "--run", source, filepath.Join(root, "cyclic-observations.txt"))
+		var evidence string
+		switch example {
+		case "lobby/referee/cycle":
+			evidence = "cyclic-observations.txt"
+		case "lobby/referee/growing", "lobby/referee/resume":
+			evidence = filepath.Base(example) + "-observations.txt"
+		}
+		if lobby == "sess" && evidence != "" {
+			args = append(args, "--run", source, filepath.Join(root, evidence))
 		} else {
 			args = append(args, source)
 		}

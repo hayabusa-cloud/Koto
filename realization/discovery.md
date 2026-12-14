@@ -298,6 +298,8 @@ For these five departures, the original plans need 16 labels. With a fixed follo
 
 With `-followup`, the limit in `-receipts N` must fit every subset of the routed withdrawals, even when two withdrawals reach exactly the same rooms. Keep the original table and session binding. The bit recovers membership in the old report only. Verify the new plans and the current publishing right before installing the replacement.
 
+Two independent rooms can also [share one answer](placement.md). The first messages depend on whether one observer sees both reports. The local decisions stay the same in either placement.
+
 ### Why the rollout check covers every order
 
 First publish everything that at least one rule leaves unconditional. Then, starting again from the same visible prefix for each rule, take its outstanding withdrawals and publish everything remaining. For *n* rules these *n* + 1 roster tests suffice, even for rules that have never been checked separately.

@@ -16,7 +16,7 @@ import (
 	"code.hybscloud.com/koto/internal/verify"
 )
 
-func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, path, admission, issuer, replacement, policyPath, proofPath string) error {
+func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, sourcePath, path, admission, issuer, replacement, policyPath, proofPath string) error {
 	if proofPath != "" && filepath.Ext(proofPath) != ".lean" {
 		return fmt.Errorf("-proof requires a .lean file")
 	}
@@ -135,7 +135,8 @@ func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, path
 		)
 	}
 	if proofPath != "" {
-		if err := writeArtifacts([]artifact{{proofPath, []byte(result.Certificate)}}); err != nil {
+		files := []artifact{{proofPath, []byte(result.Certificate)}}
+		if err := writeArtifacts(files, sourcePath, path, admission, issuer, replacement, policyPath); err != nil {
 			return err
 		}
 	}

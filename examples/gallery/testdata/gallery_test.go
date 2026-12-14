@@ -343,11 +343,14 @@ func TestPropose(t *testing.T) {
 	d := readJSON[decision](t, "handoff.json", "")
 	for _, e := range readJSON[batch](t, "batch.json", d.Digest).Handoff {
 		if e.Op == "leave" && !slices.Contains(d.Handoff.WaitFor, e) {
-			saveLog(t, "proposal.json", rollout{
+			proposal := rollout{
 				Format: "koto/rollout/1", Plan: d.Proof.Certificate, Events: []change{},
 				Plans:   []plan{d.Handoff, {WaitFor: []change{e}, Hold: d.Handoff.Hold}},
 				Commits: []change{},
-			})
+			}
+			saveLog(t, "proposal.json", proposal)
+			proposal.Plans[1].WaitFor = append(proposal.Plans[1].WaitFor, d.Handoff.WaitFor...)
+			saveLog(t, "strict.json", proposal)
 			return
 		}
 	}

@@ -1,4 +1,5 @@
 import Proof.CursorReceipt
+import Proof.Phase
 
 /-! Recovery when the surviving stream owner exposes only its position in a ring. -/
 
@@ -163,53 +164,17 @@ theorem optimal_slots (q lo n : Nat) (qp : 0 < q) (np : 0 < n) :
     · simpa only [Nat.mul_one] using Nat.mul_le_mul_left n kp
     · simp only [Nat.mul_div_cancel_left _ np, Nat.le_refl]
 
-private theorem dvd_sub_of_phase {x y d : Nat} (eq : x % d = y % d) : d ∣ x - y := by
-  rw [← Nat.div_add_mod x d, ← Nat.div_add_mod y d, eq, Nat.add_sub_add_right, ← Nat.mul_sub]
-  exact Nat.dvd_mul_right _ _
-
 /-- If the end receipt stays optimal, how much additional evidence must
     the owner keep beside its ring slot? One lap advances the phase by q.
     Exactly n / gcd(q,n) laps produce distinguishable phases at slot zero. -/
 theorem auxiliary_messages (q lo n m : Nat) (qp : 0 < q) (np : 0 < n) :
     (∃ (extra : Nat → Fin m) (send : Nat → Fin n) (read : Nat × Fin m → Fin n → Nat),
       Recovers lo n send (fun c => read (c%q, extra c))) ↔ n / Nat.gcd q n ≤ m := by
-  let laps := Nat.lcm q n / q
-  have count : laps = n / Nat.gcd q n := by
-    dsimp [laps]; rw [Nat.lcm_eq_mul_div, Nat.mul_div_assoc _ (Nat.gcd_dvd_right _ _),
-      Nat.mul_div_cancel_left _ qp]
-  have period : q*laps = Nat.lcm q n := Nat.mul_div_cancel' (Nat.dvd_lcm_left q n)
-  have lp : 0 < laps := Nat.div_pos (Nat.le_lcm_left q np) qp
-  rw [← count]
-  constructor
-  · rintro ⟨extra, send, read, ok⟩
-    have phases := (optimal_view lo n np (fun c => (c%q, extra c))).1 ⟨send, read, ok⟩
-    have separates (i j : Fin laps) (order : i.val < j.val) :
-        (q*j.val)%n ≠ (q*i.val)%n := by
-      intro eq
-      have div := dvd_sub_of_phase eq
-      rw [← Nat.mul_sub] at div
-      have multiple := Nat.lcm_dvd (Nat.dvd_mul_right q (j.val-i.val)) div
-      have pos := Nat.mul_pos qp (show 0 < j.val-i.val by omega)
-      have minPeriod := Nat.le_of_dvd pos multiple
-      have before := Nat.mul_lt_mul_of_pos_left
-        (show j.val-i.val < laps by have := j.isLt; omega) qp
-      omega
-    apply fin_bound (fun i => extra (q*i.val))
-    intro i j eq
-    have same := phases (q*i.val) (q*j.val) (by simp [eq])
-    by_cases lt : i.val < j.val
-    · exact absurd same.symm (separates i j lt)
-    by_cases gt : j.val < i.val
-    · exact absurd same (separates j i gt)
-    exact Fin.ext (by omega)
-  · intro capacity
-    let extra (c : Nat) : Fin m := ⟨(c/q)%laps, Nat.lt_of_lt_of_le (Nat.mod_lt _ lp) capacity⟩
-    refine ⟨extra, (optimal_view lo n np (fun c => (c%q, extra c))).2 ?_⟩
-    intro c d same
-    have slot : c%q = d%q := congrArg Prod.fst same
-    have lap : (c/q)%laps = (d/q)%laps := congrArg (fun x => x.2.val) same
-    have joint : c % Nat.lcm q n = d % Nat.lcm q n := by
-      rw [← period, Nat.mod_mul, Nat.mod_mul, slot, lap]
-    simpa only [Nat.mod_mod_of_dvd _ (Nat.dvd_lcm_right q n)] using congrArg (· % n) joint
+  have pos : 0 < Phase.extra q n := by
+    rw [Phase.extra,ite_eq_right (Nat.ne_of_gt qp)]
+    exact Nat.div_pos (Nat.le_lcm_left q np) qp
+  rw [← Phase.count n qp]
+  exact (exists_congr fun (extra : Nat → Fin m) => optimal_view lo n np (fun c => (c%q, extra c))).trans
+    ((Phase.extra_iff q n m).trans (and_iff_right pos))
 
 end Koto.CursorReceipt.Ring

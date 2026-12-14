@@ -118,7 +118,7 @@ func relocateEndpoint(args []string) error {
 		}
 		return checkArtifacts(files)
 	}
-	if err := writeArtifacts(files); err != nil {
+	if err := writeArtifacts(files, flags.Args()...); err != nil {
 		return err
 	}
 	if single {

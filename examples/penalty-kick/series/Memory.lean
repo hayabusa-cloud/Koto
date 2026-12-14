@@ -151,7 +151,7 @@ structure Menu (S P E T V : Type) where
   locked : T → Nat -- final commits during which cancellation is unavailable
 
 namespace Menu
-open Command Phase
+open Command Notice.Phase
 
 variable {S P E T V : Type} (u : Menu S P E T V)
 
@@ -470,7 +470,7 @@ theorem later_request :
 #koto_audit later_request
 end Menu
 
-open Phase Command
+open Notice.Phase Command
 
 inductive Request where
   | score

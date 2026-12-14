@@ -17,6 +17,7 @@ import (
 	"code.hybscloud.com/cove"
 	"code.hybscloud.com/iox"
 	"code.hybscloud.com/kont"
+	period "code.hybscloud.com/koto/examples/lobby/referee/period"
 	"code.hybscloud.com/koto/examples/lobby/wire"
 	"code.hybscloud.com/sess"
 	"code.hybscloud.com/takt"
@@ -31,7 +32,7 @@ type reviewRequest struct {
 	score bool
 }
 
-// The low three bits record one period starting at the first request.
+// The low three bits record one period starting at the next request.
 type reviewCycle uint8
 
 var _ tempo.Residual[reviewCycle, struct{}, bool] = reviewCycle(0)
@@ -41,10 +42,17 @@ func (r reviewCycle) Step(struct{}) reviewCycle {
 	return r>>1 | (r&1)<<2
 }
 
+func askReview(score bool) func(kont.Eff[struct{}]) kont.Eff[struct{}] {
+	return func(prior kont.Eff[struct{}]) kont.Eff[struct{}] {
+		return kont.Then(prior, kont.Perform(reviewRequest{score: score}))
+	}
+}
+
+// Only the last reply starts the next lap. The independent tempo
+// residual predicts the request at a cut without touching the suspension.
 func (r reviewCycle) callback() kont.Eff[bool] {
-	return kont.Bind(kont.Perform(reviewRequest{score: r.Observe()}), func(reply struct{}) kont.Eff[bool] {
-		return r.Step(reply).callback()
-	})
+	lap := period.KotoApply(kont.Pure(struct{}{}), askReview(r&1 != 0), askReview(r&2 != 0), askReview(r&4 != 0))
+	return kont.Bind(lap, func(struct{}) kont.Eff[bool] { return r.callback() })
 }
 
 type cycleRun struct {
@@ -163,7 +171,34 @@ func (r *cycleTable) Step(p *wire.Port) (uint64, bool, bool, error) {
 	return stepBallot(p, r.program, r.pending.Suspension != nil, r.issue, r.install)
 }
 
+// At each cut send just the rotated schedule. Keep the live continuation
+// and let the new handler inspect it, including when it disagrees.
+func testLiveReview(t *testing.T) {
+	for entry := range reviewCycle(8) {
+		for _, replies := range []int{0, 1, 5} {
+			for proposal := range reviewCycle(8) {
+				_, pending := kont.Step(entry.callback())
+				current := entry
+				for i := range replies {
+					if pending == nil || pending.Op().(reviewRequest).score != (entry&(1<<(i%3)) != 0) {
+						t.Fatalf("schedule %03b diverged at request %d", entry, i)
+					}
+					_, pending = pending.Resume(struct{}{})
+					current = current.Step(struct{}{})
+				}
+				report := receiveEvidence[uint8](sendEvidence(uint8(current)))
+				seen, closed, err := playCycle(pending, proposal, 3, false)
+				if err != nil || closed != (reviewCycle(report) == proposal) {
+					t.Fatalf("entry %03b after %d replies, report %03b, proposal %03b, saw %q, close=%t, err=%v",
+						entry, replies, report, proposal, seen, closed, err)
+				}
+			}
+		}
+	}
+}
+
 func TestCyclicBallotHandoff(t *testing.T) {
+	t.Run("mid-review", testLiveReview)
 	var run cycleRun
 	total := playBallots(t, func(p program) program { return &cycleTable{program: p, run: &run} }, *cycleCalls)
 	if run.issued.Load() != uint32(len(run.rows)) {

@@ -84,7 +84,7 @@ func TestTargetSourceAndImage(t *testing.T) {
 	}
 	cert := string(read(direct + ".proof.lean"))
 	edited := bytes.Replace(source, []byte("選手"), []byte("審判"), 1)
-	if _, err := verify.RenderTarget(t.Context(), cert, edited, ".ts"); err == nil || !strings.Contains(err.Error(), "source file differs") {
+	if _, err := verify.RenderTarget(t.Context(), cert, edited, nil, ".ts"); err == nil || !strings.Contains(err.Error(), "source file differs") {
 		t.Fatalf("replaying the saved source proof with an edited comment: %v", err)
 	}
 }

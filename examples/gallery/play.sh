@@ -5,12 +5,17 @@ set -eu
 export GOWORK=off
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 lobby="$here/../lobby"
-work=$(mktemp -d)
+root=$(mktemp -d)
+work="$root/examples/lobby"
 timeout=${KOTO_PROOF_TIMEOUT:-30m}
 echo "Gallery decisions, generated hosts and polls in $work"
-cp -R "$lobby/vendor" "$lobby/wire" "$work/"
-cp "$lobby/go.mod" "$lobby/go.sum" "$lobby/session.go" "$here/testdata/"*_test.go "$work/"
-mkdir "$work/ready"
+# Preserve host and receipt import paths in one temporary module.
+mkdir -p "$work/ready"
+cp -R "$lobby/vendor" "$here/../../receipt" "$root/"
+cp "$lobby/go.mod" "$lobby/go.sum" "$root/"
+go -C "$root" mod edit -module code.hybscloud.com/koto
+cp -R "$lobby/wire" "$work/"
+cp "$lobby/session.go" "$here/testdata/"*_test.go "$work/"
 cp "$lobby/ready/host.go" "$work/ready/"
 cd "$work"
 for name in preview withdraw open; do
@@ -28,6 +33,7 @@ done
 plans='^Test(Propose|SharedPlans)$'
 go test -mod=vendor -tags koto_sess -race -count=1 -run "$plans" .
 koto link -timeout "$timeout" -discover batch.json -applied proposal.json "$here/pair.json" > rollout.json
+koto link -timeout "$timeout" -followup -receipts 4 -discover batch.json -applied strict.json "$here/pair.json" > strict-rollout.json
 receipt() {
     table=$1
     shift
@@ -74,6 +80,7 @@ done
 } > Checked.lean
 cd "$here/../.."
 lake build Proof
+lake env lean -DwarningAsError=true --run "$here/Placement.lean" "$work"
 for name in $tables; do
     dir="$work/$name"
     lake env lean -DwarningAsError=true -R "$dir" -o "$dir/Generated.olean" "$dir/Generated.lean"

@@ -223,9 +223,14 @@ private def required : List Name :=
   , ``UtilityTarget.run_agrees
   , ``UtilityTarget.least
   , ``UtilityBytes.unsigned_uleb
+  , ``UtilityBytes.read_bounds
+  , ``UtilityBinding.Layout.correct
+  , ``UtilityBinding.Layout.divides
   , ``UtilityBytes.readSections_custom
   , ``UtilityBytes.read_omitted_imports
   , ``UtilityBytes.read_render
+  , ``UtilityBytes.read_wasm
+  , ``UtilityBinding.position
   , ``UtilityBytes.names_render
   , ``UtilityBytes.binary_eq_iff
   , ``UtilityBytes.rename_iff
@@ -724,6 +729,141 @@ private def required : List Name :=
   , ``RecursiveFunctions.Usage.Roles.Examples.admitted_prefixes
   , ``RecursiveFunctions.Usage.Roles.Examples.once_then_silence
   , ``RecursiveFunctions.Usage.Roles.Examples.repeated_requests
+  , ``RecursiveFunctions.Usage.Roles.Cycle.Certifies.rounds
+  , ``RecursiveFunctions.Usage.Roles.Cycle.Certifies.exact
+  , ``RecursiveFunctions.Usage.Roles.Cycle.Certifies.no_return
+  , ``RecursiveFunctions.Usage.Roles.Cycle.Certifies.no_target_return
+  , ``RecursiveFunctions.Usage.Roles.Cycle.Certifies.offer
+  , ``RecursiveFunctions.Usage.Roles.Cycle.Certifies.lower
+  , ``RecursiveFunctions.Usage.Roles.Cycle.search_sound
+  , ``RecursiveFunctions.Usage.Roles.Cycle.search_complete
+  , ``RecursiveFunctions.Usage.Roles.Cycle.graph_exact
+  , ``RecursiveFunctions.Usage.Roles.Cycle.compare_sources
+  , ``RecursiveFunctions.Usage.Roles.Cycle.after_path
+  , ``RecursiveFunctions.Usage.Roles.Cycle.future_exact
+  , ``RecursiveFunctions.Usage.Roles.Cycle.compare_live
+  , ``RecursiveFunctions.Usage.Roles.Cycle.distinguish_live
+  , ``RecursiveFunctions.Usage.Roles.Cycle.adequate_iff
+  , ``RecursiveFunctions.Usage.Roles.Cycle.position_adequate
+  , ``RecursiveFunctions.Usage.Roles.Cycle.checked
+  , ``RecursiveFunctions.Usage.Roles.Cycle.Certified.protocol
+  , ``RecursiveFunctions.Usage.Roles.Cycle.execute_exact
+  , ``RecursiveFunctions.Usage.Roles.Cycle.exact_calls
+  , ``RecursiveFunctions.Usage.Roles.Cycle.Certified.blocks
+  , ``RecursiveFunctions.Usage.Roles.Path.lower
+  , ``RecursiveFunctions.Usage.Roles.Residual.collision
+  , ``RecursiveFunctions.Usage.Roles.age_exact_of_infinite
+  , ``RecursiveFunctions.Usage.Roles.report_iff
+  , ``RecursiveFunctions.Usage.Roles.finite_of_graph
+  , ``RecursiveFunctions.Usage.Roles.Growth.read_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.read_program
+  , ``RecursiveFunctions.Usage.Roles.Growth.rounds
+  , ``RecursiveFunctions.Usage.Roles.Growth.suffix
+  , ``RecursiveFunctions.Usage.Roles.Growth.resume
+  , ``RecursiveFunctions.Usage.Roles.Growth.pending
+  , ``RecursiveFunctions.Usage.Roles.Growth.exact
+  , ``RecursiveFunctions.Usage.Roles.Growth.period_exact
+  , ``RecursiveFunctions.Usage.Roles.Growth.separate
+  , ``RecursiveFunctions.Usage.Roles.Growth.cuts
+  , ``RecursiveFunctions.Usage.Roles.Growth.live
+  , ``RecursiveFunctions.Usage.Roles.Growth.repeat_exact
+  , ``RecursiveFunctions.Usage.Roles.Growth.finite_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.age_exact
+  , ``RecursiveFunctions.Usage.Roles.Growth.phase_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.fits_iff
+  , ``Phase.span
+  , ``Phase.count
+  , ``Phase.reuse_iff
+  , ``Phase.joint
+  , ``Phase.restore
+  , ``Phase.recover
+  , ``Phase.dvd_sub
+  , ``Phase.extra_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.at_age
+  , ``RecursiveFunctions.Usage.Roles.Growth.required
+  , ``RecursiveFunctions.Usage.Roles.Growth.supplement_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.convert_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.joint_required
+  , ``RecursiveFunctions.Usage.Roles.Growth.joint_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Certified.rebind
+  , ``RecursiveFunctions.Usage.Roles.Growth.paired_modulus
+  , ``RecursiveFunctions.Usage.Roles.Growth.dispatch
+  , ``RecursiveFunctions.Usage.Roles.Growth.port_bound
+  , ``RecursiveFunctions.Usage.Roles.Growth.shared
+  , ``RecursiveFunctions.Usage.Roles.Growth.shift_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.exact_block
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.possible
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.at_cut
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.source
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.exact_calls
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.serves_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.supports_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.canonical
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.optimal
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.shared
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.read_native
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.principal
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.bindings_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.installs
+  , ``Phase.Routes.future_iff
+  , ``Phase.Routes.divides
+  , ``Phase.Routes.same
+  , ``Phase.Routes.projects
+  , ``Phase.Routes.compatible
+  , ``Phase.Routes.least
+  , ``Phase.Routes.compatible_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.budget
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.slot_bound
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.required
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.budget
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.checked
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.everywhere_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.universal
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.necessary
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.installs
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.decoded
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.labels_at
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.table_serves
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.reusable_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Resume.installation_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.accepts_of_cover
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.accepts_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.sharing
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.bindings_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.execution
+  , ``Phase.delay_iff
+  , ``Phase.Routes.prepare
+  , ``Phase.Routes.prepared_run
+  , ``Phase.Routes.inherited
+  , ``RecursiveFunctions.Usage.Roles.Growth.lift_budget
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.silent
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.accepts_layout_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.delay_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.reports_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.layouts_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.additional_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.admits_transfer
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.deployment_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.execute_prepared
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.execute_transfer
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.transfer_iff
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.transfer
+  , ``RecursiveFunctions.Usage.Roles.Growth.Route.edge
+  , ``RecursiveFunctions.Usage.Roles.Growth.checked
+  , ``RecursiveFunctions.Usage.Roles.Growth.Certified.memory
+  , ``RecursiveFunctions.Usage.Roles.Growth.Certified.capacity
+  , ``RecursiveFunctions.Usage.Roles.Growth.Certified.lower
+  , ``RecursiveFunctions.Usage.Roles.Growth.Certified.no_return
+  , ``RecursiveFunctions.Usage.Roles.Growth.Certified.offer
+  , ``RecursiveFunctions.Usage.Roles.Growth.Certified.round
+  , ``RecursiveFunctions.Usage.Roles.Growth.execute_exact
+  , ``RecursiveFunctions.Usage.Roles.Growth.exact_calls
+  , ``RecursiveFunctions.Usage.Roles.Growth.layout
+  , ``RecursiveFunctions.Usage.Roles.Growth.Wasm.decode_encode
+  , ``RecursiveFunctions.Usage.Roles.Growth.read_native
+  , ``RecursiveFunctions.Usage.Roles.Growth.Wasm.two_rounds
+  , ``RecursiveFunctions.Usage.Roles.Growth.Wasm.principal
+  , ``RecursiveFunctions.Usage.Roles.Growth.Wasm.bindings_iff
   , ``RecursiveFunctions.Usage.Examples.staged_examples
   , ``RecursiveFunctions.Usage.Examples.recursion_boundary
   , ``RecursiveFunctions.Usage.Examples.identified_inputs
@@ -1084,6 +1224,18 @@ private def required : List Name :=
   , ``Discovery.Pairing.resolves
   , ``Discovery.Pairing.valid
   , ``Discovery.Pairing.minimum
+  , ``Discovery.Pairing.capacity
+  , ``Discovery.Placement.Table.forced
+  , ``Discovery.Placement.Table.binary_keys
+  , ``Discovery.Placement.project_encode
+  , ``Discovery.Placement.decode_encode
+  , ``Discovery.Placement.joint_minimum
+  , ``Discovery.Placement.rectangle
+  , ``Discovery.Placement.separate_minimum
+  , ``Discovery.Placement.sender
+  , ``Discovery.Placement.split_cost
+  , ``Discovery.Placement.above_half
+  , ``Discovery.Placement.field
   , ``Discovery.RolloutInput.check_iff
   , ``Discovery.RolloutInput.sources_iff
   , ``Sequence.check_iff

@@ -85,7 +85,8 @@ func CheckReplacement(ctx context.Context, certificate string, oldInput, newInpu
 	return replay(ctx, certificate, oldInput, newInput, nil)
 }
 
-// RenderRelocationTable checks both endpoint inputs in Lean before obtaining any rows.
+// RenderRelocationTable checks both sources in Lean before reading the
+// endpoint relocation table or the handoff requirements for a role change.
 func RenderRelocationTable(ctx context.Context, certificate string, oldInput, newInput []byte) ([]byte, error) {
 	target := renderedTarget{filename: "resume.json"}
 	_, err := replay(ctx, certificate, oldInput, newInput, &target)
@@ -97,6 +98,21 @@ func RenderRelocationTable(ctx context.Context, certificate string, oldInput, ne
 func RenderUtilityBindings(ctx context.Context, certificate string, source, wasm []byte) ([]byte, error) {
 	target := renderedTarget{filename: "bindings.json"}
 	_, err := replay(ctx, certificate, source, wasm, &target)
+	return target.data, err
+}
+
+// RenderRouteBindings replays the original role body, route policy and
+// module before returning the import offsets and reachable site schedules.
+func RenderRouteBindings(ctx context.Context, certificate string, source, routes, wasm []byte) ([]byte, error) {
+	target := renderedTarget{filename: "installation.json", thirdInput: wasm}
+	_, err := replay(ctx, certificate, source, routes, &target)
+	return target.data, err
+}
+
+// RenderRouteTransfer replays the source followed by the old and new policies.
+func RenderRouteTransfer(ctx context.Context, certificate string, source, previous, routes []byte) ([]byte, error) {
+	target := renderedTarget{filename: "transfer.json", thirdInput: routes}
+	_, err := replay(ctx, certificate, source, previous, &target)
 	return target.data, err
 }
 
@@ -158,17 +174,18 @@ type renderedTarget struct {
 	filename       string
 	data           []byte
 	externalInputs []string
+	thirdInput     []byte
 }
 
-// RenderTarget obtains the artifact from the pinned Lean image reader and emitter.
-func RenderTarget(ctx context.Context, certificate string, image []byte, ext string) ([]byte, error) {
+// RenderTarget checks the source or pair of sources in order before emission.
+func RenderTarget(ctx context.Context, certificate string, first, second []byte, ext string) ([]byte, error) {
 	switch ext {
 	case ".go", ".hpp", ".cs", ".ts", ".wasm":
 	default:
 		return nil, fmt.Errorf("target output requires .go, .hpp, .cs, .ts or .wasm")
 	}
 	target := renderedTarget{filename: "endpoint" + ext}
-	_, err := replay(ctx, certificate, image, nil, &target)
+	_, err := replay(ctx, certificate, first, second, &target)
 	return target.data, err
 }
 
@@ -241,6 +258,12 @@ func replay(ctx context.Context, certificate string, image, secondInput []byte, 
 			args = append(args, "second.input")
 		}
 		if target != nil {
+			if target.thirdInput != nil {
+				if err := os.WriteFile(filepath.Join(dir, "third.input"), target.thirdInput, 0600); err != nil {
+					return evidence, err
+				}
+				args = append(args, "third.input")
+			}
 			args = append(args, target.externalInputs...)
 			if target.filename != "" {
 				args = append(args, target.filename)

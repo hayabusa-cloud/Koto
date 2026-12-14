@@ -28,7 +28,7 @@ func testLinkedCPP(t *testing.T, root string) {
 		}
 		write(t, dir, "Endpoint.lean", endpointCertificate(t, source, input))
 		run(t, root, "lake", "env", "lean", "--run", filepath.Join(dir, "Endpoint.lean"), source, filepath.Join(dir, "endpoint.hpp"))
-		cert, err := lang.UtilityTargetCertificate([]byte(role.utility), 8)
+		cert, err := lang.UtilityTargetCertificate([]byte(role.utility), 8, "")
 		if err != nil {
 			t.Fatal(err)
 		}
