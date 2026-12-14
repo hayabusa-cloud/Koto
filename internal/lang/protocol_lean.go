@@ -35,6 +35,15 @@ func (p *Protocol) Slots() []Slot {
 	return out
 }
 
+// LeanSlotNames resolves loan declarations in the same order as resource IDs.
+func (p *Protocol) LeanSlotNames() string {
+	var names []string
+	for _, slot := range p.Slots() {
+		names = append(names, fmt.Sprintf("%q", slot.Name))
+	}
+	return "[" + strings.Join(names, ",") + "]"
+}
+
 func (p *Protocol) Resource(s Slot) Resource {
 	for id, v := range p.Slots() {
 		if s == v {

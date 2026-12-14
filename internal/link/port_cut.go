@@ -117,11 +117,7 @@ func checkPortCut(b *strings.Builder, path string, roles []portRole, ids map[str
 		fmt.Fprintf(b, "def row : Cut.Row := ⟨observed,[%s]⟩\nend Role%d\n", strings.Join(marks, ","), i)
 		rows = append(rows, fmt.Sprintf("Role%d.row", i))
 		digests = append(digests, fmt.Sprintf("%q", log.Source))
-		var names []string
-		for _, slot := range r.Slots() {
-			names = append(names, fmt.Sprintf("%q", slot.Name))
-		}
-		slots = append(slots, "["+strings.Join(names, ",")+"]")
+		slots = append(slots, r.LeanSlotNames())
 		for _, slot := range local.Held {
 			ticket := r.tokens[slot.Name]
 			c.Held = append(c.Held, Holding{Ticket: ticket, Role: log.Name, Slot: slot.Name})

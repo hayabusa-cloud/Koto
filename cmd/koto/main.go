@@ -241,7 +241,7 @@ func run(args []string) error {
 			if admission != "" || issuer != "" || replacement != "" || retryPolicy != "" {
 				return fmt.Errorf("protocol traces take the loan and worker history in -events")
 			}
-			return tracePort(ctx, port, sourcePath, events, traceProof)
+			return tracePort(ctx, port, data, sourcePath, events, traceProof)
 		}
 		return runPort(ctx, port, command, sourcePath, output, host, bindingPath, data, checkIR, jsonOutput)
 	}

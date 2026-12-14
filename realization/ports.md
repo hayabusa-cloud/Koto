@@ -229,6 +229,23 @@ A move names the current worker and owner 0. It advances the worker generation a
 
 The [worker adapter](../custody/worker.go) keeps the host and generated machine together. An incoming worker must still be able to reach that owner. Keep the old worker active if the move is refused. The [framed test](../examples/framed/README.md) exercises a successor process while the final completion is outstanding. Permanent owner loss is outside this contract.
 
+### Replay one participant
+
+The player tries to delegate its frame while the transport still holds a loan. That poll returns `wouldBlock`. Worker 1 takes over, waits for the final completion and delegates the frame. After six polls the player returns `Scout` (rank 2).
+
+```sh
+player=examples/ports/player.koto
+history=examples/ports/history.json
+proof=$(mktemp -d)/Player.lean
+koto trace -events "$history" -proof "$proof" "$player"
+lake build Proof
+lake env lean -DwarningAsError=true --run "$proof" "$player" "$history"
+```
+
+The report identifies the endpoint and history by `source_sha256` and `trace_sha256`. Replay takes those two files in that order. Use the original `.kir` if you checked an image. For standard input, save the exact bytes you supplied.
+
+A poll that reports progress with `errMore` can leave the player at the same instruction as `wouldBlock`. The two histories still need separate certificates. Lean compares both files byte for byte, then checks the recorded polls, moves, loans and optional retry allowance against the run. To check the other participant’s receipt of the frame, [replay the linked calls](#record-and-replay-calls).
+
 ## Go and client execution
 
 `koto compile` binds messages to concrete Go methods. A send takes a `uint32`. A receive returns a `uint32` before the progress count and error. Other operations take no arguments. All calls end in `(uint64, error)`. A nil error commits the action. Otherwise the host retains its partial work for the next poll. A permanent failure requires caller handling. The machine returns the progress count separately from the rank and terminal flag.

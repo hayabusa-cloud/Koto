@@ -59,7 +59,9 @@ type PortResult struct {
 	Certificate string `json:"-"`
 }
 
-func CheckPort(p *lang.Protocol, data []byte) (PortResult, error) {
+// CheckPort binds the local replay to the bytes read by the caller. A .kir
+// input and its embedded source describe the same events but are distinct files.
+func CheckPort(p *lang.Protocol, input, data []byte) (PortResult, error) {
 	var in struct {
 		Limit *uint32 `json:"max_noncommitting"`
 		PortHistory
@@ -73,7 +75,23 @@ func CheckPort(p *lang.Protocol, data []byte) (PortResult, error) {
 	if dec.Decode(new(any)) != io.EOF {
 		return r, fmt.Errorf("expected one protocol history with events")
 	}
-	return in.replay(p, in.Limit, false)
+	r, err := in.replay(p, in.Limit, false)
+	if err != nil {
+		return r, err
+	}
+	credit := "none"
+	if in.Limit != nil {
+		credit = "(some credit)"
+	}
+	var b strings.Builder
+	b.WriteString(r.Certificate)
+	b.WriteString("def inputBytes : ByteArray := ")
+	lang.WriteSourceBytes(&b, string(input))
+	b.WriteString("\ndef historyBytes : ByteArray := ")
+	lang.WriteSourceBytes(&b, string(data))
+	fmt.Fprintf(&b, "\ndef main := Cut.replayLocal inputBytes historyBytes endpoint %s loans events %s\n", p.LeanSlotNames(), credit)
+	r.Certificate = b.String()
+	return r, nil
 }
 
 // ReplayLinked produces a proof fragment inside the participant's namespace.

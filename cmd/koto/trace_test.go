@@ -79,6 +79,70 @@ func TestTraceExecution(t *testing.T) {
 	}
 }
 
+func TestPortTraceReplay(t *testing.T) {
+	binary := cliBinary(t)
+	dir := t.TempDir()
+	proof := filepath.Join(dir, "Trace.lean")
+	path := filepath.Join(dir, "events.json")
+	source := []byte("protocol Echo { recv Bool as x; close; return x; }")
+	p, err := lang.ReadProtocol("-", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := p.Image()
+	history := []byte(`{"max_noncommitting":1,"events":[
+		{"kind":"poll","worker":0,"progress":0,"control":"wouldBlock"},
+		{"kind":"poll","worker":0,"progress":1,"control":"ok","value":1}]}`)
+	if err := os.WriteFile(path, history, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := proofCommand(t, binary, "trace", "-proof", proof, "-events", path, "-")
+	cmd.Stdin = bytes.NewReader(image)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("trace: %v\n%s", err, out)
+	}
+	cert, err := os.ReadFile(proof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Source string `json:"source_sha256"`
+		Trace  string `json:"trace_sha256"`
+		Proof  verify.Evidence
+	}
+	if err := json.Unmarshal(out, &report); err != nil || report.Source != verify.Digest(image) ||
+		report.Trace != verify.Digest(history) || report.Proof.CertificateSHA256 != verify.Digest(cert) {
+		t.Fatalf("wrong trace identity: %v\n%s", err, out)
+	}
+
+	reject := func(proof string, input, events []byte, want string) {
+		t.Helper()
+		if _, err := verify.CheckImageSource(t.Context(), proof, input, events); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("expected %q, got %v", want, err)
+		}
+	}
+	// Same endpoint and cursor, different files.
+	reject(string(cert), source, history, "protocol input bytes differ")
+	more := bytes.Replace(history, []byte(`0,"control":"wouldBlock"`), []byte(`1,"control":"errMore"`), 1)
+	reject(string(cert), image, more, "protocol history bytes differ")
+
+	// Change both copies of the history. The reader must still compare
+	// the reported rank and retry allowance with the checked run.
+	embed := func(data []byte) string {
+		var b strings.Builder
+		lang.WriteSourceBytes(&b, string(data))
+		return b.String()
+	}
+	for _, tc := range []struct{ field, want string }{
+		{"value", "poll differs"},
+		{"max_noncommitting", "protocol retry allowance differs"},
+	} {
+		changed := bytes.Replace(history, []byte(tc.field+`":1`), []byte(tc.field+`":0`), 1)
+		reject(strings.Replace(string(cert), embed(history), embed(changed), 1), image, changed, tc.want)
+	}
+}
+
 func TestRetryPolicyAtCut(t *testing.T) {
 	binary := cliBinary(t)
 	dir := t.TempDir()

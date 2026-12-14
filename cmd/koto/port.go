@@ -17,7 +17,7 @@ import (
 	"code.hybscloud.com/koto/internal/verify"
 )
 
-func tracePort(ctx context.Context, p *lang.Protocol, source, events, out string) error {
+func tracePort(ctx context.Context, p *lang.Protocol, input []byte, source, events, out string) error {
 	if out != "" && filepath.Ext(out) != ".lean" {
 		return fmt.Errorf("-proof requires a .lean file")
 	}
@@ -25,13 +25,13 @@ func tracePort(ctx context.Context, p *lang.Protocol, source, events, out string
 	if err != nil {
 		return err
 	}
-	r, err := trace.CheckPort(p, data)
+	r, err := trace.CheckPort(p, input, data)
 	if err != nil {
-		return err
+		return fmt.Errorf("trace %s: %w", events, err)
 	}
-	proof, err := verify.Check(ctx, r.Certificate)
+	proof, err := verify.CheckImageSource(ctx, r.Certificate, input, data)
 	if err != nil {
-		return err
+		return fmt.Errorf("trace %s: %w", events, err)
 	}
 	if out != "" {
 		if err := writeArtifacts([]artifact{{out, []byte(r.Certificate)}}, events, source); err != nil {
@@ -40,8 +40,10 @@ func tracePort(ctx context.Context, p *lang.Protocol, source, events, out string
 	}
 	return writeJSON(struct {
 		trace.PortResult
-		Proof verify.Evidence `json:"proof"`
-	}{r, proof})
+		SourceSHA256 string          `json:"source_sha256"`
+		TraceSHA256  string          `json:"trace_sha256"`
+		Proof        verify.Evidence `json:"proof"`
+	}{r, verify.Digest(input), verify.Digest(data), proof})
 }
 
 func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindingPath string, data []byte, check, jsonReport bool) error {

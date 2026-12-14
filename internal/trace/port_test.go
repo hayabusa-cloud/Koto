@@ -35,7 +35,7 @@ func TestPortRequestIdentity(t *testing.T) {
 		if err := json.Unmarshal(data, &history); err != nil {
 			t.Fatal(err)
 		}
-		_, localErr := trace.CheckPort(p, data)
+		_, localErr := trace.CheckPort(p, []byte(p.Source), data)
 		_, linkedErr := history.ReplayLinked(p, 0)
 		if (localErr == nil) != tc.valid || (linkedErr == nil) != tc.valid {
 			t.Errorf("request {%s}: want valid=%t, local=%v, linked=%v", tc.fields, tc.valid, localErr, linkedErr)
@@ -54,7 +54,7 @@ func TestPortReleaseBorrowers(t *testing.T) {
 		{"kind":"cqe","token":7,"generation":2,"more":true}`
 	check := func(want ...trace.Key) {
 		t.Helper()
-		r, err := trace.CheckPort(p, []byte(log+`]}`))
+		r, err := trace.CheckPort(p, []byte(p.Source), []byte(log+`]}`))
 		if err != nil || !slices.Equal(r.BlockedBy, want) {
 			t.Fatalf("release blocked by %v, want %v, err=%v", r.BlockedBy, want, err)
 		}
@@ -74,12 +74,13 @@ func TestWorkerAndLoan(t *testing.T) {
 		}
 		return b
 	}
-	p, err := lang.ReadProtocol("-", read("player.koto"))
+	source := read("player.koto")
+	p, err := lang.ReadProtocol("-", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	history := string(read("history.json"))
-	r, err := trace.CheckPort(p, []byte(history))
+	r, err := trace.CheckPort(p, source, []byte(history))
 	if err != nil || r.Worker != 1 || r.Position != 5 || *r.Returned != 2 || *r.Allowance != 10 || *r.Balance != 0 || r.Polls != 6 {
 		t.Fatal(err, r)
 	}
@@ -95,12 +96,12 @@ func TestWorkerAndLoan(t *testing.T) {
 		{`"kind":"cqe","token":7,"generation":1`, `"kind":"cqe","token":7,"generation":2`},
 	} {
 		bad := strings.Replace(history, tc[0], tc[1], 1)
-		if _, err := trace.CheckPort(p, []byte(bad)); err == nil || bad == history {
+		if _, err := trace.CheckPort(p, source, []byte(bad)); err == nil || bad == history {
 			t.Fatal(tc)
 		}
 	}
 	cut := strings.Split(history, `,`+"\n"+`    {"kind":"cqe"`)[0] + "]}"
-	r, err = trace.CheckPort(p, []byte(cut))
+	r, err = trace.CheckPort(p, source, []byte(cut))
 	if err != nil || r.Worker != 1 || len(r.Live) != 1 || len(r.Held) != 1 || r.Returned != nil || *r.Balance != 5 {
 		t.Fatal(err, r)
 	}
