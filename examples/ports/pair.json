@@ -1,0 +1,7 @@
+{
+  "format": "koto/link/1",
+  "roles": [
+    {"name":"player","source":"player.koto","peers":["court","court","court"]},
+    {"name":"court","source":"court.koto","peers":["player","player","player"]}
+  ]
+}

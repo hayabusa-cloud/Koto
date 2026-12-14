@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"iter"
 	"math/big"
 	"slices"
 
@@ -19,6 +20,10 @@ import (
 type Key struct {
 	Token      uint64 `json:"token"`
 	Generation uint64 `json:"generation"`
+}
+
+func (q Key) valid() bool {
+	return q.Token != 0 && q.Generation != 0
 }
 
 func (q Key) String() string {
@@ -197,7 +202,7 @@ func CheckHandoff(endpoint lang.Endpoint, data, contract []byte, sources []*refi
 	}
 	loans := make(map[Key][]lang.Resource, len(in.Requests))
 	for i, q := range in.Requests {
-		if q.Token == 0 || q.Generation == 0 || q.Loans == nil {
+		if !q.Key.valid() || q.Loans == nil {
 			return Result{}, fmt.Errorf("request %d: require nonzero token and generation and a loans array", i+1)
 		}
 		if _, exists := loans[q.Key]; exists {
@@ -430,6 +435,17 @@ func step(p lang.Program, loans map[Key][]lang.Resource, state *ledger, cursor *
 	return fmt.Sprintf("(.host (.%s %s%s))", e.Kind, leanKey(q), extra), nil
 }
 
+// Keep the ledger order and the full request identity across token reuse.
+func borrowers(live []Key, loans map[Key][]lang.Resource, slot lang.Resource) iter.Seq[Key] {
+	return func(yield func(Key) bool) {
+		for _, q := range live {
+			if slices.Contains(loans[q], slot) && !yield(q) {
+				return
+			}
+		}
+	}
+}
+
 // poll applies a typed reply after the caller has matched the current offer.
 func poll(p lang.Program, loans map[Key][]lang.Resource, state *ledger, cursor *sourceCursor, a lang.Action, control string, value bool) error {
 	if control != "ok" {
@@ -437,10 +453,8 @@ func poll(p lang.Program, loans map[Key][]lang.Resource, state *ledger, cursor *
 	}
 	if a.Kind == "release" {
 		r := p.Resources[a.Resource]
-		for _, q := range state.live {
-			if slices.Contains(loans[q], r) {
-				return fmt.Errorf("release %q at %s blocked by live request %v", r.Name, a.Position, q)
-			}
+		for q := range borrowers(state.live, loans, r) {
+			return fmt.Errorf("release %q at %s blocked by live request %v", r.Name, a.Position, q)
 		}
 		state.retired = append([]lang.Resource{r}, state.retired...)
 	}

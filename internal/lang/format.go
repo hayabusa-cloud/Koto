@@ -10,11 +10,15 @@ import (
 )
 
 // Format normalizes source whitespace while preserving comments and token order.
-// It requires parseable source but does not check session or ownership typing.
+// Protocols elaborate while parsing. Other fragments only check syntax.
 func Format(name string, source []byte) ([]byte, error) {
 	input := newParser(name, bytes.NewReader(source))
-	role := input.text == "role"
-	if role {
+	role := input.text == "role" || input.text == "protocol"
+	if input.text == "protocol" {
+		if _, err := parseProtocol(input); err != nil {
+			return nil, err
+		}
+	} else if role {
 		if _, err := parseRoleSyntax(input); err != nil {
 			return nil, err
 		}
@@ -71,7 +75,7 @@ func Format(name string, source []byte) ([]byte, error) {
 				space()
 			case statementEnd || previous == scanner.Comment && s.Line > endLine:
 				newline()
-			case infix || previousInfix || previous == ',' || previous == ':':
+			case infix || previousInfix || previous == ',' || previous == ':' || previous == ')' && text == "using":
 				space()
 			case previous == scanner.Comment || previous == scanner.Ident && (tok == scanner.Ident || tok == '!' || tok == '?' || tok == '(' && (!role || reserved(prevText) || prevText == "invariant")):
 				space()

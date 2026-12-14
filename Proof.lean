@@ -1,4 +1,9 @@
 import Proof.Core
+import Proof.PortLink
+import Proof.PortHistory
+import Proof.PortCustody
+import Proof.PortRounds
+import Proof.PortTarget
 import Proof.Role
 import Proof.RoleChange
 import Proof.RoleHistory

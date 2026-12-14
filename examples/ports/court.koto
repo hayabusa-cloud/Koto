@@ -1,0 +1,12 @@
+protocol Court {
+  type Move = Red | Blue | Scout;
+  type Turn = (move: Move, ready: Bool);
+  type Event = Idle | Play(Turn);
+  recv Event as event;
+  accept buffer packet;
+  let selected = match(event, Idle: Red, Play(turn): turn.move);
+  send selected using packet;
+  close;
+  release packet;
+  return selected;
+}

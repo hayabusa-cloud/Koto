@@ -250,8 +250,26 @@ func ImageFacts(e Endpoint, tree *Tree, out BranchResult, code []Instruction) st
 	return b.String()
 }
 
-// WriteSourceBytes emits a literal ByteArray, preserving the exact input bytes.
+// WriteSourceBytes emits a ByteArray preserving the exact input bytes.
 func WriteSourceBytes(b *strings.Builder, source string) {
+	// Lean elaborates an array literal as a chain of pushes. Keep short
+	// witnesses stable and bound the depth of larger ones with one string
+	// literal. Each character stands for one octet, including invalid UTF-8.
+	if len(source) > 1024 {
+		const hex = "0123456789abcdef"
+		b.WriteString(`(String.foldl (fun (b : ByteArray) c => b.push c.toUInt8) ByteArray.empty "`)
+		for _, v := range []byte(source) {
+			if v >= ' ' && v <= '~' && v != '"' && v != '\\' {
+				b.WriteByte(v)
+			} else {
+				b.WriteString(`\x`)
+				b.WriteByte(hex[v>>4])
+				b.WriteByte(hex[v&15])
+			}
+		}
+		b.WriteString(`")`)
+		return
+	}
 	b.WriteString("⟨#[")
 	for i, v := range []byte(source) {
 		if i != 0 {

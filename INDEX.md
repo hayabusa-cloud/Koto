@@ -8,6 +8,7 @@ The [kernel](kernel.md) defines the calculus. The [proof correspondence](corresp
 
 | Document | Purpose |
 |----------|---------|
+| [Finite protocols](realization/ports.md) | Link independently checked participants and follow one token across a handoff |
 | [Systems architecture](architecture.md) | Contract, realization and live-transition architecture, layer responsibilities, and development direction |
 | [Realization interface](realization/contract.md) | Proposed composition/evolution interface, preservation obligations and current evidence |
 | [Kernel](kernel.md) | Core judgment, semantic planes, admission requirements, and companion order |

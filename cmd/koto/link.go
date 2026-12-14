@@ -20,6 +20,8 @@ import (
 func linkEndpoints(args []string) error {
 	flags := flag.NewFlagSet("link", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	ports := flags.Bool("protocol", false, "compose protocol roles using the declared peers for data and ownership")
+	limit := flags.Uint64("max-noncommitting", 0, "per-action retry allowance for -protocol")
 	proof := flags.Bool("emit-lean", false, "print the checked Lean certificate instead of the JSON result")
 	discover := flags.String("discover", "", "check peer discovery under arrivals and departures for one communicating pair")
 	applied := flags.String("applied", "", "check a handoff or rollout log and list the changes that preserve the peer")
@@ -28,7 +30,7 @@ func linkEndpoints(args []string) error {
 	recurring := flags.Bool("repeat", false, "link recurring roles synchronously or with -fifo, -placements or -pool")
 	pool := flags.String("pool", "", "derive optimal bit admissions from a shared slot budget, history and paused roles")
 	local := flags.Bool("local", false, "emit the checked local admission plan for -pool")
-	calls := flags.String("calls", "", "check completed host poll histories against a linked rendezvous execution")
+	calls := flags.String("calls", "", "check host poll histories against the link (partial histories allowed with -protocol)")
 	fifo := flags.Bool("fifo", false, "derive the least uniform FIFO capacity for a complete execution")
 	placements := flags.Bool("placements", false, "derive every minimal allocation of directed FIFO slots")
 	resize := flags.String("resize", "", "derive safe FIFO widths at a cut, with optional progress thresholds for one layout or every width")
@@ -52,6 +54,35 @@ Flags:`)
 	if flags.NArg() != 1 || *timeout <= 0 {
 		return fmt.Errorf("link requires one network manifest and a positive timeout")
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+	if *ports {
+		allowed := true
+		flags.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "protocol", "timeout", "emit-lean", "max-noncommitting":
+			case "calls":
+				allowed = allowed && *calls != ""
+			default:
+				allowed = false
+			}
+		})
+		if !allowed || *limit > 1<<32-1 {
+			return fmt.Errorf("-protocol expects an explicit peer manifest and at most a 32-bit retry allowance")
+		}
+		result, cert, err := link.PreparePortCut(flags.Arg(0), *calls, uint32(*limit))
+		if err != nil {
+			return err
+		}
+		result.Proof, err = verify.CheckPortLink(ctx, cert, flags.Arg(0), *calls)
+		if err != nil {
+			return err
+		}
+		return writeLink(cert, result, *proof)
+	}
+	if *limit != 0 {
+		return fmt.Errorf("-max-noncommitting requires -protocol")
+	}
 	if *fifo && *placements {
 		return fmt.Errorf("choose either -fifo or -placements")
 	}
@@ -66,8 +97,6 @@ Flags:`)
 	if *followup && !synthesize {
 		return fmt.Errorf("-followup requires -receipts")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
-	defer cancel()
 	if *discover != "" {
 		if *recurring || *local || *pool != "" || *replace != "" || *resize != "" || *calls != "" || *fifo || *placements {
 			return fmt.Errorf("-discover requires its own link invocation")

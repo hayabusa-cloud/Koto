@@ -62,6 +62,15 @@ func goEnvironment() []string {
 // CheckHost checks the selected package and exact concrete method signatures.
 // Dependencies must already be available; it neither installs nor downloads.
 func CheckHost(ctx context.Context, dir, output string, code []byte, binding Binding) (HostEvidence, error) {
+	return checkHost(ctx, dir, output, code, binding, false)
+}
+
+// CheckPortHost checks ordinal arguments even for a user type named bool or unit.
+func CheckPortHost(ctx context.Context, dir, output string, code []byte, binding Binding) (HostEvidence, error) {
+	return checkHost(ctx, dir, output, code, binding, true)
+}
+
+func checkHost(ctx context.Context, dir, output string, code []byte, binding Binding, port bool) (HostEvidence, error) {
 	var evidence HostEvidence
 	dir, err := filepath.EvalSymlinks(dir)
 	if err != nil {
@@ -242,12 +251,16 @@ func CheckHost(ctx context.Context, dir, output string, code []byte, binding Bin
 			return evidence, fmt.Errorf("generated endpoint has no call to host method %s", method)
 		}
 		var parameters []types.Type
-		if key == "send.bool" {
+		if !port && key == "send.bool" {
 			parameters = []types.Type{types.Typ[types.Bool]}
+		} else if port && strings.HasPrefix(key, "send.") {
+			parameters = []types.Type{types.Typ[types.Uint32]}
 		}
 		results := []types.Type{types.Typ[types.Uint64], types.Universe.Lookup("error").Type()}
-		if key == "recv.bool" {
+		if !port && key == "recv.bool" {
 			results = append([]types.Type{types.Typ[types.Bool]}, results...)
+		} else if port && strings.HasPrefix(key, "recv.") {
+			results = append([]types.Type{types.Typ[types.Uint32]}, results...)
 		}
 		if sig.Variadic() || !tupleMatches(sig.Params(), parameters) || !tupleMatches(sig.Results(), results) {
 			return evidence, fmt.Errorf("method %s has incompatible signature %s for %s", method, sig, key)

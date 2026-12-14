@@ -1,12 +1,12 @@
 # Koto Compiler
 
-The compiler admits `F_seq` for [finite sequencing](correspondence.md), `F_branch` for [received values and conditionals](realization/branching.md) and [recurring roles](realization/roles.md) for stateful sessions. `koto compile` emits a Go state machine, a Lean certificate, and an evidence record. The machine calls methods on a concrete host, such as a server using `code.hybscloud.com/urex`. The compiler tools themselves use the Go standard library and the pinned Lean toolchain.
+The compiler admits `F_seq` for [finite sequencing](correspondence.md), `F_branch` for [received values and conditionals](realization/branching.md), [finite protocols](realization/ports.md) for structured messages and delegation, and [recurring roles](realization/roles.md) for stateful sessions. `koto compile` emits a Go state machine, a Lean certificate, and an evidence record. The machine calls methods on a concrete host, such as a server using `code.hybscloud.com/urex`. The compiler tools themselves use the Go standard library and the pinned Lean toolchain.
 
 `koto target` emits endpoint code for a client or server event loop. Both commands accept endpoint source or a portable graph. A graph’s Lean companion can replay the source-to-graph claim against the saved file. [Target formats and host interface](realization/endpoint-ir.md#project-to-a-host-driven-target)
 
 ## Source Language
 
-Use the following grammar for finite endpoints. A file starting with `role` uses the [recurring grammar](realization/roles.md#source-forms). It adds nominal enums, records, pure functions, named states, invariants and checked recurrence. Host bindings see the individual bits of a message.
+Use the following grammar for sequencing and branching. A file starting with `protocol` uses [ordered sums and products](realization/ports.md#one-decision-per-message) and commits a whole message in one action. A file starting with `role` uses the [recurring grammar](realization/roles.md#source-forms). It adds nominal enums, records, pure functions, named states, invariants and checked recurrence. Host bindings see the individual bits of a message.
 
 ```text
 program  ::= resource* "session" session ";" body

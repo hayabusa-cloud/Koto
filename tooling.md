@@ -8,6 +8,10 @@ The second command, `koto-validate`, checks a Koto source distribution. Use `-ro
 
 ## Inference and protocol linking
 
+For [finite protocols](realization/ports.md), use `koto link -protocol` with explicit peers. Set `-max-noncommitting` to the number of retries allowed for each action. The default is zero. The reported bound includes both ends of each exchange. Add `-emit-lean` to [replay the peer assignments](realization/ports.md#replay-the-peer-assignments) against the manifest and its endpoint files.
+
+Add `-calls histories.json` to [check a running game](realization/ports.md#check-a-running-game). Participants may report different stopping points. The `execution` object lists their positions, results so far, outstanding requests, held resources, messages and tickets in flight, and remaining poll budget. Inspect [`execution.next`](realization/ports.md#which-call-can-commit-next) to see which calls can commit and which still need a peer or a final completion.
+
 ### Infer a value type
 
 `koto infer 'inl ()'` prints `∀ a0. (Unit + a0)`. The constructor grammar accepts `()`, Booleans, pairs, `inl` and `inr`. Each unchosen alternative gets a fresh type variable. Lean checks that the scheme's ground instances are exactly the declaratively valid types of the supplied expression.
@@ -77,6 +81,7 @@ Choose another output directory as needed. These builds use the standard library
 | Check every prefix of a recorded handoff | `koto link -discover policy.json -applied log.json pair.json` |
 | Find the minimal starting queue allocations that let a room finish | `koto link -placements network.json` |
 | Check recorded host polls and returns against linked sources | `koto link -calls calls.json network.json` |
+| Derive the [parallel calls possible with outstanding loans](realization/ports.md#how-far-can-play-continue) | `koto link -protocol -max-noncommitting 2 -calls examples/ports/calls.json examples/ports/pair.json` |
 | Find every queue size that preserves behavior from a running cut | `koto link -resize cut.json network.json` |
 | Check disclosed inputs or derive [clauses](realization/role-guards.md) or [branches](realization/role-branches.md) for a role change | `koto link -replace change.json network.json` |
 | Export a portable graph and its Lean proof | `koto ir -o endpoint.kir source.koto` |

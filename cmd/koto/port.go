@@ -1,0 +1,130 @@
+// Copyright 2026 Hayabusa Cloud Co., Ltd.
+// SPDX-License-Identifier: MIT
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"code.hybscloud.com/koto/internal/gogen"
+	"code.hybscloud.com/koto/internal/lang"
+	"code.hybscloud.com/koto/internal/trace"
+	"code.hybscloud.com/koto/internal/verify"
+)
+
+func tracePort(ctx context.Context, p *lang.Protocol, source, events, out string) error {
+	if out != "" && filepath.Ext(out) != ".lean" {
+		return fmt.Errorf("-proof requires a .lean file")
+	}
+	data, err := os.ReadFile(events)
+	if err != nil {
+		return err
+	}
+	r, err := trace.CheckPort(p, data)
+	if err != nil {
+		return err
+	}
+	proof, err := verify.Check(ctx, r.Certificate)
+	if err != nil {
+		return err
+	}
+	if out != "" {
+		if err := writeArtifacts([]artifact{{out, []byte(r.Certificate)}}, events, source); err != nil {
+			return err
+		}
+	}
+	return writeJSON(struct {
+		trace.PortResult
+		Proof verify.Evidence `json:"proof"`
+	}{r, proof})
+}
+
+func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindingPath string, data []byte, check, jsonReport bool) error {
+	image := p.Image()
+	switch cmd {
+	case "ir", "check":
+		cert := p.Certificate(image)
+		proof, err := verify.CheckImageSource(ctx, cert, image, []byte(p.Source))
+		if err != nil {
+			return err
+		}
+		if cmd == "check" {
+			if jsonReport {
+				return writeJSON(struct {
+					Format    string          `json:"format"`
+					Interface *lang.Protocol  `json:"interface"`
+					Proof     verify.Evidence `json:"proof"`
+				}{"koto/protocol/1", p, proof})
+			}
+			fmt.Printf("checked %s: %d calls; %d possible result codes; no remaining resources\n", path, len(p.Code)-1, p.Code[len(p.Code)-1].Size)
+			return nil
+		}
+		files := []artifact{{out, image}, {out + ".proof.lean", []byte(cert)}}
+		if check {
+			return checkArtifacts(files)
+		}
+		if bytes.Equal(data, image) {
+			same, err := matchingInput(out, path)
+			if err != nil {
+				return err
+			}
+			if same != "" {
+				files = files[1:]
+			}
+		}
+		return writeArtifacts(files, path)
+	case "compile", "verify":
+		dir, err := filepath.Abs(host)
+		if err != nil {
+			return err
+		}
+		dst, err := filepath.Abs(out)
+		if err != nil {
+			return err
+		}
+		if filepath.Dir(dst) != dir || filepath.Ext(dst) != ".go" || strings.HasSuffix(dst, "_test.go") {
+			return fmt.Errorf("target must be a non-test Go file directly inside the host package")
+		}
+		raw, err := os.ReadFile(bindingPath)
+		if err != nil {
+			return err
+		}
+		binding, err := gogen.ReadPortBinding(bytes.NewReader(raw), p)
+		if err != nil {
+			return err
+		}
+		code, err := gogen.GeneratePort(p, binding)
+		if err != nil {
+			return err
+		}
+		cert := p.Certificate(code)
+		files := []artifact{{dst, code}, {dst + ".proof.lean", []byte(cert)}}
+		typed, err := gogen.CheckPortHost(ctx, dir, dst, code, binding)
+		if err != nil {
+			return err
+		}
+		r := currentEvidence(data, raw, code, typed, lang.Residual{})
+		r.Format = "koto/protocol-go/1"
+		r.Guarantees = []string{"checked ordinal bounds and linear residual", "canonical direct Go bytes", "concrete host signatures", "one host call per attempted action"}
+		r.Assumptions = append(r.Assumptions, "source and schema elaboration, normalized encoding and direct Go emitter", "fresh acquisition, exclusive transfers, final loan settlement and in-range committed messages")
+		r.Proof, err = verify.CheckImageSource(ctx, cert, code, []byte(p.Source))
+		if err != nil {
+			return err
+		}
+		meta, err := r.bytes()
+		if err != nil {
+			return err
+		}
+		files = append(files, artifact{dst + ".json", meta})
+		if cmd == "verify" {
+			return checkArtifacts(files)
+		}
+		return writeArtifacts(files, path, bindingPath)
+	}
+	return fmt.Errorf("unsupported protocol command %s", cmd)
+}

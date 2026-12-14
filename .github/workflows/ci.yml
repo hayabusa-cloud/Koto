@@ -31,7 +31,7 @@ jobs:
   go:
     name: Compiler and lobby (Go ${{ matrix.go-version }}, ${{ matrix.transport }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -85,13 +85,14 @@ jobs:
         run: |
           go vet ./...
           # The proof-audit job runs this test with its own fresh proof build.
-          go test -race -count=1 -coverpkg=./... -coverprofile="$RUNNER_TEMP/koto.cover" -skip '^TestWholeLibraryAudit$' ./...
+          go test -race -count=1 -timeout 45m -coverpkg=./... -coverprofile="$RUNNER_TEMP/koto.cover" -skip '^TestWholeLibraryAudit$' ./...
       - name: Play the series and relay across live WebAssembly changes
         if: matrix.go-version == 'stable'
         run: |
           go build -o "$RUNNER_TEMP/koto" ./cmd/koto
           PATH="$RUNNER_TEMP:$PATH" node examples/penalty-kick/series/play.mjs
           PATH="$RUNNER_TEMP:$PATH" node examples/relay/play.mjs
+          PATH="$RUNNER_TEMP:$PATH" sh examples/ports/clients.sh
       - name: Vet and race-test the multiplayer host
         working-directory: examples/lobby
         run: |
@@ -125,7 +126,7 @@ jobs:
   proof-audit:
     name: Proof audit controls
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && 60 || 20 }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -145,13 +146,18 @@ jobs:
         run: |
           go version
           lean --version
-          go test -race -count=1 -run '^TestWholeLibraryAudit$' ./internal/verify
+          go test -race -count=1 -timeout 45m -run '^TestWholeLibraryAudit$' ./internal/verify
       - name: Validate the complete source distribution
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         run: |
           go version
           lean --version
-          go run ./cmd/koto-validate -lobby=tcp -timeout 30m
+          go run ./cmd/koto-validate -lobby=tcp -timeout 45m
+      - name: Replay eight courts across worker changes and frame settlement
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        run: |
+          go build -o "$RUNNER_TEMP/koto" ./cmd/koto
+          PATH="$RUNNER_TEMP:$PATH" sh examples/ports/match.sh
 
   runtime:
     name: ${{ matrix.check == 'runtime' && 'Framed I/O and session queues' || 'Framed receipt proof' }}
@@ -207,6 +213,7 @@ jobs:
           fi
           sudo prlimit --pid "$$" --memlock=unlimited:unlimited
           go -C examples/framed test -race -count=1 -timeout 120s -v .
+          sh examples/framed/port.sh
       - name: Replay a room over bounded session queues
         if: matrix.check == 'runtime'
         run: |

@@ -29,6 +29,26 @@ func validBindingName(name string) bool {
 }
 
 func ReadBinding(input io.Reader, program lang.Program) (Binding, error) {
+	required := make(map[string]bool)
+	actions, err := program.ResolvedActions()
+	if err != nil {
+		return Binding{}, err
+	}
+	for _, action := range actions {
+		required[program.BindingKey(action)] = true
+	}
+	return readMethods(input, required)
+}
+
+func ReadPortBinding(input io.Reader, p *lang.Protocol) (Binding, error) {
+	required := make(map[string]bool)
+	for _, op := range p.Code[:len(p.Code)-1] {
+		required[op.Key()] = true
+	}
+	return readMethods(input, required)
+}
+
+func readMethods(input io.Reader, required map[string]bool) (Binding, error) {
 	var binding Binding
 	d := json.NewDecoder(input)
 	d.DisallowUnknownFields()
@@ -46,14 +66,6 @@ func ReadBinding(input io.Reader, program lang.Program) (Binding, error) {
 		if !validBindingName(name) || types.Universe.Lookup(name) != nil {
 			return binding, fmt.Errorf("invalid Go binding identifier %q", name)
 		}
-	}
-	required := make(map[string]bool)
-	actions, err := program.ResolvedActions()
-	if err != nil {
-		return binding, err
-	}
-	for _, action := range actions {
-		required[program.BindingKey(action)] = true
 	}
 	if len(required) != len(binding.Methods) {
 		return binding, fmt.Errorf("binding must contain exactly the %d used action contracts", len(required))

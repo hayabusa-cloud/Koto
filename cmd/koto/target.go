@@ -78,7 +78,16 @@ func projectTarget(args []string) error {
 	defer cancel()
 	var certificate, description string
 	var data []byte
-	if *module != "" {
+	if p, readErr := lang.ReadProtocol(path, input); readErr != nil {
+		return readErr
+	} else if p != nil {
+		if *module != "" || block != "" {
+			return fmt.Errorf("protocol target takes a whole endpoint without -bind or -block")
+		}
+		certificate = p.TargetCertificate(input)
+		data, err = verify.RenderTarget(ctx, certificate, input, nil, filepath.Ext(*output))
+		description = "the protocol client"
+	} else if *module != "" {
 		wasm, readErr := os.ReadFile(*module)
 		if readErr != nil {
 			return readErr

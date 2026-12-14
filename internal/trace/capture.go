@@ -5,7 +5,6 @@ package trace
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"code.hybscloud.com/koto/internal/lang"
@@ -131,10 +130,7 @@ func (r *CaptureReport) releaseDemand(slot lang.Resource, live []Key, loans map[
 		}
 	}
 	row := &ReleaseDemand{Resource: slot.Name, Terminals: []int{}, slot: slot}
-	for _, q := range live {
-		if !slices.Contains(loans[q], slot) {
-			continue
-		}
+	for q := range borrowers(live, loans, slot) {
 		i, ok := terminal[q]
 		if !ok {
 			row.Terminals = nil

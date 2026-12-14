@@ -1,0 +1,7 @@
+{
+  "package":"framed", "host":"Payload", "machine":"SendVerdict",
+  "methods":{
+    "acquire.payload":"Acquire", "send.Verdict.payload":"Publish",
+    "close":"CloseOutput", "release.payload":"ReleasePayload"
+  }
+}

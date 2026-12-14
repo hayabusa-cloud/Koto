@@ -10,9 +10,11 @@
 
 [English](README.md) | **简体中文** | [Español](README.es.md) | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Koto 是一种用于描述多人游戏协议的中间表示语言。每个程序称为「端点」，描述一个参与者收发的消息和拥有的资源。Koto 可以单独检查每个端点。将端点链接起来后，就能看到每条消息由谁接收，以及各参与者返回什么值。
+Koto 是一种用于描述多人游戏协议的中间表示语言。每个参与者都有自己的程序，称为「端点」。端点描述这个参与者收发的消息和拥有的资源。
 
-`.kir` 文件将端点的 `.koto` 源码与可移植的指令图保存在一起。Koto 根据指令图生成服务端或客户端代码。在服务端，编译器将指令图转换为 Go 状态机，状态机通过宿主方法调用 [code.hybscloud.com](https://code.hybscloud.com/) 的 I/O 运行时。
+以点球为例，只有裁判需要知道如何判定进球。射手和守门员各自发送选择的方向，等裁判公布结果。你可以先单独检查裁判的端点，再把三个端点链接起来，看看两名球员各自收到了什么。
+
+Koto 用检查过的端点生成服务端和客户端代码。在服务端，编译器把端点转换成 Go 状态机，直接调用你提供的宿主方法。[帧发送示例](#从消息到-go-方法)展示了这些方法如何使用 [code.hybscloud.com](https://code.hybscloud.com/) 的 I/O 运行时。
 
 [安装](#安装) · [第一轮](#双人点球) · [编程智能体](#让编程智能体使用-koto) · [生成代码](#生成服务端和客户端代码) · [多人游戏示例](#多人游戏示例) · [Go I/O](#让宿主执行端点的-io) · [语言规范](#阅读语言规范)
 
@@ -51,11 +53,11 @@ koto link -timeout 30m examples/penalty-kick/round.json
 
 ## 双人点球
 
-裁判比较射门方向与守门员扑救的方向。方向不同表示进球（`true`），方向相同表示扑救成功（`false`）。
+射手选择向左或向右射门，守门员也选择向左或向右扑救。方向不同就进球（`true`），方向相同就扑出（`false`）。
 
 ### 先检查一个角色
 
-在空目录中将[裁判程序](examples/penalty-kick/referee.koto)保存为 `referee.koto`。裁判只比较一次方向，把同一个 `goal` 值发给双方。
+新建一个目录，把[裁判的程序](examples/penalty-kick/referee.koto)保存为 `referee.koto`。裁判只计算一次 `goal`，再将结果分别发送给两名球员。
 
 ```text
 session ?Bool.?Bool.!Bool.!Bool.end;
@@ -68,15 +70,15 @@ close;
 return goal;
 ```
 
-从裁判的角度读第一行。每个 `?Bool` 表示接收一个布尔值，每个 `!Bool` 表示发送一个布尔值，`end` 表示可以关闭会话。
+从裁判的角度读 `session`。前两个 `?Bool` 表示接收两名球员的选择，接下来的两个 `!Bool` 表示分别发送判定结果。到达 `end` 后，裁判就可以关闭会话。
 
-还没写球员程序时，就可以先检查裁判。末尾的 `-` 让 Koto 从标准输入读取草稿，`-json` 则输出[机器可读的报告](tooling.md#machine-readable-results)。
+还没写两名球员的程序，就可以先检查裁判。末尾的 `-` 表示从标准输入读取源码，`-json` 用于获取[结构化报告](tooling.md#machine-readable-results)。
 
 ```sh
 koto check -timeout 30m -json - < referee.koto
 ```
 
-报告里的 `result_type` 为 `Bool`，`residual.HasSession` 为 `false`。这说明裁判返回判定时已经关闭了会话。`required_bindings` 列出服务端需要提供的三个操作，即 `recv.bool`、`send.bool` 和 `close`。
+报告中，`result_type` 为 `Bool`，`residual.HasSession` 为 `false`。这说明裁判返回布尔值时已经关闭了会话。`required_bindings` 列出宿主需要提供的操作（`recv.bool`、`send.bool` 和 `close`）。
 
 反复修改端点时，可以在当前终端执行 `export LAKE_ARTIFACT_CACHE=true`，让 Lake 复用已编译的证明库。每改一稿，Lean 都会检查这一稿的证书。
 
@@ -92,7 +94,7 @@ close;
 return goal;
 ```
 
-把裁判和射手的程序导出为 `.kir` 指令图。每份图都附有一份证明，两者要放在一起，例如 `referee.kir` 和 `referee.kir.proof.lean`。再复制一份球员程序，改成让守门员向右扑。
+用 `koto ir` 导出裁判和射手的程序。每个 `.kir` 文件都包含 `.koto` 源码和可移植的指令图。请把指令图和对应的证明放在一起，例如 `referee.kir` 和 `referee.kir.proof.lean`。最后一条命令为守门员复制一份球员程序，把方向改为右边。
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
@@ -115,7 +117,7 @@ sed 's/send true;/send false;/' left.koto > right.koto
 
 裁判先接收射手的选择，也先给射手回复。每名球员各收发一次，所以 Koto 能推断出两个 `null` 位置都对应守门员。[如何推断通信对象](realization/linking.md#which-peers-follow-from-the-declarations) · [试试有歧义的配置](examples/penalty-kick/README.md)
 
-第二份阵容配置只改变守门员的扑救方向。
+链接两次，第二次只改守门员扑救的方向。
 
 ```sh
 sed 's/right[.]koto/left.koto/' round.json > save.json
@@ -123,26 +125,35 @@ koto link round.json
 koto link save.json
 ```
 
-在每份报告中，`messages` 最后两条记录的 `value.Bool` 是两名球员各自收到的判定。把它们和 `participants` 中三个角色各自返回的 `value.Bool` 对照一下。
+每份报告的 `messages` 都按顺序列出本轮消息。前两条是球员的选择，后两条是裁判的回复。把两条回复中的 `value.Bool` 与 `participants` 中三个角色各自的 `value.Bool` 对照起来看。
 
 | 配置 | 射门 | 扑救 | 双方收到的判定 | 三个程序的返回值 |
 | --- | --- | --- | --- | --- |
 | `round.json` | 左 | 右 | `true` | `true` |
 | `save.json` | 左 | 左 | `false` | `false` |
 
-计分规则只出现在裁判的程序中。两名球员各自返回收到的判定。[计分测试](examples/penalty-kick/round_test.go)覆盖射门和扑救方向的全部四种组合。
+[判定测试](examples/penalty-kick/round_test.go)覆盖了四种方向组合。要看扑救这一例能发现什么问题，可以复制一份裁判程序，让它每次都判进球。
+
+```sh
+sed 's/shotLeft != diveLeft/true/' referee.koto > always.koto
+sed 's/referee[.]kir/always.koto/' save.json > always.json
+koto check always.koto
+koto link always.json
+```
+
+两条 Koto 命令都会成功。裁判确实按声明接收了两个布尔值，又发送了两个布尔值。可守门员明明扑出了球，最后两条消息却都是 `true`。要判断结果是否正确，还得看比赛规则。
 
 ### 让编程智能体使用 Koto
 
-编程智能体可以只修改裁判的程序，再用两份阵容配置验证结果。将 `koto guide` 输出的[指南](AGENTS.md)和项目说明一起交给智能体。在空目录中，可以直接将指南保存为文件。
+只让编程智能体修改一个端点，给它两种需要验证的结果。让它阅读项目说明和 `koto guide` 输出的[指南](AGENTS.md)。如果新项目还没有 `AGENTS.md`，可以直接保存这份指南。
 
 ```sh
 koto guide > AGENTS.md
 ```
 
-> 检查 `referee.koto`，保持两名球员的程序不变。射手向左射门时，验证守门员向左扑能扑出球，向右扑则进球。分别列出两名球员收到的回复和三个角色的返回值，再生成裁判的 Go 代码和射手的浏览器端代码。
+> 只修改 `referee.koto`，保留两名球员的程序。射手向左射门时，守门员向左扑应当扑出，向右扑应当进球。重新导出裁判的指令图，分别列出两种情况下裁判的两条回复和三个角色的返回值。最后生成裁判的 Go 代码和射手的浏览器端代码。
 
-会话要求裁判发送两个布尔值。写成 `let goal = true;` 也符合这一要求，能通过 `koto check`，但会在本应扑出的那一球上判错。两份阵容配置都读取 `referee.kir`，因此智能体每次修改源码后都要重新导出指令图。
+最初的两份配置都读取 `referee.kir`。每次编辑源码后，先检查裁判的程序，重新导出指令图，再回放两次点球。
 
 ```sh
 koto check referee.koto
@@ -153,7 +164,7 @@ koto link save.json
 
 ## 生成服务端和客户端代码
 
-在 `round.json` 所在的目录中运行以下命令。`koto ir -check` 根据当前源码核对每份指令图及其证明，随后用 `koto target` 生成 Go 服务端的裁判代码和浏览器端的射手代码。
+继续使用 `round.json` 中的两份指令图。先用 `koto ir -check` 对照当前源码核对指令图及其证明，再用 `koto target` 生成裁判的 Go 代码和射手的两个浏览器版本。
 
 ```sh
 koto ir -check -o referee.kir referee.koto
@@ -170,9 +181,9 @@ koto target -o striker.wasm striker.kir
 | 浏览器 | 直接加载 `striker.wasm`，或导入由 `striker.ts` 编译出的 JavaScript。发出射门方向，把裁判的回复传给射手程序，再显示程序返回的判定。 |
 | [原生客户端](examples/penalty-kick/README.md#compile-the-striker-for-a-client) | 输出文件名以 `.cs` 结尾时生成 C# 源码，以 `.hpp` 结尾时生成 C++17 头文件。 |
 
-各编译目标都提供相同的[两个函数](realization/endpoint-ir.md#project-to-a-host-driven-target)。宿主调用 `KotoOffer` 获取下一步操作，尝试执行 I/O，再把结果传给 `KotoNext`。如果操作会阻塞，传入 `committed = 0`，下次就会重试当前指令。
+五种编译目标都提供相同的[两个函数](realization/endpoint-ir.md#project-to-a-host-driven-target)。宿主调用 `KotoOffer` 获取下一步操作或最终返回值。尝试执行操作后，宿主将结果传给 `KotoNext`。如果操作会阻塞，传入 `committed = 0` 即可停在当前指令。宿主保留已经完成的部分，重试时从那里继续。
 
-要直接调用 Go 方法，请将绑定文件和宿主交给 `koto compile`。在[帧发送示例](#从消息到-go-方法)中，生成的 `Step` 方法调用宿主，通过 `code.hybscloud.com/urex` 发送一帧数据、关闭输出并释放缓冲区。[安装宿主运行时](AGENTS.md#install-the-host-runtime) · [Go I/O 软件包](https://code.hybscloud.com/)
+如果 Go 服务端已有具体的宿主实现，`koto compile` 可以生成直接调用宿主方法的 `Step`。[帧发送示例](#从消息到-go-方法)通过这些方法调用 `code.hybscloud.com/urex`，发送一帧数据，关闭输出，再释放缓冲区。[安装宿主运行时](AGENTS.md#install-the-host-runtime) · [Go I/O 软件包](https://code.hybscloud.com/)
 
 ## 多人游戏示例
 
@@ -226,7 +237,7 @@ cat "$out/resume.json"
 
 用旧程序的指令地址查表，下标从 0 开始。在地址 1，射手还在等待，两种判定都有可能，所以表中该项为 `null`。进球后，下标 2 对应的项允许练习版从地址 2 继续，关闭会话并返回 `true`。如果球被扑出，射手就应向调用方返回 `false`，因此地址 4 对应的项为 `null`。[运行切换示例](examples/penalty-kick/README.md#change-a-player-during-a-round) · [恢复地址的含义](realization/endpoint-ir.md#resume-in-another-layout)
 
-把三个角色连起来，就多了一条线索。裁判先回复射手，再回复守门员。等守门员收到回复时，仍在等待的射手的队列里已经有了判定。`koto link -replace` 可以把这条判定也考虑进去。用 Node.js 运行三个角色的 WebAssembly 程序。[运行判定已入队的切换示例](examples/penalty-kick/README.md#switch-with-a-queued-verdict)
+裁判先给射手回复。如果守门员已经收到判定，而射手还在等待，那么射手的回复一定已经入队。`koto link -replace` 可以利用这条信息。用 Node.js 运行[三个 WebAssembly 程序](examples/penalty-kick/README.md#switch-with-a-queued-verdict)。
 
 ```sh
 node examples/penalty-kick/queued-verdict.mjs
@@ -240,7 +251,7 @@ goal-without-report: kept original, returned true
 save: kept original, returned false
 ```
 
-前两次运行中都进了球。射手停在地址 1 时，如果守门员已收到判定，且裁判的报告确认射手的队列中已有 `true`，宿主就可以切换程序。缺少报告或球被扑出时，宿主继续运行原程序。
+前两球都进了，区别在于宿主在地址 1 能确认什么。守门员收到回复后，如果裁判的报告能确认射手即将读到的是 `true`，宿主就可以切换程序。缺少这份报告，或队列里等着的是扑救结果时，宿主会保留原程序。
 
 ### 连接多人游戏大厅
 
@@ -278,11 +289,22 @@ koto link -discover examples/gallery/handoff.json examples/gallery/pair.json
 
 Koto 把 Aya 的离开列在 `handoff.wait_for` 里，把 Cy 的加入列在 `handoff.hold` 里。按这个方案，Aya 一离开，Cy 就能加入。Bo 随时都能离开。用 `-applied` [重放变动记录](realization/discovery.md#did-the-host-follow-the-plan)，在 `applied.enabled` 中就能看到宿主接下来可以执行哪些变动。
 
+### 回放一回合中双方的操作
+
+[玩家](examples/ports/player.koto)发送 `Play(Turn(Scout, true))`，再把缓冲区交给[赛场](examples/ports/court.koto)。赛场回复 `Scout`。双方记录的动作可能相同，对玩家是否已准备就绪的记录却可能不同。用[双方的调用记录](realization/ports.md#check-a-running-game)核对完整消息和缓冲区的交接过程。
+
+```sh
+koto link -protocol -max-noncommitting 2 \
+  -calls examples/ports/calls.json examples/ports/pair.json
+```
+
+每个操作最多可以重试两次。`execution.roles` 显示玩家轮询了七次，赛场轮询了六次。试着[只回放玩家的前六个事件和赛场的前两个事件](realization/ports.md#which-call-can-commit-next)。此时赛场已经知道玩家选了什么动作，玩家还得等请求 7 完成才能交出缓冲区。
+
 ## 让宿主执行端点的 I/O
 
 请从[仓库根目录](#从源码安装)运行以下示例。可以使用[内存中的宿主](#检查程序)、[回放通信记录](#检查执行轨迹)，或运行[基于 `urex` 的 TCP 发送端](#在-urex-上运行发送端)。
 
-关闭会话意味着消息交换已经结束，此时尚未完成的 I/O 请求仍可能占用缓冲区。端点指定何时请求释放缓冲区，宿主判断何时可以完成释放。
+每次 I/O 都由宿主驱动。会话关闭，消息交换就结束了。只有当最后一个使用缓冲区的操作完成后，才能安全地复用它。
 
 ### 检查程序
 
@@ -298,7 +320,7 @@ release payload;
 return true;
 ```
 
-从左到右读 `!Bool.?Unit.end`。`!Bool` 表示发送布尔值，`?Unit` 表示接收一条不带数据的确认消息，`end` 表示此时可以关闭会话。执行 `close` 后，端点仍持有 `payload`，所以还要在返回前释放缓冲区。
+这里的 `?Unit` 表示接收一条不带数据的确认消息。执行 `close` 后，端点仍然拥有 `payload`，必须先释放缓冲区才能返回。
 
 可以先检查示例程序，再选择宿主。Koto 会报告检查了多少项操作，以及端点返回时仍持有哪些资源。
 
@@ -369,7 +391,7 @@ return true;
 
 ### 在 urex 上运行发送端
 
-测试[发送端程序](#从消息到-go-方法)时，Go 宿主特意将 `true` 编码为 8,193 个字节。最后一个字节单独占用一个块，因此测试可以在运行时处理最后一条完成通知前暂停。此时，对端已经可以读到完整的消息，发送端却还不能复用缓冲区。
+在[发送端测试](#从消息到-go-方法)中，Go 宿主特意用 8,193 个字节表示 `true`。前 8,192 个字节正好填满第一个块，最后一个字节单独占用第二个块。这样就能在运行时处理最后一条完成通知前暂停测试。
 
 请在启用了 `io_uring` 的 Linux 6.18 或更高版本上，从仓库根目录执行以下命令。标准 Go 即可，竞态检测需要 C 编译器。也可以选用 Atomix Go。
 
@@ -391,23 +413,23 @@ cp -R examples/framed "$work/"
 )
 ```
 
-对端已经读完 8,193 个字节，`Receipt.Return` 仍然返回 `ErrWouldBlock`。只要还能联系到原来的 I/O 所有者，新的工作协程就可以从地址 2 继续。等运行时完成发送并释放存储空间，下一次调用 `Step` 就会向 `urex` 归还回执并返回 `true`。对端只收到一帧。[TCP 帧发送示例](examples/framed/README.md) · [交接测试](examples/framed/send_test.go)
+对端已读完 8,193 个字节，此时 `Receipt.Return` 仍返回 `ErrWouldBlock`。只要还能访问原来的 I/O 所有者，新的工作协程就可以从地址 2 接手。等运行时释放缓冲区，下一次调用 `Step` 就会向 `urex` 归还回执并返回 `true`。对端只收到一帧。[TCP 帧发送示例](examples/framed/README.md) · [交接测试](examples/framed/send_test.go)
 
 ## 阅读语言规范
 
-对于有限端点，Lean 检查源码和编译所得的指令图在相同应答下是否给出相同的后续操作、返回相同的值。对于[循环角色](realization/roles.md#checking-a-cycle)，Lean 检查两者在任意有限次轮询中是否始终一致。宿主负责驱动 I/O、调度各方，并跟踪尚未归还的资源。
+对于顺序执行和分支组成的有限端点，Lean 检查源码和指令图在收到相同回复时，是否给出相同的后续操作并返回相同的值。对于[循环角色](realization/roles.md#checking-a-cycle)，这种比较涵盖任意有限次轮询。
 
-在通过检查的位置，宿主可以让端点切换到新版程序，已经发出的 I/O 仍由原来的所有者负责。如果各条执行通道的事件顺序已知，Koto 还能推导出每条通道至少要推进到哪一步，才能释放共享缓冲区。
+宿主负责调度参与者、执行 I/O，并跟踪尚未结束的借用。轮询次数的上界取决于宿主允许的重试次数。要保证在实际期限内完成，还要限制每次轮询的耗时和每个参与者等待调度的时间。
 
-对于会终止的工具函数，Koto 也可以生成对宿主函数的直接调用。
+新版端点可以从通过检查的指令继续执行，尚未完成的 I/O 请求仍由原所有者处理。如果各条执行通道的事件顺序已知，Koto 还能推导出每条通道至少要推进到哪一步，宿主才能释放共享缓冲区。
 
-在源码根目录运行 `koto-validate -timeout 2h`，即可重跑独立验证。架构与元理论文档介绍更完整的语言设计，以及各项性质所需的证明。轮询次数上界取决于宿主的重试预算，能否满足实际截止时间则需要单独验证。
+从仓库根目录运行 `koto-validate -timeout 2h`，即可检查独立发行包。下列文档介绍完整的语言设计、已经证明的性质及其前提。
 
 | 主题 | 相关文档 |
 | --- | --- |
 | 语言 | [语言概览](KOTO.md) · [核心演算](kernel.md) · [记号](notation.md) · [证明与假设](correspondence.md) |
 | 执行 | [交接与 I/O 所有权](realization/execution.md#worker-retries-at-a-surviving-custodian) · [释放顺序](realization/retirement.md) · [回执检查](realization/causality.md) |
-| 代码生成 | [可移植目标](realization/endpoint-ir.md) · [辅助函数示例](examples/pure.md#native-calls) |
+| 代码生成 | [可移植目标](realization/endpoint-ir.md) · [辅助函数直接调用宿主的示例](examples/pure.md#native-calls) |
 | 验证与限制 | [验证说明](validation.md) · [轮询上界](realization/progress.md) · [架构](architecture.md) · [证明义务](metatheory/properties.md) · [仓库索引](INDEX.md) |
 
 ## 许可证

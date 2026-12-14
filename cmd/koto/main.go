@@ -234,6 +234,17 @@ func run(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
+	if port, err := lang.ReadProtocol(sourcePath, data); err != nil {
+		return err
+	} else if port != nil {
+		if command == "trace" {
+			if admission != "" || issuer != "" || replacement != "" || retryPolicy != "" {
+				return fmt.Errorf("protocol traces take the loan and worker history in -events")
+			}
+			return tracePort(ctx, port, sourcePath, events, traceProof)
+		}
+		return runPort(ctx, port, command, sourcePath, output, host, bindingPath, data, checkIR, jsonOutput)
+	}
 	if command == "ir" {
 		return exportIR(ctx, sourcePath, output, data, checkIR)
 	}

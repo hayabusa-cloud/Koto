@@ -8,6 +8,8 @@ The loopback test lets the peer read the whole frame after the I/O owner has pro
 
 A new worker can take over immediately if it keeps access to the original host. Moving to a fresh host requires two things. The send must settle, and the source must return its receipt. The test tries the move before each condition is met. Each refusal leaves the current worker able to continue. After both conditions hold, the finished machine can be polled on an empty host. [Handoff test](send_test.go)
 
+The [three-way verdict](testdata/port/verdict.koto) separates acquisition from publication. Its [host](testdata/port/payload.go) retains a sealed record on a refused send and uses the same native receipt for release. Run `sh examples/framed/port.sh` from the Koto root with the same runtime setup to exercise both handoff schedules. [Protocol semantics](../../realization/ports.md)
+
 ## Run
 
 This example uses urex v0.2.0 on Linux 6.18+ with io_uring and loopback TCP. Use Go 1.27+ and Koto's pinned Lean version. Atomix Go is optional. [urex release](https://github.com/hayabusa-cloud/urex/releases/tag/v0.2.0)

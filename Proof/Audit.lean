@@ -6,7 +6,50 @@ open Lean Elab Command
 namespace Koto.Audit
 
 private def required : List Name :=
-  [ ``Sequence.Action.advance_iff
+  [ ``Port.sum_left
+  , ``Port.sum_right
+  , ``Port.product
+  , ``Port.Word.bounded
+  , ``Port.commit_preserves
+  , ``Port.returns
+  , ``Port.projects
+  , ``Port.exchange
+  , ``Port.peers_at_exchange
+  , ``Port.escrow
+  , ``Port.finishes
+  , ``Port.service
+  , ``Port.release_requires_clear
+  , ``Port.resume
+  , ``Port.stale
+  , ``Port.pending
+  , ``Port.receipt_exact
+  , ``Port.retained_until_release
+  , ``Port.frame_needs_both
+  , ``Port.erase_poll
+  , ``Port.direct
+  , ``Port.consumption
+  , ``Port.deadline
+  , ``Port.cut
+  , ``Port.unique_prefix
+  , ``Port.joint_deadline
+  , ``Port.Cut.reachable_iff
+  , ``Port.Cut.prefix_agreement
+  , ``Port.Cut.projections
+  , ``Port.Cut.residual_cost
+  , ``Port.Cut.pending_iff
+  , ``Port.Cut.exclusive
+  , ``Port.Cut.exclusive_at_cut
+  , ``Port.Cut.missing_iff
+  , ``Port.Cut.commit_iff
+  , ``Port.Cut.ready_iff
+  , ``Port.Cut.window_iff
+  , ``Port.Cut.limit_iff
+  , ``Port.Cut.parallel
+  , ``Port.Cut.serialize
+  , ``Port.Cut.local_execution
+  , ``Port.Cut.dominates
+  , ``Port.Cut.optimal
+  , ``Sequence.Action.advance_iff
   , ``Role.reentry
   , ``Role.invariant
   , ``Role.word_exact

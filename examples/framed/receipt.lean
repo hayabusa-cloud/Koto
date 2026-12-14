@@ -37,6 +37,34 @@ theorem release_poll (shape : Shaped l w) (issued : Issued l h)
       cases ph : old.phase <;> cases d : old.result.done <;> cases b : old.result.released <;>
         simp [o, m, observeWith, contract, ph, d, b]
 
+/-- The same extracted receipt decision governs a protocol slot. A commit
+    requires the matching native return and a clear endpoint loan ledger.
+    A refused call preserves the position and all received registers. -/
+theorem port_release (shape : Shaped l w) (issued : Issued l h)
+    (loans : Lifetime.Loans) (c : Port.Cursor) (r : Sequence.Resource)
+    (rest : List Port.Op) (atSlot : c.rest = .release r :: rest) :
+    ∃ o, (lookupGo w h).map (observeWith program.step h) = .ok o ∧
+      (o.returned = .success ↔ ∃ old, matching w h = some old ∧
+        old.phase = .receipt ∧ old.result.done = true ∧ old.result.released = true) ∧
+      o.reclaim = (if o.returned = .success then some h else none) ∧
+      Port.poll loans c (decide (o.returned = .success)) none =
+        (if o.returned = .success then Port.relinquish loans {c with rest} r else some c) ∧
+      (∀ d, Port.poll loans c (decide (o.returned = .success)) none = some d →
+        d ≠ c → o.reclaim = some h ∧ Lifetime.Clear loans c.ledger r) := by
+  obtain ⟨o,obs,_,ready,reclaim⟩ := release_poll (r := r)
+    (s := ⟨[r],none⟩) shape issued (by simp) (.pure (.bool true))
+  have step : Port.poll loans c (decide (o.returned = .success)) none =
+      (if o.returned = .success then Port.relinquish loans {c with rest} r else some c) := by
+    cases ho : o.returned <;> simp [Port.poll, atSlot, Port.calls, guard]
+  refine ⟨o,obs,ready,reclaim,step,fun d next moved => ?_⟩
+  rw [step] at next
+  split at next
+  · rename_i accepted
+    refine ⟨by simpa [accepted] using reclaim, fun q live loan => ?_⟩
+    exact Port.release_requires_clear (c := {c with rest}) live loan next
+  · cases next
+    contradiction
+
 /-- Every successful native return vacates precisely this slot, retaining its
     generation, returning the saved ticket and closing all copies of the handle. -/
 theorem return_cut : ReturnsSavedTicket program :=
@@ -277,6 +305,7 @@ theorem handoff_distinguishes_settlement (issued : Issued l h)
 #print axioms pending_prefix
 #print axioms first_return
 
+#print axioms port_release
 #print axioms release_poll
 #print axioms return_cut
 #print axioms exact_debit

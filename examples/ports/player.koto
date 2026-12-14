@@ -1,0 +1,11 @@
+protocol Player {
+  type Move = Red | Blue | Scout;
+  type Turn = (move: Move, ready: Bool);
+  type Event = Idle | Play(Turn);
+  acquire buffer frame;
+  send Play(Turn(Scout, true)) using frame;
+  delegate frame;
+  recv Move as seen;
+  close;
+  return seen;
+}

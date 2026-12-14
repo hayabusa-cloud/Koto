@@ -52,7 +52,7 @@ func run(args []string) error {
 		return nil
 	})
 	static := flags.Bool("static", false, "check only Go/Koto formatting and local documentation")
-	timeout := flags.Duration("timeout", 10*time.Minute, "timeout for acceptance subprocesses")
+	timeout := flags.Duration("timeout", 2*time.Hour, "shared timeout for acceptance subprocesses")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Print(usage)
@@ -139,6 +139,10 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 		{"run", "./cmd/koto", "doctor", "-json"},
 		{"test", "-race", "-count=1", "./..."},
 		{"run", "./cmd/koto", "infer", "(inl (), inr true)"},
+		{"run", "./cmd/koto", "check", "-json", "examples/ports/court.koto"},
+		{"run", "./cmd/koto", "link", "-protocol", "-max-noncommitting", "2", "examples/ports/pair.json"},
+		{"run", "./cmd/koto", "link", "-protocol", "-max-noncommitting", "2", "-calls", "examples/ports/calls.json", "examples/ports/pair.json"},
+		{"run", "./cmd/koto", "trace", "-events", "examples/ports/history.json", "examples/ports/player.koto"},
 		{"run", "./cmd/koto", "check", "-json", "examples/compiler/exchange.koto"},
 		{"run", "./cmd/koto", "verify", "-binding", "examples/compiler/host.json", "-host", "examples/compiler/exchange", "-target", "examples/compiler/exchange/exchange_koto.go", "examples/compiler/exchange.koto"},
 		{"run", "./cmd/koto", "check", "-json", "examples/branching/echo.koto"},

@@ -1,0 +1,12 @@
+{
+  "package": "ports",
+  "machine": "Player",
+  "host": "Table",
+  "methods": {
+    "acquire.frame": "Acquire",
+    "send.Event.frame": "Publish",
+    "delegate.frame": "Delegate",
+    "recv.Move": "ReadReply",
+    "close": "Close"
+  }
+}

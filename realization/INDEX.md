@@ -12,6 +12,7 @@ These companions connect the [source calculus](../kernel.md) to explicit executi
 | [Portable endpoint IR](endpoint-ir.md) | Graph exchange, independent Lean replay and direct execution |
 | [Finite branching](branching.md) | Received values, conditional source, graph correspondence and return preservation |
 | [Recurring roles](roles.md) | Executable recursive sessions with state arguments, invariants and checked back edges |
+| [Finite protocols](ports.md) | Structured messages, delegation, handoff and per-action service bounds |
 | [Finite protocol linking](linking.md) | Inferred peer identities, joint execution from local projections and exact wire slots |
 | [Peer discovery](discovery.md) | Keep a promised peer as participants arrive, withdraw and return. [Check a handoff](discovery.md#did-the-host-follow-the-plan), [find enabled changes](discovery.md#what-can-the-host-do-next) and [replay the log in Lean](discovery.md#replay-the-log-in-lean). |
 | [One answer for two rooms](placement.md) | Compose two checked follow-up tables at one site or two independent sites. |

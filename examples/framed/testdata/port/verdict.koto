@@ -1,0 +1,8 @@
+protocol Result {
+  type Verdict = Retry | Accepted | Expired;
+  acquire buffer payload;
+  send Accepted using payload;
+  close;
+  release payload;
+  return Accepted;
+}

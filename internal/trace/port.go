@@ -1,0 +1,265 @@
+// Copyright 2026 Hayabusa Cloud Co., Ltd.
+// SPDX-License-Identifier: MIT
+
+package trace
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"code.hybscloud.com/koto/internal/lang"
+)
+
+// A port event carries an ordinal on a committed send or receive. A move
+// names the current worker and the physical owner retained by its successor.
+type portEvent struct {
+	Kind       string  `json:"kind"`
+	Op         string  `json:"op"`
+	Peer       string  `json:"peer"`
+	Ticket     *int    `json:"ticket"`
+	Worker     *uint64 `json:"worker"`
+	Owner      *uint64 `json:"owner"`
+	Token      *uint64 `json:"token"`
+	Generation *uint64 `json:"generation"`
+	More       *bool   `json:"more"`
+	Value      *uint32 `json:"value"`
+	Progress   *uint64 `json:"progress"`
+	Control    *string `json:"control"`
+	Error      *uint64 `json:"error"`
+}
+
+// PortHistory is one participant's report. The linker supplies the common
+// allowance and checks the addressing fields against the other participants.
+type PortHistory struct {
+	Requests []struct {
+		Key
+		Loans []string `json:"loans"`
+	} `json:"requests"`
+	Events []portEvent `json:"events"`
+}
+
+type PortResult struct {
+	Worker      uint64          `json:"worker"`
+	Position    int             `json:"position"`
+	Data        []uint32        `json:"registers"`
+	Held        []lang.Resource `json:"owned"`
+	Live        []Key           `json:"live_requests"`
+	Returned    *uint32         `json:"returned,omitempty"`
+	Allowance   *uint64         `json:"attempt_bound,omitempty"`
+	Balance     *uint64         `json:"remaining_bound,omitempty"`
+	Polls       int             `json:"polls"`
+	RetriesLeft uint32          `json:"-"`
+	// LoanLimit is the first blocked give-up or the return position.
+	LoanLimit   int    `json:"-"`
+	BlockedBy   []Key  `json:"-"`
+	Certificate string `json:"-"`
+}
+
+func CheckPort(p *lang.Protocol, data []byte) (PortResult, error) {
+	var in struct {
+		Limit *uint32 `json:"max_noncommitting"`
+		PortHistory
+	}
+	var r PortResult
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		return r, err
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return r, fmt.Errorf("expected one protocol history with events")
+	}
+	return in.replay(p, in.Limit, false)
+}
+
+// ReplayLinked produces a proof fragment inside the participant's namespace.
+func (in PortHistory) ReplayLinked(p *lang.Protocol, limit uint32) (PortResult, error) {
+	return in.replay(p, &limit, true)
+}
+
+func (in PortHistory) replay(p *lang.Protocol, limit *uint32, linked bool) (PortResult, error) {
+	var r PortResult
+	if in.Events == nil {
+		return r, fmt.Errorf("expected one protocol history with events")
+	}
+	slots := map[string]lang.Resource{}
+	for i, s := range p.Slots() {
+		res := lang.Resource{ID: i, Kind: s.Kind, Name: s.Name}
+		slots[s.Name] = res
+		if i < len(p.Inputs) {
+			r.Held = append(r.Held, res)
+		}
+	}
+	loans := make(map[Key][]lang.Resource)
+	var b strings.Builder
+	if !linked {
+		b.WriteString(p.Certificate(nil))
+	}
+	name := "q"
+	if len(in.Requests) == 0 {
+		name = "_"
+	}
+	fmt.Fprintf(&b, "open Koto\ndef loans : Lifetime.Loans := fun %s => ", name)
+	for i, q := range in.Requests {
+		if !q.Key.valid() {
+			return r, fmt.Errorf("request %d: require nonzero token and generation", i+1)
+		}
+		if _, exists := loans[q.Key]; exists || len(q.Loans) == 0 {
+			return r, fmt.Errorf("duplicate or empty loan for %v", q.Key)
+		}
+		for _, name := range q.Loans {
+			slot, ok := slots[name]
+			if !ok || slices.Contains(loans[q.Key], slot) {
+				return r, fmt.Errorf("unknown or repeated loan %q", name)
+			}
+			loans[q.Key] = append(loans[q.Key], slot)
+		}
+		fmt.Fprintf(&b, "if q = %s then %s else ", leanKey(q.Key), list(loans[q.Key], lang.LeanResource))
+	}
+	b.WriteString("[]\n")
+	var l ledger
+	var history []string
+	var waiting uint64
+	for i, e := range in.Events {
+		if linked && e.Kind == "poll" {
+			if e.Op != p.Code[r.Position].Op {
+				return PortResult{}, fmt.Errorf("event %d: expected poll of %s", i, p.Code[r.Position].Op)
+			}
+		} else if e.Op != "" || e.Peer != "" || e.Ticket != nil {
+			return PortResult{}, fmt.Errorf("event %d: op, peer and ticket require a linked poll", i)
+		}
+		line, err := r.advancePort(p, slots, loans, &l, e)
+		if err != nil {
+			return PortResult{}, fmt.Errorf("event %d: %w", i, err)
+		}
+		if e.Kind == "poll" && limit != nil {
+			if *e.Control == "ok" {
+				waiting = 0
+			} else {
+				waiting++
+				if waiting > uint64(*limit) {
+					return PortResult{}, fmt.Errorf("event %d: noncommitting allowance exceeded at position %d", i, r.Position)
+				}
+			}
+		}
+		history = append(history, line)
+	}
+	r.Live = l.live
+	if a := p.Code[r.Position]; a.Op == "return" {
+		x := a.Value.Eval(r.Data)
+		r.Returned = &x
+	}
+	// Slots are fresh for the whole program. Without another owner event,
+	// a live request still borrows the same slots at every later call.
+	r.LoanLimit = len(p.Code) - 1
+	if len(l.live) != 0 {
+		for i, a := range p.Code[r.Position:] {
+			if a.Op != "delegate" && a.Op != "release" {
+				continue
+			}
+			if keys := slices.Collect(borrowers(l.live, loans, slots[a.Slot.Name])); len(keys) != 0 {
+				r.LoanLimit, r.BlockedBy = r.Position+i, keys
+				break
+			}
+		}
+	}
+	fmt.Fprintf(&b, "def events : List Event := [%s]\n", strings.Join(history, ","))
+	fmt.Fprintf(&b, "def finalState : Cursor := { rest := endpoint.code.drop %d, worker := %d, held := %s, data := %s, ", r.Position, r.Worker, list(r.Held, lang.LeanResource), list(r.Data, func(x uint32) string { return fmt.Sprint(x) }))
+	fmt.Fprintf(&b, "  ledger := {issued := %s, live := %s, results := %s, cancellations := %s, retired := %s} }\n", list(l.issued, leanKey), list(l.live, leanKey), list(l.results, leanKey), list(l.cancellations, leanKey), list(l.retired, lang.LeanResource))
+	b.WriteString("theorem replay : run loans (start endpoint) events = some finalState := by decide\n#print axioms replay\n")
+	b.WriteString("theorem resumed (xs : List Event) : run loans (start endpoint) (events ++ .move finalState.worker 0 :: xs) = run loans {finalState with worker := finalState.worker + 1} xs := resume replay xs\n#print axioms resumed\n")
+	if limit != nil {
+		limit := uint64(*limit)
+		count := len(p.Code) - 1
+		left := count - r.Position
+		total, balance := uint64(count)*(limit+1), uint64(left)*(limit+1)-waiting
+		r.Allowance, r.Balance = &total, &balance
+		fmt.Fprintf(&b, "def credit := List.replicate %d %d\n", count, limit)
+		if left > 0 {
+			r.RetriesLeft = uint32(limit - waiting)
+			fmt.Fprintf(&b, "def balance := %d :: List.replicate %d %d\n", r.RetriesLeft, left-1, limit)
+		} else {
+			b.WriteString("def balance : List Nat := []\n")
+		}
+		b.WriteString("theorem paid : meter credit ((attempts events).map Prod.fst) = some balance := by decide\n#print axioms paid\n")
+		fmt.Fprintf(&b, "theorem cost : (attempts events).length = %d ∧ charge credit = %d ∧ charge balance = %d := by decide\n#print axioms cost\n", r.Polls, total, balance)
+		if linked {
+			b.WriteString("def observed : Service := ⟨loans, start endpoint, finalState, events, credit, balance, by decide, replay, paid⟩\n")
+		}
+	}
+	if r.Returned != nil {
+		fmt.Fprintf(&b, "theorem result : finalState.rest = [%s] ∧ (match finalState.rest with | [.ret n e] => e.eval finalState.data == %d && %d < n | _ => false) = true := by decide\n#print axioms result\n", p.LeanOp(p.Code[r.Position]), *r.Returned, *r.Returned)
+	}
+	r.Certificate = b.String()
+	return r, nil
+}
+
+func (r *PortResult) advancePort(p *lang.Protocol, slots map[string]lang.Resource, loans map[Key][]lang.Resource, l *ledger, e portEvent) (string, error) {
+	if e.Kind != "poll" && e.Kind != "move" {
+		if e.Worker != nil || e.Owner != nil || e.Value != nil || e.Control != nil || e.Progress != nil || e.Error != nil {
+			return "", fmt.Errorf("request event has worker or poll fields")
+		}
+		if e.Kind == "admit" && e.Token != nil && e.Generation != nil {
+			for _, s := range loans[Key{*e.Token, *e.Generation}] {
+				if !slices.Contains(r.Held, s) {
+					return "", fmt.Errorf("request borrows unowned %s", s.Name)
+				}
+			}
+		}
+		return step(lang.Program{}, loans, l, nil, event{Kind: e.Kind, Token: e.Token, Generation: e.Generation, More: e.More})
+	}
+	if e.Worker == nil || *e.Worker != r.Worker || e.Token != nil || e.Generation != nil || e.More != nil {
+		return "", fmt.Errorf("missing or stale worker, or misplaced request fields")
+	}
+	if e.Kind == "move" {
+		if e.Owner == nil || *e.Owner != 0 || e.Control != nil || e.Progress != nil || e.Error != nil || e.Value != nil {
+			return "", fmt.Errorf("move must retain the original I/O owner")
+		}
+		r.Worker++
+		return fmt.Sprintf("(.move %d 0)", *e.Worker), nil
+	}
+	if e.Owner != nil || r.Position == len(p.Code)-1 {
+		return "", fmt.Errorf("unexpected poll at position %d", r.Position)
+	}
+	if err := (replyFields{Control: e.Control, Progress: e.Progress, Error: e.Error}).check(false); err != nil {
+		return "", err
+	}
+	a := p.Code[r.Position]
+	commit := *e.Control == "ok"
+	if (commit && (a.Op == "send" || a.Op == "recv")) != (e.Value != nil) {
+		return "", fmt.Errorf("only committed messages must carry a rank")
+	}
+	value := "none"
+	if e.Value != nil {
+		if *e.Value >= a.Size || a.Op == "send" && *e.Value != a.Value.Eval(r.Data) {
+			return "", fmt.Errorf("wrong rank for %s", a.Type)
+		}
+		value = fmt.Sprintf("(some %d)", *e.Value)
+	}
+	r.Polls++
+	if commit {
+		s := slots[a.Slot.Name]
+		switch a.Op {
+		case "recv":
+			r.Data = append(r.Data, *e.Value)
+		case "acquire", "accept":
+			r.Held = append([]lang.Resource{s}, r.Held...)
+		case "delegate", "release":
+			for q := range borrowers(l.live, loans, s) {
+				return "", fmt.Errorf("%s: %s still borrowed by %s", a.Op, s.Name, q)
+			}
+			idx := slices.Index(r.Held, s)
+			if idx < 0 {
+				return "", fmt.Errorf("unowned %s", s.Name)
+			}
+			r.Held = slices.Delete(r.Held, idx, idx+1)
+			l.retired = append([]lang.Resource{s}, l.retired...)
+		}
+		r.Position++
+	}
+	return fmt.Sprintf("(.poll %d %t %s)", r.Worker, commit, value), nil
+}

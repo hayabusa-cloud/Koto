@@ -41,7 +41,7 @@ elan run "$pin" lean -DwarningAsError=true -o ReceiptBridge.olean ReceiptBridge.
 elan run "$pin" leanexport ReceiptBridge -- \
     Koto.Framed.admitted_release Koto.Framed.refused_send Koto.Framed.stored_at_admission \
     Koto.Framed.admission_guard Koto.Framed.reused_slot Koto.Framed.return_cut \
-    Koto.Framed.exact_debit Koto.Framed.stopped_pending \
+    Koto.Framed.port_release Koto.Framed.exact_debit Koto.Framed.stopped_pending \
     Koto.Framed.pending_prefix Koto.Framed.first_return \
     Koto.Framed.handoff_distinguishes_settlement > Receipt.export
 printf 'Independent receipt proof: %s/Receipt.export\n' "$work"

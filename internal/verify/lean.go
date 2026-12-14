@@ -116,6 +116,16 @@ func RenderRouteTransfer(ctx context.Context, certificate string, source, previo
 	return target.data, err
 }
 
+// CheckPortLink reopens the manifest, each protocol and any reported cut in Lean.
+func CheckPortLink(ctx context.Context, certificate, manifest, history string) (Evidence, error) {
+	paths := []string{manifest}
+	if history != "" {
+		paths = append(paths, history)
+	}
+	_, evidence, err := replayLink(ctx, certificate, "", paths...)
+	return evidence, err
+}
+
 // RenderRoleChange reopens the two manifests and their named inputs in Lean.
 func RenderRoleChange(ctx context.Context, certificate, network, request string) ([]byte, Evidence, error) {
 	return replayLink(ctx, certificate, "change.json", network, request)

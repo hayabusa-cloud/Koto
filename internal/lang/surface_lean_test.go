@@ -31,13 +31,40 @@ func BenchmarkNestedBooleanWitness(b *testing.B) {
 	}
 }
 
-func TestSurfaceCertificates(t *testing.T) {
+func requireLean(t *testing.T) {
+	t.Helper()
 	if _, err := verify.InspectToolchain(t.Context()); err != nil {
 		if os.Getenv("KOTO_REQUIRE_LEAN") == "1" {
 			t.Fatal(err)
 		}
 		t.Skipf("pinned Lean toolchain unavailable: %v", err)
 	}
+}
+
+func TestSourceBytes(t *testing.T) {
+	requireLean(t)
+	input := make([]byte, 16*1024)
+	for i := range input {
+		input[i] = byte(i)
+	}
+	var cert strings.Builder
+	cert.WriteString("set_option maxRecDepth 16384\ndef witness : ByteArray := ")
+	lang.WriteSourceBytes(&cert, string(input))
+	cert.WriteString(`
+def main (args : List String) : IO Unit := do
+  let [original, changed] := args | throw (IO.userError "expected two inputs")
+  unless (← IO.FS.readBinFile original) == witness do throw (IO.userError "lost input bytes")
+  if (← IO.FS.readBinFile changed) == witness then throw (IO.userError "missed changed byte")
+`)
+	changed := append([]byte(nil), input...)
+	changed[len(changed)-1] ^= 1
+	if _, err := verify.CheckImageSource(t.Context(), cert.String(), input, changed); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSurfaceCertificates(t *testing.T) {
+	requireLean(t)
 	// Check distinct surface forms in one fresh proof project. Each namespace
 	// retains the full per-program proof, including source/target execution.
 	var certificates strings.Builder

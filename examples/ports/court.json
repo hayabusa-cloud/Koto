@@ -1,0 +1,12 @@
+{
+  "package": "ports",
+  "machine": "Court",
+  "host": "Table",
+  "methods": {
+    "recv.Event": "ReadTurn",
+    "accept.packet": "Accept",
+    "send.Move.packet": "Reply",
+    "close": "Close",
+    "release.packet": "Release"
+  }
+}
