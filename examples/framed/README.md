@@ -12,7 +12,7 @@ The [three-way verdict](testdata/port/verdict.koto) separates acquisition from p
 
 ## Run
 
-This example uses urex v0.2.0 on Linux 6.18+ with io_uring and loopback TCP. Use Go 1.27+ and Koto's pinned Lean version. Atomix Go is optional. [urex release](https://github.com/hayabusa-cloud/urex/releases/tag/v0.2.0)
+This example uses urex v0.2.3 on Linux 6.18+ with io_uring and loopback TCP. Use Go 1.27+ and Koto's pinned Lean version. Atomix Go is optional. [urex release](https://github.com/hayabusa-cloud/urex/releases/tag/v0.2.3)
 
 Run these commands from this directory with `koto` on your path.
 
@@ -50,7 +50,7 @@ sh proof.sh "$src"
 
 If you already have a checkout or an extracted source archive for that tag, pass its directory to `proof.sh`. With Go dependencies cached or vendored, the script runs offline. It runs `koto verify`, reads the host and provider files selected by Go (including editor overlays), and checks the two Lean models against their [pinned checksums](testdata/urex-proofs.sha256). It prints the path to the new `Receipt.export` for replay.
 
-If the send is refused, the sender stays at the send instruction and keeps its previous receipt. On acceptance, the host stores the receipt for the sealed record it submitted. Lean follows that identity through close to the generated release instruction. A successful lookup at admission establishes the slot bounds for later polls. If the slot now holds a different generation, the poll returns closed and leaves the release instruction in place. If the matching record is done and its storage is released, returning its receipt consumes the source buffer claim. For a live reservation, the seven charged amounts are debited exactly once. [Sender proof](receipt.lean) · [urex receipt model](https://github.com/hayabusa-cloud/urex/blob/v0.2.0/proofs/Urex/Receipt.lean)
+If the send is refused, the sender stays at the send instruction and keeps its previous receipt. On acceptance, the host stores the receipt for the sealed record it submitted. Lean follows that identity through close to the generated release instruction. A successful lookup at admission establishes the slot bounds for later polls. If the slot now holds a different generation, the poll returns closed and leaves the release instruction in place. If the matching record is done and its storage is released, returning its receipt consumes the source buffer claim. For a live reservation, the seven charged amounts are debited exactly once. [Sender proof](receipt.lean) · [urex receipt model](https://github.com/hayabusa-cloud/urex/blob/v0.2.3/proofs/Urex/Receipt.lean)
 
 A worker may hand off the sender after any finite number of unsuccessful polls. Each poll preserves the suspended machine and selects no receipt for reclamation. The first poll that finds the accepted generation done and released consumes the buffer claim and finishes the sender. A successor that promises the same replies must be able to tell when that last loan settles, even if the send already reports `Done` in both states. [Handoff and first-return proofs](receipt.lean)
 

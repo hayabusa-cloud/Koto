@@ -53,7 +53,7 @@ The module includes checked accepted/rejected traces for early retirement after 
 
 ## urex Correspondence
 
-The following operations in `urex v0.2.0` supply the host events for the model.
+The following operations in `urex v0.2.3` supply the host events for the model.
 
 | Source operation | Model obligation |
 |------------------|------------------|
