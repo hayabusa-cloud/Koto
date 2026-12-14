@@ -10,27 +10,19 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | **日本語** | [Français](README.fr.md)
 
-Koto は、マルチプレイヤーのやり取りを参加者ごとに記述するシステムプログラミング言語です。各参加者の小さなプログラムを「エンドポイント」と呼びます。そこに、送受信するメッセージと所有するリソースを記述します。
+Koto は、マルチプレイヤーゲームのプロトコルを記述するための中間表現言語です。参加者ごとに、送受信するメッセージと所有するリソースを「エンドポイント」と呼ばれるプログラムに記述します。Koto は各エンドポイントを個別に検査します。エンドポイントをリンクすると、各メッセージの受信者と各参加者の戻り値を確認できます。
 
-たとえば PK では、ゴールかどうかを審判が判定します。片方の選手がまだ返事を待っている間にゲームを更新しても、両方の画面に同じ判定が表示される必要があります。
+`.kir` ファイルには、エンドポイントの `.koto` ソースと移植可能な命令グラフが収められています。Koto はこのグラフからサーバー用またはクライアント用のコードを生成します。サーバー向けには、コンパイラがグラフを Go の状態機械に変換します。状態機械はホストのメソッドを通じて [code.hybscloud.com](https://code.hybscloud.com/) の I/O ランタイムを呼び出します。
 
-まず審判のプログラムを単独で検査し、次にキッカーとキーパーのプログラムをリンクして、両選手に何が届くかを確かめます。Koto は検査済みのプログラムを、移植可能な命令グラフとして保存できます。これが Koto の中間表現（IR）です。同じグラフから、`code.hybscloud.com` のランタイムを使う Go サーバー向けの審判と、ブラウザー向けの選手のコードを生成できます。
-
-[PK を試す](#2-人で行う-pk) · [コーディングエージェントと使う](#コーディングエージェントと使う) · [PK を続けて蹴る](#pk-を続けて蹴る)
+[インストール](#インストール) · [最初の PK](#2-人で行う-pk) · [コーディングエージェント](#コーディングエージェントと使う) · [コード生成](#サーバーとクライアントのコードを生成する) · [マルチプレイヤーの例](#マルチプレイヤーの例) · [Go の I/O](#エンドポイントをホストに接続する) · [言語仕様](#仕様を読む)
 
 ## インストール
 
-Go 1.27 以降と [elan](https://lean-lang.org/install/) を使います。Go が実行ファイルをインストールするディレクトリ（`GOBIN`、既定では `$(go env GOPATH)/bin`）に `PATH` を通してください。
+Go 1.27 以降と [elan](https://lean-lang.org/install/) を使います。Go が実行ファイルをインストールするディレクトリ（`GOBIN`、既定では `$(go env GOPATH)/bin`）に `PATH` を通してください。インストール方法は次の 2 通りから選べます。
 
-**ソースからインストールする。** 手元のリポジトリの例を実行するには、リポジトリのルートで、ソースに対応する Lean ツールチェーン、コンパイラ、検証ツールをインストールします。
+### CLI のみ
 
-```sh
-elan toolchain install "$(cat lean-toolchain)"
-GOWORK=off go install ./cmd/koto ./cmd/koto-validate
-koto doctor
-```
-
-**公開版の CLI を使う。** リポジトリを取得せずに Koto を試すこともできます。空のディレクトリに CLI 専用の Go モジュールを作ります。
+CLI だけで[最初の PK](#2-人で行う-pk) を試し、サーバーとクライアントのコードを生成できます。空のディレクトリに CLI 専用の Go モジュールを作ります。
 
 ```sh
 go mod init example.com/koto-tools
@@ -41,17 +33,29 @@ koto guide
 
 ガイドにある `elan` コマンドで、コンパイラに対応する Lean をインストールします。続いて `koto doctor` で環境を確認します。
 
-何度も書き直すときは、シェルで `export LAKE_ARTIFACT_CACHE=true` を実行すると、Lake がコンパイル済みの証明ライブラリを再利用できます。各版の証明書は、その都度 Lean が検査します。
+### ソースからインストールする
 
-## 2 人で行う PK
+[マルチプレイヤーの例](#マルチプレイヤーの例)と [Go の I/O の例](#エンドポイントをホストに接続する)では、リポジトリ内のファイルを使います。リポジトリのルートで、指定の Lean ツールチェーン、CLI、検証ツールをインストールします。
 
-リポジトリのルートで [PK のサンプル](examples/penalty-kick/round.json)を実行できます。キッカーが左に蹴り、キーパーが右に飛ぶので、両選手にゴールを示す `true` が届きます。
+```sh
+elan toolchain install "$(cat lean-toolchain)"
+GOWORK=off go install ./cmd/koto ./cmd/koto-validate
+koto doctor
+```
+
+インストールを確認するには、付属の [PK のサンプル](examples/penalty-kick/round.json)を実行します。キッカーが左に蹴り、キーパーが右に飛ぶので、両選手にゴールを示す `true` が届きます。
 
 ```sh
 koto link -timeout 30m examples/penalty-kick/round.json
 ```
 
-同じ PK を自分で組み立てるには、空のディレクトリに、次の[審判のプログラム](examples/penalty-kick/referee.koto)を `referee.koto` として保存します。キーパーがシュートと逆の方向に飛べばゴールです。審判は 2 人の方向を一度だけ比較し、同じ判定 `goal` を両選手に送ります。
+## 2 人で行う PK
+
+審判はキッカーが蹴った方向とキーパーが飛んだ方向を比較します。方向が異なればゴール（`true`）、同じならセーブ（`false`）です。
+
+### 1 人分のプログラムを検査する
+
+空のディレクトリに、次の[審判のプログラム](examples/penalty-kick/referee.koto)を `referee.koto` として保存します。審判は 2 人の方向を一度だけ比較し、同じ判定 `goal` を両選手に送ります。
 
 ```text
 session ?Bool.?Bool.!Bool.!Bool.end;
@@ -66,8 +70,6 @@ return goal;
 
 最初の行を審判の立場で読みます。`?Bool` は真偽値を 1 つ受け取ること、`!Bool` は 1 つ送ること、`end` はセッションを閉じられることを表します。
 
-### 1 人分のプログラムを検査する
-
 選手のプログラムを書く前に、審判だけを検査できます。末尾の `-` は標準入力からプログラムを読む指定です。`-json` を付けると、[ほかのツールで扱える形式](tooling.md#machine-readable-results)で結果が得られます。
 
 ```sh
@@ -75,6 +77,8 @@ koto check -timeout 30m -json - < referee.koto
 ```
 
 結果の `result_type` は `Bool`、`residual.HasSession` は `false` です。審判が判定を返す時点でセッションは閉じています。`required_bindings` にはサーバーが用意する 3 つの操作（`recv.bool`、`send.bool`、`close`）が並びます。
+
+何度も書き直すときは、シェルで `export LAKE_ARTIFACT_CACHE=true` を実行すると、Lake がコンパイル済みの証明ライブラリを再利用できます。各版の証明書は、その都度 Lean が検査します。
 
 ### ゴールとセーブを試す
 
@@ -88,7 +92,7 @@ close;
 return goal;
 ```
 
-審判とキッカーのプログラムを `.kir` の命令グラフとして書き出します。各グラフは対応する `.proof.lean` ファイルと一緒に保管してください。キーパー用には選手のプログラムをコピーして方向を変えます。
+審判とキッカーのプログラムを `.kir` の命令グラフとして書き出します。グラフごとに証明も生成されます。たとえば `referee.kir` と `referee.kir.proof.lean` は一緒に保管します。キーパー用には選手のソースをコピーして方向を変えます。
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
@@ -111,7 +115,7 @@ sed 's/send true;/send false;/' left.koto > right.koto
 
 審判はキッカーの選択を先に受け取り、キッカーに先に返事を送ります。両選手がそれぞれ 1 回ずつ送受信するので、Koto は `null` の 2 か所がどちらもキーパーだと推論できます。[通信相手を推論する仕組み](realization/linking.md#which-peers-follow-from-the-declarations) · [相手が一意に決まらない例](examples/penalty-kick/README.md)
 
-2 回試します。2 回目はキーパーが飛ぶ方向だけを変えます。
+2 つ目の構成ではキーパーが飛ぶ方向だけを変えます。
 
 ```sh
 sed 's/right[.]koto/left.koto/' round.json > save.json
@@ -119,30 +123,37 @@ koto link round.json
 koto link save.json
 ```
 
-`messages` の末尾 2 件が両選手に届いた判定です。3 つのプログラムの戻り値は `participants` で確認できます。
+各レポートの `messages` の末尾 2 件で `value.Bool` を見ると、各選手に届いた判定がわかります。`participants` にある 3 人分の戻り値 `value.Bool` と比べてみましょう。
 
 | 組み合わせ | シュート | キーパー | 両選手への判定 | 3 者の戻り値 |
 | --- | --- | --- | --- | --- |
 | `round.json` | 左 | 右 | `true` | `true` |
 | `save.json` | 左 | 左 | `false` | `false` |
 
-セッションの宣言では、審判が真偽値を 2 つ送ることを定めています。この 2 回の試行では、その値がルールどおりかを確かめます。[得点判定のテスト](examples/penalty-kick/round_test.go)では、シュートとキーパーの方向の全 4 通りを調べます。
+得点のルールは審判のプログラムにだけ記述します。両選手は受け取った判定をそのまま返します。[得点判定のテスト](examples/penalty-kick/round_test.go)では、シュートとキーパーの方向の組み合わせを全 4 通り検査します。
 
-## コーディングエージェントと使う
+### コーディングエージェントと使う
 
-> 左に蹴ります。キーパーが左に飛んだら 2 人ともセーブ、右に飛んだら 2 人ともゴールと表示してください。両方の結果を確かめてから、審判の Go コードとブラウザー向けの選手のコードを生成してください。
-
-エージェントにルールと 2 通りの期待結果、`koto guide` の出力を渡します。[付属のガイド](AGENTS.md)には上の 3 ファイルの内容と検査コマンドが載っています。既存のプロジェクトでは、元の指示を残して両方を読ませます。新しい空のディレクトリなら、次のようにガイドを保存できます。
+コーディングエージェントは審判のプログラムだけを編集し、2 通りの組み合わせで結果を確認できます。プロジェクトの指示とともに、`koto guide` が出力する[ガイド](AGENTS.md)をエージェントに渡します。空のディレクトリでは、ガイドをそのままファイルに保存できます。
 
 ```sh
 koto guide > AGENTS.md
 ```
 
-たとえば、得点のルールが `let goal = true;` に変わったとします。審判は引き続き `koto check` に通りますが、グラフを書き出し直すと `save.json` でもゴールになります。エージェントは選手のプログラムには手を加えず、`referee.koto` だけを修正して再検査し、修正後のグラフで両方の組み合わせを試せます。
+> 選手のプログラムは変更せず、`referee.koto` を検査してください。左に蹴ったとき、キーパーが左に飛べばセーブ、右に飛べばゴールになることを確認してください。それぞれのケースで両選手への応答と 3 者の戻り値を報告したうえで、審判の Go コードとブラウザー向けのキッカーのコードを生成してください。
+
+セッションでは審判が真偽値を 2 回送ることを求めています。`let goal = true;` でもこの条件を満たし、`koto check` に通りますが、セーブの判定を誤ります。どちらの組み合わせも `referee.kir` を読み込むため、エージェントはソースを編集するたびにグラフを書き出し直します。
+
+```sh
+koto check referee.koto
+koto ir -o referee.kir referee.koto
+koto link round.json
+koto link save.json
+```
 
 ## サーバーとクライアントのコードを生成する
 
-どちらの判定もルールどおりなら、保存したグラフとその証明を、それぞれのソースファイルと照合します。ラウンドの定義で使ったグラフから両者のコードを生成します。
+`round.json` があるディレクトリで次のコマンドを実行します。`koto ir -check` で各グラフとその証明が現在のソースに対応していることを確認します。次に `koto target` で Go サーバー向けの審判のコードとブラウザー向けのキッカーのコードを生成します。
 
 ```sh
 koto ir -check -o referee.kir referee.koto
@@ -153,15 +164,21 @@ koto target -o striker.ts striker.kir
 koto target -o striker.wasm striker.kir
 ```
 
-生成した Go パッケージ `endpoint` では、`KotoOffer` が次の操作をサーバーに伝えます。ホストはその操作を試み、結果を `KotoNext` に渡します。I/O を待つ必要があれば、`committed = 0` で同じ操作を保留にできます。Go サーバーは操作をネイティブランタイムに直接結び付けることもできます。TCP フレームの送信例では `urex.Framed.TrySend` を呼び出します。[ホストからの呼び出し](realization/endpoint-ir.md#project-to-a-host-driven-target) · [Go のバインディング](examples/framed/host.go)
+| 出力先 | 生成コードの使い方 |
+| --- | --- |
+| Go サーバー | `go build referee.go` で、生成した `endpoint` パッケージをビルドできることを確認します。 |
+| ブラウザー | `striker.wasm` を直接読み込むか、`striker.ts` から生成した JavaScript をインポートします。シュートの方向を送り、審判の応答をキッカーのプログラムに渡し、戻り値に応じて判定を表示します。 |
+| [ネイティブクライアント](examples/penalty-kick/README.md#compile-the-striker-for-a-client) | 出力ファイルの拡張子に `.cs` を指定すると C# のソースを、`.hpp` を指定すると C++17 のヘッダーを生成します。 |
 
-ブラウザーでは `striker.wasm` を読み込むか、`striker.ts` から生成した JavaScript をインポートします。審判から返事が届いたら選手のプログラムに渡し、その戻り値を画面に表示できます。ネイティブクライアント向けには、拡張子 `.cs` で C# のソースを、`.hpp` で C++17 のヘッダーを生成します。[クライアント向けの出力](examples/penalty-kick/README.md#compile-the-striker-for-a-client)
+どの出力先でも共通の [2 つの関数](realization/endpoint-ir.md#project-to-a-host-driven-target)を使います。ホストは `KotoOffer` で次の操作を調べ、I/O を試みて結果を `KotoNext` に渡します。操作がブロックする場合は `committed = 0` を渡し、次回も同じ命令を実行します。
 
-オンラインで動かす Go サーバーには、サーバーのモジュールに `code.hybscloud.com/urex` を追加します。`io_uring` を有効にした Linux 6.18 以降が必要です。標準の Go で動作し、Atomix Go も選べます。[ホスト用ランタイムの導入](AGENTS.md#install-the-host-runtime) · [Go の I/O パッケージ一覧](https://code.hybscloud.com/)
+Go のメソッドを直接呼び出すには、`koto compile` にバインディングとホストを渡します。[フレームの送信例](#メッセージから-go-のメソッドへ)では、生成された `Step` メソッドがホストを呼び出し、`code.hybscloud.com/urex` でフレームを送信してから出力を閉じ、バッファを解放します。[ホスト用ランタイムの導入](AGENTS.md#install-the-host-runtime) · [Go の I/O パッケージ一覧](https://code.hybscloud.com/)
 
-ここからは、手元のソースに対応する CLI を使い、Koto リポジトリのルートで実行します。[ツールガイド](tooling.md)
+## マルチプレイヤーの例
 
-## PK を続けて蹴る
+以下の例は、Koto リポジトリのルートで、[同じソースからビルドした CLI](#ソースからインストールする) を使って実行します。[ツールガイド](tooling.md) · [サンプル一覧](examples/INDEX.md)
+
+### PK を続けて蹴る
 
 PK を続ける場合、[キーパー](examples/penalty-kick/series/keeper.koto)は最初に右へ飛び、ゴールを決められると次は逆に飛びます。[キッカー](examples/penalty-kick/series/striker.koto)はシュートを止められると次は逆に蹴ります。
 
@@ -177,7 +194,7 @@ role Keeper {
 }
 ```
 
-`repeat` でターンごとに同じ順序でメッセージをやり取りし、`become` で次に飛ぶ方向を次のターンに渡します。書式とキーパーのプログラムを順に検査してから、3 者をリンクします。
+`repeat` は各ターンのメッセージの順序を定め、`become` はキーパーが選んだ方向を次のターンに引き継ぎます。次のコマンドで書式とキーパーのプログラムを検査してから、3 者をリンクします。
 
 ```sh
 series=examples/penalty-kick/series
@@ -186,15 +203,15 @@ koto check -json "$series/keeper.koto"
 koto link -repeat "$series/series.json"
 ```
 
-キーパーの命令は 4 つです（`graph_nodes`）。左右それぞれについて、方向を送る直前と判定を待っている間の 2 通りがあります。リンク結果の `period` を見ると、ゴール、セーブ、ゴール、セーブの順です。3 者とも最初の命令に戻るので、[同じ流れを繰り返せます](realization/roles.md#carry-a-decision-into-the-next-turn)。
+キーパーの命令グラフには 4 つの命令があります（`graph_nodes`）。左右それぞれに、方向を送る命令と判定を受け取る命令があります。リンク結果の `period` には、ゴール、セーブ、ゴール、セーブの順に判定が並びます。3 者とも最初の命令に戻るため、[同じ流れを繰り返せます](realization/roles.md#carry-a-decision-into-the-next-turn)。
 
 4 本目のあと、キーパーは再び右に飛ぼうとしていますが、すでに 2 点入っています。[得点数を 4 で割った余りを覚えるキーパー](realization/roles.md#move-to-the-state-reached-by-this-match)に交代するには、この時点と試合開始時を区別する必要があります。この 2 つのプログラムなら、ホストが最初から `koto relocate -history` の生成した表に従っていれば、命令アドレスに加えて 1 ビットだけで区別できます。
 
 [Beacon](examples/beacon/README.md) では、参加中の選手のうち最初に報酬を請求した選手に、審判が `Award` を返します。審判はラウンドが終わるまで勝者を覚えています。勝者がもう一度請求すると `Receipt`、もう一人が請求すると `Refused` が返ります。
 
-## ラウンドの途中で選手のプログラムを更新する
+### ラウンドの途中で選手のプログラムを更新する
 
-最初の 1 本だけの PK に戻って、キッカーに練習モードを追加します。同じシュートを送り、同じ判定を受け取りますが、戻り値は常に `true` です。すでに蹴ったシュートについて、元のキッカーが返すはずだった値を返せるのは、どの時点で切り替えた場合でしょうか。`koto relocate` は旧プログラムの命令ごとにこれを調べます。
+[練習用のキッカー](examples/penalty-kick/practice.koto)は元のプログラムと同じ方向を送り、同じ判定を受け取ります。セーブの場合も常に `true` を返します。`koto relocate` は元のプログラムの命令ごとに、切り替え後も残りの操作と戻り値が変わらないかを調べます。
 
 ```sh
 out=$(mktemp -d)
@@ -207,9 +224,9 @@ cat "$out/resume.json"
 [null,null,2,3,null,null]
 ```
 
-表は旧プログラムの命令アドレスを添字にして読みます。キッカーのプログラムだけを見ると、アドレス 1 にはどちらの判定も届く可能性があります。ゴールならアドレス 2 で切り替え、セッションを閉じて `true` を返せます。シュートを止められた場合は、呼び出し元に `false` を返す約束が残るため、アドレス 4 の項目は `null` です。[更新を試す](examples/penalty-kick/README.md#change-a-player-during-a-round) · [再開位置が保証すること](realization/endpoint-ir.md#resume-in-another-layout)
+元のプログラムの命令アドレスを、0 から始まる添字として表を読みます。アドレス 1 ではキッカーが返事を待っています。どちらの判定もあり得るので、表の値は `null` です。ゴールなら添字 2 の値に従って練習用プログラムのアドレス 2 から再開し、セッションを閉じて `true` を返せます。セーブなら `false` を返す必要があるため、添字 4 の値は `null` です。[更新を試す](examples/penalty-kick/README.md#change-a-player-during-a-round) · [再開位置が保証すること](realization/endpoint-ir.md#resume-in-another-layout)
 
-審判はキッカー、キーパーの順に判定を送ります。キーパーが返事を受け取った時点でキッカーがまだ待っていれば、ホストにはキッカーのキューに判定が届いていることが分かります。アドレス 1 でプログラムを切り替えられるかどうかは、その判定の値にもよります。Node.js で 3 者の WebAssembly プログラムを動かしてみます。[判定がキューにある状態で更新を試す](examples/penalty-kick/README.md#switch-with-a-queued-verdict)
+3 人のプログラムをリンクすると、さらに分かることがあります。審判はキッカーに先に返事を送ります。キーパーが返事を受け取った時点でキッカーがまだ待っていれば、そのキューにはすでに判定が届いています。`koto link -replace` はこの判定を考慮できます。Node.js で 3 人分の WebAssembly プログラムを実行してみましょう。[判定がキューにある状態で更新を試す](examples/penalty-kick/README.md#switch-with-a-queued-verdict)
 
 ```sh
 node examples/penalty-kick/queued-verdict.mjs
@@ -223,11 +240,11 @@ goal-without-report: kept original, returned true
 save: kept original, returned false
 ```
 
-最初の 2 回は同じゴールを再現します。キューの値が `true` と報告されると、ホストはキッカーを切り替えられます。値の報告がなければ、キッカーはどちらの判定にも対応できる必要があります。`false` と報告された場合は元のキッカーを使います。練習用の版ではセーブでも `true` を返してしまうからです。
+最初の 2 回はいずれもゴールです。キッカーがアドレス 1 で待っている間に、キーパーが判定を受け取り、審判の報告でキッカーのキューに `true` があると確認できれば、ホストはプログラムを切り替えられます。報告がない場合やセーブの場合は、元のプログラムを使い続けます。
 
-## マルチプレイヤーロビーをつなぐ
+### マルチプレイヤーロビーをつなぐ
 
-同じ方法で、8 人がゲームを始めるかどうか投票するロビーもつなげられます。6 つの集計役がそれぞれ二つの票をまとめ、審判が木をたどって結果を全員に返します。ロビーの定義には一部の通信相手だけを指定し、残りは Koto が推論します。ロビーを一つ実行し、実際のメッセージと戻り値をリンカーの予測と照合してみましょう。[ロビーの定義](examples/lobby/inferred.json) · [審判](examples/lobby/referee/role.koto)
+ロビーにいる 8 人がゲームを始めるかどうか投票します。6 つの集計役がそれぞれ二つの票をまとめ、審判が木をたどって結果を全員に返します。ロビーの定義には一部の通信相手だけを指定し、残りは Koto が推論します。`koto link` でメッセージと戻り値を予測し、Go のホストを実行して予測と照合します。[ロビーの定義](examples/lobby/inferred.json) · [審判](examples/lobby/referee/role.koto)
 
 ```sh
 report=$(mktemp)
@@ -239,11 +256,17 @@ GOWORK=off go -C examples/lobby run -mod=vendor . -network inferred.json -expect
 rooms=1 participants=15 messages=28 handoffs=6 all_ready=false
 ```
 
-プレイヤーの 1 人が `false` に投票したので、全員が `false` を返します。6 つの集計役はそれぞれ、実行中のエンドポイントを別の Go ワーカーに引き継ぎます。
+`player7` が `false` を投じたため、全 15 エンドポイントが `false` を返します。6 つの集計役はそれぞれ、同じプロセス内の別の Go ワーカーにエンドポイントを引き継ぎます。両方のコマンドで `inferred.json` を [unanimous.json](examples/lobby/unanimous.json) に置き換えると、結果は `all_ready=true` になります。どちらの場合もメッセージは 28 件、引き継ぎは 6 回です。
 
-同じルームを容量に上限のある `sess` キューでも実行できます。キューが満杯なら、アダプターは `takt.Step` が返した `kont` の継続を保持し、空きができたところで同じ送信を再試行します。ホストは `tempo` でセッションの進行と投票用バッファの解放状態を記録します。解放する前に、セッションが閉じていて、バッファをまだ所有していることを `cove` で確かめます。[有界キューでの通信](examples/lobby/README.md#bounded-session-transport) · [投票用バッファの寿命](examples/lobby/wire/port.go)
+同じ役のまま、容量に上限のあるキューで票を受け渡すこともできます。キューが満杯なら、ワーカーは送信を保留し、空きができたらその操作を再開します。投票用バッファを解放する前に、ホストはセッションが閉じていて、そのバッファをまだ所有していることを確認します。[有界キューでの通信](examples/lobby/README.md#bounded-session-transport) · [投票用バッファの寿命](examples/lobby/wire/port.go)
 
 有限のプロトコルでは、`koto link -fifo` が全員の処理を完了できる最小の共通キュー容量を求めます。経路ごとに容量を変える場合は `-placements` を使います。[周回するリレー](realization/roles.md#when-everyone-sends-first)では、3 本のキューを同じ容量にすると各 2 スロット必要ですが、2・1・1 の配分でも走り続けられます。[キュー容量の配分](realization/linking.md#buffered-delivery)
+
+### 引き継ぎに必要な情報
+
+[得点を再確認する例](examples/lobby/README.md#choosing-a-referee-at-handoff)では、確認担当は毎回 `inspect` を呼び出します。そのまま最後まで担当するなら、返事を何回受け取ったかは忘れても構いません。ところが、2 人の審判のどちらにも引き継げるようにするには、この回数が重要です。一方の審判は `camera, score` を、もう一方は `camera, camera, score` を繰り返します。
+
+2 つの周期は返事を 6 回受け取るごとにそろいます。Koto は[許可された引き継ぎ経路](examples/lobby/referee/routes.json)から、確認担当には現在値に加えて、返事の回数を 6 で割った余りが必要だと導き出します。[結果の読み方](examples/pure.md#keeping-a-review-ready-for-another-move)
 
 ### プレイヤーが出入りするとき
 
@@ -257,7 +280,9 @@ Koto が選んだ計画では、Aya の退場が `handoff.wait_for` に、Cy の
 
 ## エンドポイントをホストに接続する
 
-サーバーがメッセージを送信している間にプレイヤーが退出することもあります。相手がメッセージを読み終えても、ランタイムはまだ送信側のバッファーを使っているかもしれません。ホストはいつ解放できると判断すればよいでしょうか。
+以下の例は[リポジトリのルート](#ソースからインストールする)で実行します。[メモリ上で動くホスト](#プログラムを検査する)、[記録した通信の再生](#実行トレースを検査する)、[`urex` を使う TCP 送信プログラム](#urex-で送信側を動かす)のいずれからでも試せます。
+
+セッションを閉じるとメッセージのやり取りは終わりますが、未完了の I/O 要求がまだバッファを使用している場合があります。エンドポイントは解放を要求するタイミングを定め、ホストは解放を完了できるかどうかを判断します。
 
 ### プログラムを検査する
 
@@ -301,7 +326,7 @@ GOWORK=off go test -count=1 -run '^ExampleExchange$' -v ./examples/compiler/exch
 
 Go のテストは出力が `true [1 2 3 4]` になることを確認します。真偽値は戻り値で、4 つの数字はホストが送信、受信、セッションの終了、バッファの解放を実行順に記録したものです。`koto compile` は Go ファイルと同じ場所に Lean の証明書と、検証に使った入力を記録した JSON ファイルも書き出します。[実行可能な Go の例](examples/compiler/exchange/exchange_test.go) · [コンパイラとホストの契約](compiler.md)
 
-このメモリ内ホストでは、テストに使った Go ツールチェーンでコンパイルすると、生成した `Step` と手書きの `Step` の命令バイト列と再配置情報が一致します。生成した状態機械はヒープにメモリを確保することなく 4 つの操作を完了します。[Go での比較を再現する](examples/compiler/README.md#reproduce-cost-checks)
+このメモリ内ホストでは、テストに使った Go ツールチェーンでコンパイルすると、`Step` の生成版と手書き版で、命令バイト列と再配置情報が一致します。生成した状態機械はヒープにメモリを確保することなく 4 つの操作を完了します。[Go での比較を再現する](examples/compiler/README.md#reproduce-cost-checks)
 
 ### 実行トレースを検査する
 
@@ -312,19 +337,78 @@ koto check examples/branching/echo.kir
 koto trace -events examples/branching/trace.json examples/branching/echo.kir
 ```
 
-最初の受信は `wouldBlock` で、仮の値として `true` が入っています。次の受信で `false` が確定するため、エンドポイントは `false` を送り返し、戻り値も `false` になります。対応する要求の最終完了通知が届くまで、バッファは貸し出されたままです。JSON レポートの `execution.source_done` はエンドポイントの終了を、`execution.requests_drained` はすべての I/O 要求の完了を表します。
+最初の受信は `wouldBlock` で、仮の値として `true` が入っています。次の受信で `false` が確定するため、エンドポイントはその値を送り返し、戻り値も `false` になります。対応する要求の最終完了通知が届くまで、バッファは貸し出されたままです。JSON レポートの `execution.source_done` はエンドポイントの終了を、`execution.requests_drained` はすべての I/O 要求の完了を表します。
 
-トレースをコピーし、最後の完了通知にある `"more": false` を `"more": true` に変えてみてください。要求がまだバッファを使用中なので、Koto は `release payload` を拒否します。実際の TCP 接続では、`urex` がフレームを受け付けた時点で送信側に受領票を返します。相手が最後の 1 バイトを読み終えていても、`Receipt.Return` が `ErrWouldBlock` を返すことがあります。この呼び出しが成功するのは、送信が完了し、ランタイムがバッファの領域を解放した後です。[トレースの形式と貸し出しの検査](realization/execution.md) · [TCP フレームを送る例](examples/framed/README.md)
+トレースをコピーし、最後の完了通知にある `"more": false` を `"more": true` に変更します。要求がまだバッファを使用中なので、Koto は `release payload` を拒否します。[トレースの形式と貸し出しの検査](realization/execution.md)
+
+### メッセージから Go のメソッドへ
+
+PK の判定は 1 ビットで表せます。選手が判定を受け取った時点でも、I/O ランタイムがサーバーの送信バッファを使用している場合があります。そのため、[送信側](examples/framed/send.koto)では出力を閉じる操作とバッファを解放する操作を分けて記述します。
+
+```text
+resource buffer payload;
+session !Bool.end;
+send true;
+close;
+release payload;
+return true;
+```
+
+`koto ir` は 4 つの命令を生成します。`koto compile` は[バインディング](examples/framed/host.json)に従って `Step` メソッドを生成します。このメソッドは [Go ホスト](examples/framed/host.go)のメソッドを直接呼び出し、`(progress, result, done, err)` を返します。ホストは 3 つの I/O 操作を `urex` で実装します。
+
+| アドレス | `send.kir` の命令 | Go の呼び出しと戻り値 | `urex` のメソッド |
+| ---: | --- | --- | --- |
+| 0 | `["send",true,1]` | `host.SendBool(true)` | `Framed.TrySend` |
+| 1 | `["close",2]` | `host.CloseOutput()` | `Framed.End` |
+| 2 | `["release",0,3]` | `host.ReleasePayload()` | `Receipt.Return` |
+| 3 | `["return",true]` | `return 0, true, true, nil` | — |
+
+`Framed.TrySend` はフレームを受け付けると受領票を返します。出力を閉じると新たな送信はできなくなります。ホストは受領票を使ってバッファを解放できるかどうかを確認します。
+
+`["release",0,3]` では、`0` は最初のリソース `payload` を、`3` は解放に成功したときの移動先を指します。`Receipt.Return` が `ErrWouldBlock` を返すと、`Step` はアドレス 2 にとどまります。次の呼び出しでは、判定を再送せずに解放だけを再試行します。解放に成功すると、その呼び出しで `done` が真になり、結果として `true` が返ります。
+
+### urex で送信側を動かす
+
+[送信プログラム](#メッセージから-go-のメソッドへ)のテストでは、Go ホストが `true` をあえて 8,193 バイトで表します。最後の 1 バイトが別のブロックに入るため、ランタイムが最後の完了通知を処理する前にテストを一時停止できます。この時点で、受信側はすでにメッセージ全体を読み取れますが、送信側はまだバッファを再利用できません。
+
+`io_uring` を有効にした Linux 6.18 以降で、リポジトリのルートから次のコマンドを実行します。標準の Go で動作し、データ競合の検出には C コンパイラが必要です。Atomix Go も選べます。
+
+[サンプルモジュール](examples/framed/go.mod)の一時コピーで `send.kir` をコンパイルし、生成された Go コードをグラフとホストに照らして検証します。続いて TCP ループバック接続を使い、生成した送信側と手書きの実装を比較します。
+
+```sh
+work=$(mktemp -d)
+cp -R examples/framed "$work/"
+(
+  set -e
+  cd "$work/framed"
+  export GOWORK=off
+  go mod download
+  koto ir -timeout 30m -o send.kir send.koto
+  cat send.kir
+  koto compile -binding host.json -host . -o send_koto.go send.kir
+  koto verify -binding host.json -host . -target send_koto.go send.kir
+  go test -race -count=1 -run '^TestFramedSend$' -v .
+)
+```
+
+受信側が 8,193 バイトをすべて読み終えても、`Receipt.Return` はまだ `ErrWouldBlock` を返します。元の I/O 所有者に引き続きアクセスできれば、別のワーカーがアドレス 2 から処理を引き継げます。ランタイムが送信を終えてバッファの領域を解放すると、次の `Step` で`urex` に受領票が返却され、`true` を返して終了します。受信側に届くフレームは 1 件だけです。[TCP フレームの送信例](examples/framed/README.md) · [引き継ぎのテスト](examples/framed/send_test.go)
 
 ## 仕様を読む
 
-有限のエンドポイントについては、同じ応答を与えたときにソースとコンパイル後の命令グラフが同じ操作を提示し、同じ値を返すことを Lean が検査します。[繰り返し動作するロール](realization/roles.md#checking-a-cycle)では、任意の有限回のポーリングについて両者の一致を検査します。I/O の実行、各参加者のスケジューリング、貸し出し中のリソースの管理はホストが担います。[言語の概要](KOTO.md) · [カーネル](kernel.md) · [記法](notation.md) · [証明と前提](correspondence.md)
+有限のエンドポイントについては、同じ応答を与えたときにソースとコンパイル後の命令グラフが同じ操作を提示し、同じ値を返すことを Lean が検査します。[繰り返し動作するロール](realization/roles.md#checking-a-cycle)では、任意の有限回のポーリングについて両者の一致を検査します。I/O の実行、各参加者のスケジューリング、貸し出し中のリソースの管理はホストが担います。
 
-ホストは、検査済みの位置から新版のエンドポイントで実行を再開できます。進行中の I/O は引き続き元の所有者が管理します。各実行レーンのイベント列が決まっていれば、共有バッファを解放する前に各レーンがどこまで進む必要があるかも Koto が導出できます。[引き継ぎと I/O の管理](realization/execution.md#worker-retries-at-a-surviving-custodian) · [解放順序](realization/retirement.md) · [受領証の検査](realization/causality.md)
+ホストは、検査済みの位置から新版のエンドポイントで実行を再開できます。進行中の I/O は引き続き元の所有者が管理します。各実行レーンのイベント列が決まっていれば、共有バッファを解放する前に各レーンがどこまで進む必要があるかも Koto が導出できます。
 
-終了する補助関数については、ホスト関数の直接呼び出しも生成できます。[出力先と実行方式](realization/endpoint-ir.md) · [補助関数の例](examples/pure.md#native-calls)
+終了する補助関数については、ホスト関数の直接呼び出しも生成できます。
 
-ソースツリーのルートで `koto-validate` を実行すると、プロジェクトの検査を再現できます。アーキテクチャとメタ理論の文書は、言語設計全体とその証明義務を扱います。ポーリング回数の上限はホストに許された再試行回数に依存します。実時間の期限を満たせるかは別途確かめる必要があります。[検証手順](validation.md) · [ポーリング回数の上限](realization/progress.md) · [アーキテクチャ](architecture.md) · [証明義務](metatheory/properties.md) · [リポジトリ索引](INDEX.md)
+ソースツリーのルートで `koto-validate -timeout 2h` を実行すると、プロジェクトの検査を再現できます。アーキテクチャとメタ理論の文書は、言語設計全体とその証明義務を扱います。ポーリング回数の上限はホストに許された再試行回数に依存します。実時間の期限を満たせるかは別途確かめる必要があります。
+
+| 項目 | 関連資料 |
+| --- | --- |
+| 言語 | [言語の概要](KOTO.md) · [カーネル](kernel.md) · [記法](notation.md) · [証明と前提](correspondence.md) |
+| 実行 | [引き継ぎと I/O の管理](realization/execution.md#worker-retries-at-a-surviving-custodian) · [解放順序](realization/retirement.md) · [受領証の検査](realization/causality.md) |
+| コード生成 | [出力先と実行方式](realization/endpoint-ir.md) · [補助関数の例](examples/pure.md#native-calls) |
+| 検査と制約 | [検証手順](validation.md) · [ポーリング回数の上限](realization/progress.md) · [アーキテクチャ](architecture.md) · [証明義務](metatheory/properties.md) · [リポジトリ索引](INDEX.md) |
 
 ## ライセンス
 
