@@ -14,9 +14,19 @@ lake build Proof
 lake env lean -DwarningAsError=true --run /tmp/echo.kir.proof.lean /tmp/echo.kir examples/branching/echo.koto
 ```
 
-Use `ir -check` to check a saved pair against the source you are editing. It requires an exact match for the embedded source bytes and the generated Lean companion. It checks the graph at its saved addresses, so a valid hand-authored layout and its JSON formatting are preserved. When the input is another `.kir`, its instruction layout must also match. A hand-authored image can obtain its first companion with `koto ir -o checked.kir authored.kir`.
-
 The last command runs independently of the Koto executable. Lean checks the companion's theorems, reads the saved JSON, and compares every instruction and the embedded source bytes with the proved values. With a source path it also reads that file as bytes and checks it against the same witness. Omit the source path to replay just the image and companion. `koto check` reconstructs and checks the claim directly from a lone image.
+
+If you already have an image, give `ir` the same path twice to add or refresh its proof. For example, try the echo with [relocated addresses](../examples/branching/echo-relocated.kir).
+
+```bash
+cp examples/branching/echo-relocated.kir /tmp/relocated.kir
+go run ./cmd/koto ir -o /tmp/relocated.kir /tmp/relocated.kir
+go run ./cmd/koto ir -check -o /tmp/relocated.kir examples/branching/echo.koto
+```
+
+The export writes only `/tmp/relocated.kir.proof.lean`. With a different destination, `ir` copies the supplied image byte for byte and writes the proof beside the copy. Both forms preserve the author's JSON formatting and instruction addresses for finite endpoints and recurring roles.
+
+`ir -check` leaves both files untouched. It checks the saved addresses against the source you are editing and requires an exact match for the embedded source bytes and the generated Lean companion. When you supply an image as the reference, its instruction layout must also match. JSON whitespace can differ.
 
 ## Wire format
 

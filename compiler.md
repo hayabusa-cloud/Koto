@@ -69,7 +69,7 @@ GOWORK=off /tmp/koto compile \
 |---------|--------|--------|
 | `koto fmt [-w \| -check] source.koto` | Frontend syntax and canonical formatting | Formatted source; explicit replacement with `-w`; no output with `-check` |
 | `koto doctor [-json] [-timeout duration]` | Installed Go and pinned Lean/Lake availability | Text or JSON diagnosis |
-| `koto ir [-check] -o endpoint.kir source.koto` | The saved or exported graph represents the source at every reachable address | Portable image and Lean companion, or a read-only verification result |
+| `koto ir [-check] -o endpoint.kir source.koto` | The saved or exported graph represents the source at every reachable address | Portable image and Lean companion. [In-place export](realization/endpoint-ir.md#export-and-replay) writes only the proof. `-check` reads both files. |
 | `koto check [-json] [flags] source.koto` | Source typing and fragment-specific Lean checks | Text summary or a JSON report with proof identity and either the finite residual or the role’s wire layout and retained resources |
 | `koto compile -binding host.json -host directory -o target.go [flags] source.koto` | Source typing, concrete host signatures, Go structure, and Lean certificate | Go, `.proof.lean`, and `.json` files; text summary |
 | `koto verify -binding host.json -host directory -target target.go [flags] source.koto` | Saved artifacts against current inputs, Go, and Lean | Text summary |

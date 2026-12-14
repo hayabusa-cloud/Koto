@@ -99,6 +99,9 @@ func TestIREmbeddedSourceUTF8(t *testing.T) {
 	if out, err := export.CombinedOutput(); err != nil {
 		t.Fatalf("export source containing literal U+FFFD: %v\n%s", err, out)
 	}
+	if got, err := os.ReadFile(saved); err != nil || string(got) != valid {
+		t.Fatalf("export changed the supplied image: %q, %v", got, err)
+	}
 
 	invalid := strings.Replace(valid, "\uFFFD", "\xff", 1)
 	input := filepath.Join(dir, "incoming.kir")
@@ -124,6 +127,52 @@ func TestIREmbeddedSourceUTF8(t *testing.T) {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("unexpected artifact at %s: %v", path, err)
 		}
+	}
+}
+
+func TestIRPreservesInput(t *testing.T) {
+	binary := cliBinary(t)
+	dir := t.TempDir()
+	const keeper = "../../examples/penalty-kick/series/keeper.koto"
+	role := filepath.Join(dir, "keeper.kir")
+	if out, err := proofCommand(t, binary, "ir", "-o", role, keeper).CombinedOutput(); err != nil {
+		t.Fatalf("export keeper: %v\n%s", err, out)
+	}
+	for _, original := range []string{"../../examples/branching/echo-relocated.kir", role} {
+		t.Run(filepath.Base(original), func(t *testing.T) {
+			data, err := os.ReadFile(original)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data = append([]byte("\r\n "), data...)
+			image := filepath.Join(t.TempDir(), "draft.kir")
+			if err := os.WriteFile(image, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(image)
+			if err != nil {
+				t.Fatal(err)
+			}
+			alias := filepath.Join(filepath.Dir(image), "linked.kir")
+			if err := os.Symlink(image, alias); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{image, alias} {
+				if out, err := proofCommand(t, binary, "ir", "-o", path, image).CombinedOutput(); err != nil {
+					t.Fatalf("add proof: %v\n%s", err, out)
+				}
+				after, err := os.Stat(path)
+				if err != nil || !os.SameFile(before, after) || before.Mode() != after.Mode() {
+					t.Fatalf("replaced the input at %s: %v", path, err)
+				}
+				if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, data) {
+					t.Fatalf("changed the image at %s: %v", path, err)
+				}
+				if out, err := proofCommand(t, binary, "ir", "-check", "-o", path, original).CombinedOutput(); err != nil {
+					t.Fatalf("replay against original: %v\n%s", err, out)
+				}
+			}
+		})
 	}
 }
 

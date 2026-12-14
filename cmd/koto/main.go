@@ -68,6 +68,23 @@ func readEndpoint(path string, data []byte) (lang.Endpoint, error) {
 	return lang.ReadEndpoint(path, data)
 }
 
+// A recurring role uses the same image format but supplies its own graph.
+func readProgram(path string, data []byte) (lang.Endpoint, *lang.Role, error) {
+	role, err := lang.ReadRole(path, data)
+	if err != nil {
+		return lang.Endpoint{}, nil, err
+	}
+	if role == nil {
+		endpoint, err := readEndpoint(path, data)
+		return endpoint, nil, err
+	}
+	endpoint := lang.Endpoint{Program: role.Program, Source: role.Source}
+	if role.Image {
+		endpoint.Image = role.Code
+	}
+	return endpoint, role, nil
+}
+
 // These commands reserve string flags for paths. A flag.Func validates its
 // argument during parsing and has no stored value to inspect here.
 func parsePathFlags(flags *flag.FlagSet, args []string) error {
@@ -174,6 +191,7 @@ func run(args []string) error {
 			fmt.Printf("Usage: koto %s [flags] source.koto | endpoint.kir | -\n\n", command)
 			if command == "ir" {
 				fmt.Println("Export a checked endpoint graph and a standalone Lean replay, or recheck the saved pair.")
+				fmt.Println("Use the same .kir path for input and output to write only the proof.")
 			} else if command == "check" {
 				fmt.Println("Check source typing and residual obligations with Lean.")
 			} else if command == "verify" {
@@ -214,37 +232,22 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	role, err := lang.ReadRole(sourcePath, data)
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+	if command == "ir" {
+		return exportIR(ctx, sourcePath, output, data, checkIR)
+	}
+	endpoint, role, err := readProgram(sourcePath, data)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
-	defer cancel()
-	var endpoint lang.Endpoint
-	if role != nil {
-		switch command {
-		case "ir":
-			return roleIR(ctx, role, output, checkIR)
-		case "trace":
+	if command == "trace" {
+		if role != nil {
 			return fmt.Errorf("trace requires a finite endpoint, got recurring role %s", role.Name)
 		}
-		endpoint.Program = role.Program
-		if role.Image {
-			endpoint.Image = role.Code
-		}
-	} else {
-		endpoint, err = readEndpoint(sourcePath, data)
-		if err != nil {
-			return err
-		}
-	}
-	program := endpoint.Program
-	if command == "ir" {
-		return endpointIR(ctx, endpoint, sourcePath, output, checkIR)
-	}
-	if command == "trace" {
 		return checkTrace(ctx, endpoint, data, sourcePath, events, admission, issuer, replacement, retryPolicy, traceProof)
 	}
+	program := endpoint.Program
 	var tree *lang.Tree
 	var out lang.BranchResult
 	var residual lang.Residual
@@ -431,7 +434,7 @@ Usage:
   koto fmt [-w | -check] source.koto
   koto fmt [-check] -
   koto doctor [-json] [-timeout duration]
-  koto ir [-check] -o endpoint.kir [flags] source.koto
+  koto ir [-check] -o endpoint.kir [flags] source.koto | endpoint.kir | -
   koto target [-check] [-fuel steps] [-block stem|period|round|resume [-from old.kir|-routes policy.json]] -o file.{go,hpp,cs,ts,wasm} source.koto | program.kir | -
   koto target [-check] [-fuel steps] [-block stem|period|round|resume] -bind module.wasm [-phase n|-routes policy.json] -o bindings.json utility.kir | -
   koto relocate [-check [-host-report target.go.json]] [-history] -o resume.json OLD NEW
@@ -501,43 +504,46 @@ func checkArtifacts(files []artifact) error {
 	return nil
 }
 
-// Check the entire output set, including implicit proofs and receipts, before
-// publishing any member. A path through a symlink can name the same input.
-func checkArtifactInputs(files []artifact, inputs []string) error {
-	for _, file := range files {
-		output, err := os.Stat(file.path)
-		if errors.Is(err, os.ErrNotExist) {
+// Compare file identities so aliases and redirected input work like named files.
+func matchingInput(output string, inputs ...string) (string, error) {
+	dest, err := os.Stat(output)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	for _, path := range inputs {
+		if path == "" {
 			continue
 		}
-		if err != nil {
-			return err
+		var input os.FileInfo
+		if path == "-" {
+			input, err = os.Stdin.Stat()
+		} else {
+			input, err = os.Stat(path)
 		}
-		for _, path := range inputs {
-			if path == "" {
-				continue
-			}
-			var input os.FileInfo
-			if path == "-" {
-				input, err = os.Stdin.Stat()
-			} else {
-				input, err = os.Stat(path)
-			}
-			if err != nil {
-				return err
-			}
-			if os.SameFile(output, input) {
-				return fmt.Errorf("output %q would overwrite input %q", file.path, path)
-			}
+		if err != nil {
+			return "", err
+		}
+		if os.SameFile(dest, input) {
+			return path, nil
 		}
 	}
-	return nil
+	return "", nil
 }
 
 // Prepare all files before replacement. Validation failure never writes output;
 // filesystem failures are reported, including a partial rename if one occurs.
 func writeArtifacts(files []artifact, inputs ...string) error {
-	if err := checkArtifactInputs(files, inputs); err != nil {
-		return err
+	for _, file := range files {
+		input, err := matchingInput(file.path, inputs...)
+		if err != nil {
+			return err
+		}
+		if input != "" {
+			return fmt.Errorf("output %q would overwrite input %q", file.path, input)
+		}
 	}
 	var temporary []string
 	defer func() {

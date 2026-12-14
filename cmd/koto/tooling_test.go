@@ -264,6 +264,22 @@ func TestArtifactInputs(t *testing.T) {
 	proof := filepath.Join(dir, "result.lean")
 	reject(proof, execution+"release.json", "trace", "-events", proof, "-proof", proof, execution+"release.koto")
 	reject(proof, execution+"exclusion.json", "refine", "-layout", proof, "-o", proof, "issuer", execution+"testdata/issuer.go")
+
+	image := filepath.Join(dir, "live.kir")
+	reject(image, "../../examples/branching/echo.koto", "ir", "-o", image, "-")
+	// A collision with the companion must leave the image untouched too.
+	alias := filepath.Join(dir, "keeper.koto")
+	if err := os.Symlink(image+".proof.lean", alias); err != nil {
+		t.Fatal(err)
+	}
+	reject(image+".proof.lean", "../../examples/penalty-kick/series/keeper.koto", "ir", "-o", image, alias)
+	want, err := os.ReadFile("../../examples/branching/echo.koto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(image); err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("proof collision replaced the image: %v", err)
+	}
 }
 
 func TestSpecializeStdin(t *testing.T) {

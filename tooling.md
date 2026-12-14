@@ -80,6 +80,7 @@ Choose another output directory as needed. These builds use the standard library
 | Find every queue size that preserves behavior from a running cut | `koto link -resize cut.json network.json` |
 | Check disclosed inputs or derive [clauses](realization/role-guards.md) or [branches](realization/role-branches.md) for a role change | `koto link -replace change.json network.json` |
 | Export a portable graph and its Lean proof | `koto ir -o endpoint.kir source.koto` |
+| Add or refresh the proof without rewriting an [existing image](realization/endpoint-ir.md#export-and-replay) | `koto ir -o endpoint.kir endpoint.kir` |
 | Verify a saved graph and proof against the current source | `koto ir -check -o endpoint.kir source.koto` |
 | Check an image on its own | `koto check -json endpoint.kir` |
 | Compile endpoint source or a portable image for a host event loop | `koto target -o endpoint.wasm endpoint.koto`. Use a `.kir` file for a specific layout, or `-` to read either format from standard input. |
@@ -122,7 +123,7 @@ Use `koto help <command>` or `koto-validate -h` for flags. Put flags before the 
 
 Koto requires a nonempty path for each file flag you supply. For example, `koto link -calls "$log" network.json` fails before reading the manifest if `$log` is empty. Omit `-calls` to link the room without checking a recording.
 
-Keep reports and proofs separate from the files needed to replay them. For example, use `-routes routes.json -o installation.json` when binding a module. When compiling to `server.go`, reserve `server.go.proof.lean` and `server.go.json` for the proof and receipt. Before publishing any file, `specialize`, `target`, `compile`, `relocate`, `refine` and `trace` check every output against the explicit inputs. They reject paths that refer to the same file, including a file redirected to standard input.
+Keep reports and proofs separate from the files needed to replay them. For example, use `-routes routes.json -o installation.json` when binding a module. When compiling to `server.go`, reserve `server.go.proof.lean` and `server.go.json` for the proof and receipt. Before publishing any file, `ir`, `specialize`, `target`, `compile`, `relocate`, `refine` and `trace` check each file they will write against the explicit inputs. They reject paths that refer to the same file, including a file redirected to standard input.
 
 Successful commands write their reports to standard output. Errors produce a diagnostic on standard error and exit with status 1. `koto doctor -json` also writes a report on a failed tool check. [Compiler and host contract](compiler.md)
 
