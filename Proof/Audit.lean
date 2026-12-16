@@ -82,11 +82,46 @@ private def required : List Name :=
   , ``Port.Cut.Handoff.Specification.reaches
   , ``Port.Cut.Handoff.Specification.refusal
   , ``Port.Cut.Handoff.Specification.delivered
+  , ``Port.Cut.Handoff.Views.collision_sound
+  , ``Port.Cut.Handoff.Views.collision_free
+  , ``Port.Cut.Handoff.Views.impossible
+  , ``Port.Cut.Handoff.Views.bound
+  , ``Port.Cut.Handoff.Views.minimum
+  , ``Port.Cut.Handoff.Views.refusal
+  , ``Port.Cut.Handoff.Views.least_iff
+  , ``Port.Cut.Handoff.Views.exists_least
+  , ``Port.Cut.Handoff.Views.send_iff
+  , ``Port.Cut.Handoff.Views.receive_iff
+  , ``Port.Cut.Handoff.Views.deliver
+  , ``Port.Cut.Handoff.Site.grants
+  , ``Port.Cut.Handoff.Transfer.admitted
+  , ``Port.Cut.Handoff.Site.compiled
+  , ``Port.Cut.Handoff.Views.lookup_iff
+  , ``Port.Cut.Handoff.Mixed.fits_iff
+  , ``Port.Cut.Handoff.Mixed.clash_iff
+  , ``Port.Cut.Handoff.Mixed.extent_iff
+  , ``Port.Cut.Handoff.Mixed.bound
+  , ``Port.Cut.Handoff.Mixed.assign_spec
+  , ``Port.Cut.Handoff.Mixed.upper
+  , ``Port.Cut.Handoff.Mixed.found
+  , ``Port.Cut.Handoff.Mixed.complete
+  , ``Port.Cut.Handoff.Mixed.minimum
+  , ``Port.Cut.Handoff.Mixed.refusal
+  , ``Port.Cut.Handoff.Mixed.fresh_all
+  , ``Port.Cut.Handoff.Mixed.current_works
+  , ``Port.Cut.Handoff.Mixed.least_iff
+  , ``Port.Cut.Handoff.Mixed.least_on_wire
+  , ``Port.Cut.Handoff.Mixed.message_eq
+  , ``Port.Cut.Handoff.Mixed.pending_lookup
+  , ``Port.Cut.Handoff.Mixed.deliver
+  , ``Port.Cut.Handoff.Batch.fresh_iff
+  , ``Port.Cut.Handoff.Transfer.answers_iff
   , ``Port.Cut.Handoff.Receipts.earlier
   , ``Port.Cut.Handoff.Receipts.checked
   , ``Port.Cut.Handoff.Receipts.possible_iff
   , ``Port.Cut.Handoff.Receipts.pending_iff
   , ``Port.Cut.Handoff.Traffic.replies_iff
+  , ``Port.Cut.Handoff.Transfer.pending_iff
   , ``Port.Cut.Handoff.Receipts.complete
   , ``Port.Cut.Handoff.Receipts.compact_iff
   , ``Port.Cut.Handoff.Receipts.to_matching
@@ -115,6 +150,52 @@ private def required : List Name :=
   , ``Port.Cut.Handoff.Receipts.Layout.recorded
   , ``Port.Cut.Handoff.Receipts.Layout.continues
   , ``Port.Cut.Handoff.Receipts.Layout.remaining
+  , ``Port.Cut.Handoff.Receipts.Capacity.row_eq
+  , ``Port.Cut.Handoff.Receipts.Capacity.fits
+  , ``Port.Cut.Handoff.Receipts.Capacity.pack
+  , ``Port.Cut.Handoff.Receipts.Cell.Lower.merge
+  , ``Port.Cut.Handoff.Receipts.Bounds.total_le
+  , ``Port.Cut.Handoff.Receipts.Bounds.exact_low
+  , ``Port.Cut.Handoff.Receipts.Layout.selectRows_mem
+  , ``Port.Cut.Handoff.Receipts.Layout.pack_lower
+  , ``Port.Cut.Handoff.Receipts.Layout.pack_iff
+  , ``Port.Cut.Handoff.Receipts.Layout.intersections
+  , ``Port.Cut.Handoff.Receipts.Layout.recover_iff
+  , ``Port.Cut.Handoff.Receipts.Layout.recover_exact
+  , ``Port.Cut.Handoff.Receipts.Layout.source_exact
+  , ``Port.Cut.Handoff.Receipts.Layout.collect_exact
+  , ``Port.Cut.Handoff.Receipts.Extension.last_reply
+  , ``Port.Cut.Handoff.Receipts.Extension.includes
+  , ``Port.Cut.Handoff.Receipts.Extension.restore_exact
+  , ``Port.Cut.Handoff.Receipts.Extension.static_restore
+  , ``Port.Cut.Handoff.Receipts.Layout.drain
+  , ``Port.Cut.Handoff.Receipts.Layout.survivor
+  , ``Port.Cut.Handoff.Receipts.Layout.connected_sound
+  , ``Port.Cut.Handoff.Receipts.Extension.hidden
+  , ``Port.Cut.Handoff.Receipts.Extension.conflict_sound
+  , ``Port.Cut.Handoff.Receipts.Layout.three_sends
+  , ``Port.Cut.Handoff.Receipts.Layout.three_distinct
+  , ``Port.Cut.Handoff.Receipts.Extension.split_group
+  , ``Port.Cut.Handoff.Receipts.Extension.obstruction
+  , ``Port.Cut.Handoff.Receipts.Extension.total_iff
+  , ``Port.Cut.Handoff.Receipts.Extension.total_answer
+  , ``Port.Cut.Handoff.Receipts.Extension.continues
+  , ``Port.Cut.Handoff.Transfer.reuseExtension
+  , ``Port.Cut.Handoff.Transfer.coverage
+  , ``Port.Cut.Handoff.Transfer.saved_row
+  , ``Port.Cut.Handoff.Transfer.reuse
+  , ``Port.Cut.Handoff.Transfer.survives_iff
+  , ``Port.Cut.Handoff.Transfer.mixed_iff
+  , ``Port.Cut.Handoff.Transfer.deliveryMixed
+  , ``Port.Cut.Handoff.Site.represents
+  , ``Port.Cut.Handoff.Site.save_iff
+  , ``Port.Cut.Handoff.Site.capture
+  , ``Port.Cut.Handoff.Transfer.captured
+  , ``Port.Cut.Handoff.Transfer.delivery
+  , ``Port.Cut.Handoff.Transfer.reaches
+  , ``Port.Cut.Handoff.Transfer.recorded
+  , ``Port.Cut.Handoff.Transfer.projected
+  , ``Port.Cut.Handoff.Transfer.exact_iff
   , ``Port.commit_preserves
   , ``Port.returns
   , ``Port.projects

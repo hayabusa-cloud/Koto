@@ -111,7 +111,7 @@ func run(args []string) error {
 		case 2:
 			args = []string{args[1], "-h"}
 		default:
-			return fmt.Errorf("usage: koto help [guide|fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|link]")
+			return fmt.Errorf("usage: koto help [guide|fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|handoff|link]")
 		}
 	}
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
@@ -134,6 +134,9 @@ func run(args []string) error {
 	}
 	if args[0] == "infer" {
 		return inferConstructor(args[1:])
+	}
+	if args[0] == "handoff" {
+		return handoff(args[1:])
 	}
 	if args[0] == "link" {
 		return linkEndpoints(args[1:])
@@ -464,11 +467,12 @@ Usage:
   koto compile -binding host.json -host directory -o target.go [flags] source.koto
   koto verify -binding host.json -host directory -target target.go [flags] source.koto
   koto trace -events trace.json [flags] source.koto
+  koto handoff [-proof path.lean] [-monitor path.go] [-timeout duration] handoff.json
   koto link [flags] network.json
   koto infer 'expression'
   koto specialize [-check] [-prefix|-cycle|-growth [-from old.kir|-routes policy.json [-from-routes old.json]]|-profile] [-fuel steps] -o result.json program.kir | -
   koto guide
-  koto help [guide|fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|link]
+  koto help [guide|fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|handoff|link]
 
 Commands:
   guide    Print the packaged guide and host runtime setup.
@@ -483,6 +487,7 @@ Commands:
   compile  Check a concrete host and emit Go, a Lean certificate, and evidence JSON.
   verify   Recheck saved artifacts and evidence against current source and host inputs.
   trace    Check a reported execution prefix and resource loans with Lean.
+  handoff  Derive a minimum message between workers from retained protocol views.
   infer    Infer a principal scheme for a closed data constructor expression.
   link     Derive and check a joint execution of wired endpoint sources.
 

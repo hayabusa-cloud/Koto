@@ -115,6 +115,8 @@ Choose another output directory as needed. These builds use the standard library
 | Recheck saved artifacts | `koto verify -binding host.json -host directory -target target.go source.koto` |
 | Check a reported execution | `koto trace -events trace.json source.koto` |
 | Derive [handoff tables and delivery requirements](realization/ports.md#derive-a-handoff-table) | `koto trace -events score-events.json -updates score-updates.json score.koto` |
+| Determine the [minimum message between workers](examples/ports/handoff.md) from retained views and any [delayed traffic](examples/ports/handoff.md#which-replies-can-still-arrive) | `koto handoff -proof Joint.lean handoff.json` |
+| Generate a [Go monitor for later retirement reports](examples/ports/handoff.md#follow-replies-after-the-cut) from `traffic.reports` | `koto handoff -proof Pending.lean -monitor monitor.go live.json` |
 | Check a successor's retry policy at a recorded handoff | `koto trace -events trace.json -retry-policy policy.json source.koto` |
 | Check distribution formatting and documentation | `koto-validate -static -root directory` |
 | Validate a source distribution | `koto-validate -root directory` |

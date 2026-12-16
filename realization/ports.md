@@ -325,6 +325,14 @@ The `needed` list gives the least coverage for a worker keeping only its label a
 
 With *n* live requests the compiler produces one full label column and *n* single omissions. It can still enumerate future receive values, and the search over tag and packet assignments can take exponential time. Run it before deploying the tables. The budgets exclude packet headers, table storage and lookup cost. [Proof scope](../correspondence.md#finite-protocols)
 
+### When the sender remembers a different port
+
+Use [`koto handoff`](../examples/ports/handoff.md) when the sender has retained only some reports and the receiver knows others. The command replays a common population of turns across open ports and derives one local save table per owner, then a sender table and a receiver table. List any [pending messages](../examples/ports/handoff.md#change-the-table-with-a-message-in-flight) with their original wire numbers or supply [ordered sends and retirement reports](../examples/ports/handoff.md#which-replies-can-still-arrive) in `traffic`. An ambiguous report leaves every still possible answer in the decoder. Koto minimizes the range for a single decoder that handles old and fresh arrivals. If two fresh turns leave both workers with identical records and different required answers, or two old replies disagree at the same receiver key and symbol, it returns their indices. A [team rule](../examples/ports/prediction.md) can change this answer even when all local programs stay the same.
+
+For a running worker, declare the possible retirement sets in `traffic.reports`. The [generated Go monitor](../examples/ports/handoff.md#follow-replies-after-the-cut) starts at the cut and updates the possible old replies with each event. Its `Covered` check compares complete turns and wire numbers. With a feasible plan, unchanged grants and the same fresh population, a positive check lets the receiver keep its table. A table that still works may use more symbols than a new optimum.
+
+If a later worker can identify more precise sets, declare `traffic.additional_reports`. The [generated conversion](../examples/ports/handoff.md#change-the-reports-while-replies-are-in-flight) preserves report numbers and the old catalog. The [extension decision](../examples/ports/handoff.md#can-the-worker-always-switch) reports whether the worker can reconstruct the expanded table from the old table at every valid cut. Call `Extend` between observations and switch only on success. A refusal leaves the original observer available.
+
 ### What can the receiver forget?
 
 The worker can discard a permission outside `needed`. For example, if all possible turns have the same ready bit, the clock cannot hide a difference. Removing that permission preserves every label, including those after later batches.

@@ -153,6 +153,11 @@ func RenderReceipts(ctx context.Context, certificate, network, policy, applied s
 	return replayLink(ctx, certificate, "receipts.json", network, policy, applied)
 }
 
+// RenderHandoff reopens the joint population and each local source and history.
+func RenderHandoff(ctx context.Context, certificate, manifest string) ([]byte, Evidence, error) {
+	return replayLink(ctx, certificate, "handoff.json", manifest)
+}
+
 func replayLink(ctx context.Context, certificate, filename string, paths ...string) ([]byte, Evidence, error) {
 	target := renderedTarget{filename: filename}
 	for _, path := range paths {

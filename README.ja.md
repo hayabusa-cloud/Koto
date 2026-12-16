@@ -303,6 +303,8 @@ koto link -protocol -max-noncommitting 2 \
 
 リクエストの処理中に別のワーカーが引き継ぐこともあります。[スコアボードの例](realization/ports.md#derive-a-handoff-table)では、`koto trace -updates` が送信側の表を生成し、新しいワーカーに必要な更新を特定します。[通信手段](realization/network.md)はホストが選びます。パイプ、容量に上限のあるセッションキュー、TCP のいずれでも同じ表を使えます。
 
+引き継ぎ前に送った返答が、引き継ぎ後に届くこともあります。[2 人のプレイヤーの例](examples/ports/handoff.md#follow-replies-after-the-cut)では、配信報告の種類ごとに、該当する可能性のあるメッセージを `live.json` に列挙します。`koto handoff -monitor monitor.go live.json` を実行すると、引き継ぎ前の返答のうち、まだ届く可能性のあるものを追跡する Go のモニターが生成されます。
+
 ## エンドポイントをホストに接続する
 
 受信側が知りたいのは、どの返答がまだ届き得るかです。送信側には、いつバッファを再利用できるかが重要です。相手がメッセージを最後まで読み終えた後も、I/O ランタイムがバッファを使用している場合があります。

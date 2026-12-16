@@ -303,6 +303,8 @@ koto link -protocol -max-noncommitting 2 \
 
 有时，工作协程交接时还有请求尚未完成。在[记分牌示例](realization/ports.md#derive-a-handoff-table)中，`koto trace -updates` 为发送方生成查找表，并确定接手的一方需要哪些更新。[传输方式](realization/network.md)由宿主选择。同一组表可用于管道、有界会话队列和 TCP。
 
+交接前发出的回复可能在交接后才到达。在[双人示例](examples/ports/handoff.md#follow-replies-after-the-cut)中，`live.json` 列出了每种送达报告可能对应的消息。运行 `koto handoff -monitor monitor.go live.json` 即可生成一个 Go 监视器，跟踪交接前发出的哪些回复仍可能到达。
+
 ## 让宿主执行端点的 I/O
 
 接收方关心的是哪些回复还可能到达，发送方关心的是何时可以复用缓冲区。即使对端已读完整条消息，I/O 运行时仍可能占用这块缓冲区。

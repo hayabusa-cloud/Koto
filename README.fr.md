@@ -303,6 +303,8 @@ Chaque opération peut être retentée deux fois. Dans `execution.roles`, on com
 
 Une autre goroutine peut prendre le relais alors que des requêtes sont encore en cours. Dans l’[exemple du tableau de score](realization/ports.md#derive-a-handoff-table), `koto trace -updates` construit une table pour l’émetteur et détermine quelles mises à jour la nouvelle goroutine doit recevoir. L’hôte choisit le [transport](realization/network.md). Les mêmes tables fonctionnent avec un tube, une file de session de capacité limitée ou une connexion TCP.
 
+Une réponse envoyée avant le passage de relais peut arriver après. Dans l’[exemple à deux joueurs](examples/ports/handoff.md#follow-replies-after-the-cut), `live.json` indique à quels messages chaque confirmation de livraison peut correspondre. Exécutez `koto handoff -monitor monitor.go live.json` pour générer un moniteur en Go qui détermine quelles réponses antérieures peuvent encore arriver.
+
 ## Relier un participant à son hôte
 
 Le destinataire doit savoir quelles réponses peuvent encore arriver. L’émetteur doit savoir quand il pourra réutiliser le tampon. Même une fois le message entièrement lu par le destinataire, le moteur d’exécution d’E/S peut encore utiliser le tampon.

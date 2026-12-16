@@ -303,6 +303,8 @@ Cada operación admite dos reintentos. En `execution.roles` figuran siete sondeo
 
 Otro trabajador puede tomar el relevo mientras hay solicitudes pendientes. En el [ejemplo del marcador](realization/ports.md#derive-a-handoff-table), `koto trace -updates` genera una tabla para el emisor e identifica las actualizaciones que necesita el nuevo trabajador. El anfitrión elige el [transporte](realization/network.md). Las mismas tablas sirven para una tubería, una cola de sesión de capacidad limitada y una conexión TCP.
 
+Una respuesta enviada antes del traspaso puede llegar después. En el [ejemplo de dos jugadores](examples/ports/handoff.md#follow-replies-after-the-cut), `live.json` indica a qué mensajes puede corresponder cada confirmación de entrega. Ejecuta `koto handoff -monitor monitor.go live.json` para generar un monitor en Go que determina qué respuestas anteriores aún pueden llegar.
+
 ## Conectar un extremo del protocolo con su anfitrión
 
 El receptor necesita saber qué respuestas pueden llegar todavía. El emisor necesita saber cuándo puede reutilizar el búfer. Aunque el destinatario ya haya leído el mensaje entero, el entorno de ejecución de E/S puede seguir usando el búfer.

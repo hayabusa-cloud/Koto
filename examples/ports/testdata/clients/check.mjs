@@ -4,6 +4,7 @@ import { Endpoint } from './client.js'
 import { Endpoint as Score } from './score.js'
 import { checkPredictions } from './predictions.mjs'
 import { checkUpdates } from './updates.mjs'
+import { checkHandoff } from './handoff.mjs'
 
 const mod = await WebAssembly.compile(readFileSync('client.wasm'))
 for (const create of [() => new Endpoint(), () => new WebAssembly.Instance(mod).exports]) {
@@ -58,6 +59,7 @@ for (let live = 0; live < 8; ++live) {
   assert.deepEqual(labels[live], views.map(view => distinct.indexOf(view)))
 }
 checkPredictions(offers, predictions)
+checkHandoff(Score, offers)
 
 // Load the worker's tables independently of the turns and sender.
 assert.equal(rows.length, 8)
