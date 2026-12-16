@@ -1,6 +1,6 @@
 # One beacon per round
 
-Two players race to claim a beacon. A player can join, leave and rejoin before claiming it. The referee awards the beacon to the first present player whose claim it accepts. A retry from the same player gets a receipt. The other player cannot collect a second award.
+Two players race to claim a beacon. Either can join, leave and rejoin while the round is open. The referee replies `Award` to the first player on the roster to claim the beacon. Until the round expires, it answers a retry from the winner with `Receipt` and a claim from the other player with `Refused`.
 
 [Referee source](referee.koto) · [Recurring roles](../../realization/roles.md)
 

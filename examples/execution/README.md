@@ -1,6 +1,6 @@
 # When a buffer can be released
 
-The endpoint owns one buffer, `payload`, and wants to release it. A request that borrowed the buffer can still be using it after a result arrives or a cancellation completes. This example checks exactly which completion lets the release proceed. [Endpoint](release.koto) · [Input events](release.json)
+A request can keep using a buffer after the caller gets a result or a cancellation completes. In this example the endpoint owns `payload` and a single request borrows it. Follow the recorded events to see which completion lets the endpoint release the buffer. [Endpoint](release.koto) · [Input events](release.json)
 
 With Go 1.27 or newer and the pinned Lean toolchain installed, run the trace from the repository root.
 
@@ -8,7 +8,7 @@ With Go 1.27 or newer and the pinned Lean toolchain installed, run the trace fro
 GOWORK=off go run ./cmd/koto trace -events examples/execution/release.json examples/execution/release.koto
 ```
 
-Request 7 borrows `payload`. The cancellation has its own request, 8. Even after request 8 completes, a completion marked `more` leaves request 7 live. The first attempt to release the buffer reports `wouldBlock`. Request 7’s terminal completion arrives before the second attempt, which succeeds. Removing that completion makes Koto reject the release because the borrower is still live.
+Request 7 borrows `payload`. Request 8 asks to cancel it. Even after request 8 completes, request 7 can still use the buffer. Its next completion carries `more`, so the first release attempt reports `wouldBlock`. After request 7’s terminal completion, the second attempt succeeds. Remove that final completion from a copy of the trace and Koto rejects the release because the borrower is still active.
 
 In the report’s `execution` object, `position` is `1`, both `source_done` and `requests_drained` are `true`, and `retired_resources` contains only `payload`. There are no live requests, residual resources or open sessions. With `max_noncommitting` set to `1`, Lean checks that two polls occurred, one of them noncommitting. Under `execution.poll_budget`, `attempt_bound` is `"2"`, `remaining_credit` is `1` and `remaining_attempt_bound` is `"0"`. Setting the limit to zero rules out the first, waiting poll. A host completion adds no retry credit. [Polling contract](../../realization/progress.md)
 

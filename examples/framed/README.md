@@ -1,8 +1,8 @@
 # A framed send with a pending release
 
-A TCP peer can finish reading a frame while the sender’s buffer is still on loan. This endpoint sends a Boolean, closes output, and releases `payload`. Its Go host encodes the Boolean as 8,193 identical bytes, so the final byte occupies a block of its own. [Koto endpoint](send.koto) · [Go host](host.go)
+A TCP peer can read a whole frame while the sender’s buffer is still on loan. The Koto endpoint sends `true`, closes the output and releases `payload`. To make the gap between delivery and release observable, the Go test host encodes `true` as 8,193 identical bytes. The last byte occupies a block of its own. [Koto endpoint](send.koto) · [Go host](host.go)
 
-The send commits when `Framed.TrySend` accepts the record, and closing output prevents another send. `release payload` calls `Return` on the receipt for that frame. The endpoint returns `true` once `Return` succeeds. The test checks the peer’s bytes and the send outcome separately.
+The send commits when `Framed.TrySend` accepts the record and hands the host a receipt. Closing the output prevents further sends. At `release payload`, the host calls `Receipt.Return` on that frame’s receipt. The endpoint returns `true` once the call succeeds.
 
 The loopback test lets the peer read the whole frame after the I/O owner has processed completions for the header and the first 8,192 payload bytes. Stopping the send at that point gives `Done=true`, `Released=false`, and `Written=8192`. A successor process asks the original owner to poll the pending release. That owner keeps the machine, host, and bytes until the final completion. Once settled, the receipt records `Written=8193` and can be returned once. An alias then observes it as closed. The test also runs the same schedule with the send allowed to drain. [Generated and handwritten senders](send_test.go) · [Successor process](owner_test.go)
 
@@ -24,7 +24,7 @@ koto verify -binding host.json -host . -target send_koto.go send.koto
 go test -race -count=1 -v .
 ```
 
-Both plans attempt the same operations against real receipts. The checks count Go allocations during the live, refused release, compare machine sizes and read the entire frame from the peer. The tests measure this polling path. Socket setup, submission, scheduling and latency have separate costs.
+The tests run the generated and handwritten senders against real receipts. They compare machine sizes, check the bytes read by the peer and count allocations while `Receipt.Return` reports `ErrWouldBlock`. The allocation measurement covers the pending release alone. Socket setup, submission, scheduling and latency have separate costs.
 
 ## Check the receipt proof
 

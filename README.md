@@ -12,15 +12,15 @@
 
 Koto is an intermediate representation language for multiplayer protocols. Each participant’s program, or *endpoint*, describes the messages it exchanges and the resources it owns.
 
-In a penalty kick, only the referee needs to know the scoring rule. The striker and keeper each send a direction and wait for the verdict. You can check the referee’s endpoint on its own, then link all three to see what each player receives.
+Suppose you’re adding penalty kicks to a game. The striker and keeper each choose a side, and the referee sends both players the result. You can check the referee’s message sequence on its own. Even before you choose a transport, you can link all three endpoints and see whether both players get the right verdict.
 
-Koto generates server and client code from the same endpoints you checked. On the server, the compiler lowers an endpoint to a Go state machine that calls your host methods directly. The [framed sender](#from-a-message-to-a-go-method) shows how those methods use the [code.hybscloud.com](https://code.hybscloud.com/) I/O runtime.
+Koto generates code for a Go server and its clients from those same endpoints. In the [framed sender](#from-a-message-to-a-go-method), a `send` becomes a direct call to a Go host method that uses the [code.hybscloud.com](https://code.hybscloud.com/) I/O runtime.
 
 [Installation](#installation) · [First round](#a-two-player-penalty-kick) · [Coding agent](#work-with-a-coding-agent) · [Code generation](#generate-server-and-client-code) · [Multiplayer examples](#multiplayer-examples) · [Go I/O](#connect-an-endpoint-to-its-host) · [Specification](#read-the-specification)
 
 ## Installation
 
-Use Go 1.27 or newer and [elan](https://lean-lang.org/install/). Put Go’s executable directory on `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). Choose one installation method.
+Use Go 1.27 or newer to build the tools and [elan](https://lean-lang.org/install/) to install Lean. Add Go’s executable directory to `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). Choose one of the two methods below.
 
 ### CLI only
 
@@ -53,7 +53,7 @@ koto link -timeout 30m examples/penalty-kick/round.json
 
 ## A two-player penalty kick
 
-The striker shoots left or right. The keeper dives left or right. Different directions mean a goal (`true`), and matching directions mean a save (`false`).
+The striker and keeper each choose a side. If they choose different sides, the striker scores (`true`). If they choose the same side, the keeper saves the shot (`false`).
 
 ### Check one role
 
@@ -72,6 +72,8 @@ return goal;
 
 Read `session` from the referee’s point of view. The two `?Bool` entries are the incoming choices. The two `!Bool` entries are the outgoing verdicts. At `end`, the referee can close the session.
 
+If you check several drafts, `export LAKE_ARTIFACT_CACHE=true` lets Lake reuse the compiled proof library between runs. Lean checks the certificate for each draft.
+
 Check the referee before writing either player. The final `-` reads from standard input, and `-json` requests a [structured report](tooling.md#machine-readable-results).
 
 ```sh
@@ -79,8 +81,6 @@ koto check -timeout 30m -json - < referee.koto
 ```
 
 Look for `result_type` set to `Bool` and `residual.HasSession` set to `false`. The referee returns a Boolean with the session closed. The `required_bindings` list tells the host which operations to supply (`recv.bool`, `send.bool`, and `close`).
-
-If you check several drafts, `export LAKE_ARTIFACT_CACHE=true` lets Lake reuse the compiled proof library between runs. Lean checks the certificate for each draft.
 
 ### Play a goal and a save
 
@@ -94,7 +94,7 @@ close;
 return goal;
 ```
 
-Export the referee and striker with `koto ir`. A `.kir` file carries the `.koto` source and a portable instruction graph. Keep the graph with its proof, for example `referee.kir` and `referee.kir.proof.lean`. The last command gives the keeper a copy of the player program with the direction reversed.
+Export the referee and striker with `koto ir`. Each `.kir` file contains the `.koto` source and a portable instruction graph. Keep it with its certificate, such as `referee.kir.proof.lean`. For the keeper, copy the player’s source and reverse the direction.
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
@@ -125,35 +125,36 @@ koto link round.json
 koto link save.json
 ```
 
-Each report shows the round in `messages`. The first two entries are the choices and the last two are the replies. Read `value.Bool` in each reply and compare it with `value.Bool` for each role in `participants`.
-
-| Lineup | Shot | Dive | Both replies | All three returns |
-| --- | --- | --- | --- | --- |
-| `round.json` | Left | Right | `true` | `true` |
-| `save.json` | Left | Left | `false` | `false` |
-
-The [scoring test](examples/penalty-kick/round_test.go) covers all four combinations. To see what the save case catches, try a copy of the referee that always awards a goal.
+Replay the save with a copy of the referee. Change only the first reply (line 5) to `send true;`.
 
 ```sh
-sed 's/shotLeft != diveLeft/true/' referee.koto > always.koto
-sed 's/referee[.]kir/always.koto/' save.json > always.json
-koto check always.koto
-koto link always.json
+sed '5s/send goal;/send true;/' referee.koto > split.koto
+sed 's/referee[.]kir/split.koto/' save.json > split.json
+koto check split.koto
+koto link split.json
 ```
 
-Both Koto commands succeed. The referee receives two Booleans and sends two Booleans, exactly as declared. On a save, however, both players now receive `true`. Comparing those replies with the expected verdict exposes the scoring error.
+The striker shoots left in all three rounds. In each report, read `value.Bool` in the last two entries of `messages`. Each player returns the reply it receives. The referee’s own return value appears in `participants`.
+
+| Lineup | Keeper dives | Striker receives | Keeper receives | Referee returns |
+| --- | --- | --- | --- | --- |
+| `round.json` | Right | `true` | `true` | `true` |
+| `save.json` | Left | `false` | `false` | `false` |
+| `split.json` | Left | `true` | `false` | `false` |
+
+All three rounds pass the protocol checks. In `split.json` the referee sends two Booleans in the right order, yet the striker hears “goal” and the keeper hears “save.” The game rule requires the replies to agree. The [scoring test](examples/penalty-kick/round_test.go) checks all four combinations of shot and dive.
 
 ### Work with a coding agent
 
-Give the agent one endpoint to edit and two outcomes to check. Ask it to read the [guide](AGENTS.md) printed by `koto guide` alongside your project instructions. In a new project without an `AGENTS.md`, you can save the guide directly.
+Give the agent one endpoint and a rule it can test at both ends of the exchange. Ask it to read your project instructions and the [guide](AGENTS.md) printed by `koto guide`. In a new project without an `AGENTS.md`, you can save the guide directly.
 
 ```sh
 koto guide > AGENTS.md
 ```
 
-> Work only on `referee.koto`. Leave both players unchanged. For a shot to the left, expect a save if the keeper dives left and a goal if the keeper dives right. Rebuild the referee’s graph and report both replies and all three return values for each case. Then generate the Go referee and the browser client for the striker.
+> Check `referee.koto` without changing either player. For a shot to the left, expect a save in `save.json` and a goal in `round.json`. Compare both replies and all three return values with the expected verdict. Show which player gets the wrong reply in `split.json`. Once the original rounds pass, generate the Go referee and the striker’s browser client.
 
-Both original lineups read `referee.kir`. After each source edit, check the referee, export its graph again, and replay both kicks.
+Both original lineups load `referee.kir`. After editing the source, rebuild that graph before replaying the two kicks. Otherwise the linker still runs the previous referee.
 
 ```sh
 koto check referee.koto
@@ -164,7 +165,7 @@ koto link save.json
 
 ## Generate server and client code
 
-Use the two graphs from `round.json`. Run `koto ir -check` to confirm that each graph and its proof still match the source. Then use `koto target` to generate the Go referee and two browser versions of the striker.
+Use the original referee and striker. Run `koto ir -check` to verify that each graph and its certificate still match the source. With `koto target`, the file extension selects the output format.
 
 ```sh
 koto ir -check -o referee.kir referee.koto
@@ -181,13 +182,13 @@ koto target -o striker.wasm striker.kir
 | Browser | Load `striker.wasm` directly or import the JavaScript compiled from `striker.ts`. Send the shot, pass the referee’s reply to the striker, and display the verdict it returns. |
 | [Native client](examples/penalty-kick/README.md#compile-the-striker-for-a-client) | Choose an output file ending in `.cs` for C# or `.hpp` for a C++17 header. |
 
-All five targets expose the same [two functions](realization/endpoint-ir.md#project-to-a-host-driven-target). The host calls `KotoOffer` to find the next action or the final value. After attempting an action, it calls `KotoNext` with the outcome. If the action would block, `committed = 0` keeps the current instruction. The host retains any partial progress for the retry.
+All five targets expose the same [two functions](realization/endpoint-ir.md#project-to-a-host-driven-target). Start at instruction 0. Call `KotoOffer` to read the next action or the final value. After attempting an action, pass its outcome to `KotoNext` to get the next instruction address. If I/O would block, `committed = 0` keeps the address unchanged. The host keeps track of any bytes already transferred.
 
-For a Go server with a concrete host, `koto compile` can generate a `Step` method that calls the host directly. In the [framed sender](#from-a-message-to-a-go-method), those calls send one frame through `code.hybscloud.com/urex`, close the output, and release the buffer. [Install the host runtime](AGENTS.md#install-the-host-runtime) · [Go I/O packages](https://code.hybscloud.com/)
+On a Go server, you can bind actions to host methods at compile time. `koto compile` generates a `Step` method that calls them directly. The [framed sender](#from-a-message-to-a-go-method) uses `code.hybscloud.com/urex` to send one frame, close the output and release the buffer. [Install the host runtime](AGENTS.md#install-the-host-runtime) · [Go I/O packages](https://code.hybscloud.com/)
 
 ## Multiplayer examples
 
-Run these examples from the root of a Koto checkout with the [CLI built from the same source](#from-source). [Tooling guide](tooling.md) · [Example index](examples/INDEX.md)
+Return to the [repository root](#from-source) and use the CLI built from that checkout. Continue the penalty kick as a series, [replace a player mid-round](#change-a-player-during-a-round), or [link a 15-participant lobby](#link-a-multiplayer-lobby). [Tooling guide](tooling.md) · [Example index](examples/INDEX.md)
 
 ### Play a series of kicks
 
@@ -302,9 +303,9 @@ Each action allows two retries. In `execution.roles`, the player reports seven p
 
 ## Connect an endpoint to its host
 
-Run the examples from the [repository root](#from-source). Choose an [in-memory host](#check-a-program), a [recorded exchange](#check-an-execution-trace), or a [TCP sender on `urex`](#run-the-sender-on-urex).
+The receiver needs to know which replies can still arrive. The sender needs to know when it can reuse the buffer. Even after the peer reads the whole message, the I/O runtime may still hold the bytes.
 
-The host drives each I/O operation. Closing the session ends the conversation. Reusing the buffer is safe only when the last operation using it has finished.
+Run the examples from the [repository root](#from-source). Choose an [in-memory host](#check-a-program), a [recorded exchange](#check-an-execution-trace), or a [TCP sender on `urex`](#run-the-sender-on-urex).
 
 ### Check a program
 
@@ -391,7 +392,7 @@ In `["release",0,3]`, `0` identifies `payload` and `3` is the next address on su
 
 ### Run the sender on urex
 
-The Go host in this [sender test](#from-a-message-to-a-go-method) deliberately encodes `true` as 8,193 bytes. The first 8,192 fill one block. The last byte occupies a second block. This lets the test pause before the runtime processes the final completion.
+The host in the [sender test](examples/framed/send_test.go) deliberately encodes `true` as 8,193 bytes. The first 8,192 fill one block. The last byte occupies a second block, so the test can pause before the runtime processes the final completion.
 
 Run the following from the repository root on Linux 6.18 or newer with `io_uring` enabled. Standard Go and a C compiler for the race detector are sufficient. Atomix Go is optional.
 

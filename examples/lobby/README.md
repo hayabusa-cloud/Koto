@@ -1,10 +1,12 @@
 # Multiplayer ready check
 
-Eight players vote on whether to start a game. Six tables collect votes in pairs and pass them up to a referee. The decision then travels back down the same tree. All fifteen participants return the same Boolean after fourteen votes go up and fourteen replies come back. [Unanimous room](unanimous.json) · [One player away](split.json) · [Room with inferred peers](inferred.json)
+Eight players vote on whether to start a game. Six tables combine pairs of votes and pass the results up to a referee. The decision travels back down the same tree. After 14 votes and 14 replies, all 15 participants return the same Boolean. [Unanimous room](unanimous.json) · [One player away](split.json) · [Room with inferred peers](inferred.json)
 
 Four endpoint programs make up the room. A ready player votes `true` and an away player votes `false`. Each table sends `left && right` upstream and waits for the final decision. The referee computes `let ready = left && right;` once, sends that value to both children, and returns it. Koto compiles each program to a Go machine. [Ready player](ready/role.koto) · [Away player](away/role.koto) · [Table](table/role.koto) · [Referee](referee/role.koto)
 
-The default host runs the participants concurrently over one `net.Pipe` per edge and sends one byte per Boolean. Each participant owns a ballot buffer until its session closes. The host uses `tempo.Both` to track session progress and ballot lifetime, and `cove` to check both before exchanging a ballot or releasing the buffer. The application vendors its runtime packages and their licenses. [Host](wire/port.go) · [Module versions](go.mod)
+The default host runs the participants concurrently over one `net.Pipe` per edge and sends one byte per Boolean. Each participant closes its session before releasing its ballot buffer. The host uses `tempo.Both` to track session progress and ballot lifetime, and `cove` to check both before exchanging a ballot or releasing the buffer. The application vendors its runtime packages and their licenses. [Host](wire/port.go) · [Module versions](go.mod)
+
+[Run a vote](#run) · [Change the referee](#revise-the-referee-during-a-round) · [Move a queue slot](#moving-a-queue-slot) · [Review a ballot](#reviewing-a-pending-ballot) · [Repeat a review](#recurring-reviews) · [Run all checks](#reproduce-acceptance)
 
 ## Run
 

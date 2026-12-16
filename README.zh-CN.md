@@ -10,17 +10,17 @@
 
 [English](README.md) | **简体中文** | [Español](README.es.md) | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Koto 是一种用于描述多人游戏协议的中间表示语言。每个参与者都有自己的程序，称为「端点」。端点描述这个参与者收发的消息和拥有的资源。
+Koto 是一种描述多人游戏协议的中间表示语言。每个参与者都有一段自己的程序，称为「端点」，用来描述它收发的消息和拥有的资源。
 
-以点球为例，只有裁判需要知道如何判定进球。射手和守门员各自发送选择的方向，等裁判公布结果。你可以先单独检查裁判的端点，再把三个端点链接起来，看看两名球员各自收到了什么。
+假设你正在给游戏加入点球玩法。射手选择射门方向，守门员选择扑救方向，裁判把结果告诉双方。你可以先单独检查裁判收发消息的顺序，再把三个端点链接起来，看看双方收到的判定是否都正确。这时还不需要选定传输方式。
 
-Koto 用检查过的端点生成服务端和客户端代码。在服务端，编译器把端点转换成 Go 状态机，直接调用你提供的宿主方法。[帧发送示例](#从消息到-go-方法)展示了这些方法如何使用 [code.hybscloud.com](https://code.hybscloud.com/) 的 I/O 运行时。
+检查过的端点可以直接用于生成 Go 服务端和客户端代码。[帧发送示例](#从消息到-go-方法)从一条 `send` 指令出发，展示编译器生成的 Go 状态机如何直接调用宿主方法，由宿主通过 [code.hybscloud.com](https://code.hybscloud.com/) 的 I/O 运行时发送数据。
 
 [安装](#安装) · [第一轮](#双人点球) · [编程智能体](#让编程智能体使用-koto) · [生成代码](#生成服务端和客户端代码) · [多人游戏示例](#多人游戏示例) · [Go I/O](#让宿主执行端点的-io) · [语言规范](#阅读语言规范)
 
 ## 安装
 
-请准备 Go 1.27 或更高版本和 [elan](https://lean-lang.org/install/)。把 Go 安装可执行文件的目录加入 `PATH`（由 `GOBIN` 指定，默认为 `$(go env GOPATH)/bin`）。以下两种安装方式任选其一。
+使用 Go 1.27 或更高版本构建工具，用 [elan](https://lean-lang.org/install/) 安装 Lean。把 Go 安装可执行文件的目录（`GOBIN`，默认为 `$(go env GOPATH)/bin`）加入 `PATH`。以下两种安装方式任选其一。
 
 ### 只安装命令行工具
 
@@ -53,7 +53,7 @@ koto link -timeout 30m examples/penalty-kick/round.json
 
 ## 双人点球
 
-射手选择向左或向右射门，守门员也选择向左或向右扑救。方向不同就进球（`true`），方向相同就扑出（`false`）。
+射手和守门员各选一个方向。方向不同就进球（`true`），方向相同就扑出（`false`）。
 
 ### 先检查一个角色
 
@@ -72,6 +72,8 @@ return goal;
 
 从裁判的角度读 `session`。前两个 `?Bool` 表示接收两名球员的选择，接下来的两个 `!Bool` 表示分别发送判定结果。到达 `end` 后，裁判就可以关闭会话。
 
+反复修改端点时，可以在当前终端执行 `export LAKE_ARTIFACT_CACHE=true`，让 Lake 复用已编译的证明库。每改一稿，Lean 都会检查这一稿的证书。
+
 还没写两名球员的程序，就可以先检查裁判。末尾的 `-` 表示从标准输入读取源码，`-json` 用于获取[结构化报告](tooling.md#machine-readable-results)。
 
 ```sh
@@ -79,8 +81,6 @@ koto check -timeout 30m -json - < referee.koto
 ```
 
 报告中，`result_type` 为 `Bool`，`residual.HasSession` 为 `false`。这说明裁判返回布尔值时已经关闭了会话。`required_bindings` 列出宿主需要提供的操作（`recv.bool`、`send.bool` 和 `close`）。
-
-反复修改端点时，可以在当前终端执行 `export LAKE_ARTIFACT_CACHE=true`，让 Lake 复用已编译的证明库。每改一稿，Lean 都会检查这一稿的证书。
 
 ### 分别试踢进球和扑救
 
@@ -94,7 +94,7 @@ close;
 return goal;
 ```
 
-用 `koto ir` 导出裁判和射手的程序。每个 `.kir` 文件都包含 `.koto` 源码和可移植的指令图。请把指令图和对应的证明放在一起，例如 `referee.kir` 和 `referee.kir.proof.lean`。最后一条命令为守门员复制一份球员程序，把方向改为右边。
+用 `koto ir` 导出裁判和射手的程序。每个 `.kir` 文件都包含 `.koto` 源码和可移植的指令图，请连同对应的证书一起保存，例如 `referee.kir.proof.lean`。守门员沿用球员的程序，只需复制源码，改成向右扑救。
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
@@ -125,35 +125,36 @@ koto link round.json
 koto link save.json
 ```
 
-每份报告的 `messages` 都按顺序列出本轮消息。前两条是球员的选择，后两条是裁判的回复。把两条回复中的 `value.Bool` 与 `participants` 中三个角色各自的 `value.Bool` 对照起来看。
-
-| 配置 | 射门 | 扑救 | 双方收到的判定 | 三个程序的返回值 |
-| --- | --- | --- | --- | --- |
-| `round.json` | 左 | 右 | `true` | `true` |
-| `save.json` | 左 | 左 | `false` | `false` |
-
-[判定测试](examples/penalty-kick/round_test.go)覆盖了四种方向组合。要看扑救这一例能发现什么问题，可以复制一份裁判程序，让它每次都判进球。
+现在让两名球员收到不同的判定。复制一份裁判程序，把第 5 行发给射手的回复改为 `send true;`，再用这份副本重放扑救的那一球。
 
 ```sh
-sed 's/shotLeft != diveLeft/true/' referee.koto > always.koto
-sed 's/referee[.]kir/always.koto/' save.json > always.json
-koto check always.koto
-koto link always.json
+sed '5s/send goal;/send true;/' referee.koto > split.koto
+sed 's/referee[.]kir/split.koto/' save.json > split.json
+koto check split.koto
+koto link split.json
 ```
 
-两条 Koto 命令都会成功。裁判确实按声明接收了两个布尔值，又发送了两个布尔值。可守门员明明扑出了球，最后两条消息却都是 `true`。要判断结果是否正确，还得看比赛规则。
+三轮中射手都向左射门。查看每份报告中 `messages` 最后两项的 `value.Bool`，就能看到两名球员分别收到的判定。球员直接返回收到的判定，裁判自己的返回值可以在 `participants` 中查到。
+
+| 配置 | 扑救方向 | 射手收到 | 守门员收到 | 裁判返回 |
+| --- | --- | --- | --- | --- |
+| `round.json` | 右 | `true` | `true` | `true` |
+| `save.json` | 左 | `false` | `false` | `false` |
+| `split.json` | 左 | `true` | `false` | `false` |
+
+三轮都能通过协议检查。`split.json` 中的裁判确实按顺序发送了两个布尔值，但射手收到的判定是进球，守门员收到的却是扑救成功。两条回复必须一致，这是计分规则的要求。[计分测试](examples/penalty-kick/round_test.go)覆盖了射门与扑救方向的全部四种组合。
 
 ### 让编程智能体使用 Koto
 
-只让编程智能体修改一个端点，给它两种需要验证的结果。让它阅读项目说明和 `koto guide` 输出的[指南](AGENTS.md)。如果新项目还没有 `AGENTS.md`，可以直接保存这份指南。
+让编程智能体专注于一个端点，并给出一条能从收发双方验证的规则。请它阅读项目说明和 `koto guide` 输出的[指南](AGENTS.md)。如果新项目还没有 `AGENTS.md`，可以直接保存这份指南。
 
 ```sh
 koto guide > AGENTS.md
 ```
 
-> 只修改 `referee.koto`，保留两名球员的程序。射手向左射门时，守门员向左扑应当扑出，向右扑应当进球。重新导出裁判的指令图，分别列出两种情况下裁判的两条回复和三个角色的返回值。最后生成裁判的 Go 代码和射手的浏览器端代码。
+> 检查 `referee.koto`，保持两名球员的程序不变。射手向左射门时，`save.json` 应当扑出，`round.json` 应当进球。逐一核对两条回复和三个角色的返回值是否符合预期。指出 `split.json` 中哪名球员收到了错误判定。原来的两轮都通过后，生成裁判的 Go 代码和射手的浏览器客户端。
 
-最初的两份配置都读取 `referee.kir`。每次编辑源码后，先检查裁判的程序，重新导出指令图，再回放两次点球。
+原来的两份配置都加载 `referee.kir`。修改源码后要先重新导出指令图，再重放两轮点球，否则链接器仍会使用修改前的裁判程序。
 
 ```sh
 koto check referee.koto
@@ -164,7 +165,7 @@ koto link save.json
 
 ## 生成服务端和客户端代码
 
-继续使用 `round.json` 中的两份指令图。先用 `koto ir -check` 对照当前源码核对指令图及其证明，再用 `koto target` 生成裁判的 Go 代码和射手的两个浏览器版本。
+接下来用原来的裁判和射手生成代码。先用 `koto ir -check` 对照当前源码核对指令图和证书。运行 `koto target` 时，输出文件的扩展名决定目标语言或二进制格式。
 
 ```sh
 koto ir -check -o referee.kir referee.koto
@@ -181,13 +182,13 @@ koto target -o striker.wasm striker.kir
 | 浏览器 | 直接加载 `striker.wasm`，或导入由 `striker.ts` 编译出的 JavaScript。发出射门方向，把裁判的回复传给射手程序，再显示程序返回的判定。 |
 | [原生客户端](examples/penalty-kick/README.md#compile-the-striker-for-a-client) | 输出文件名以 `.cs` 结尾时生成 C# 源码，以 `.hpp` 结尾时生成 C++17 头文件。 |
 
-五种编译目标都提供相同的[两个函数](realization/endpoint-ir.md#project-to-a-host-driven-target)。宿主调用 `KotoOffer` 获取下一步操作或最终返回值。尝试执行操作后，宿主将结果传给 `KotoNext`。如果操作会阻塞，传入 `committed = 0` 即可停在当前指令。宿主保留已经完成的部分，重试时从那里继续。
+五种目标都提供相同的[两个函数](realization/endpoint-ir.md#project-to-a-host-driven-target)。从指令地址 0 开始，调用 `KotoOffer` 读取下一步操作或最终返回值。尝试执行操作后，把结果传给 `KotoNext`，得到下一条指令的地址。如果 I/O 会阻塞，传入 `committed = 0` 就会停在原地址。已经传输了多少字节，由宿主记录。
 
-如果 Go 服务端已有具体的宿主实现，`koto compile` 可以生成直接调用宿主方法的 `Step`。[帧发送示例](#从消息到-go-方法)通过这些方法调用 `code.hybscloud.com/urex`，发送一帧数据，关闭输出，再释放缓冲区。[安装宿主运行时](AGENTS.md#install-the-host-runtime) · [Go I/O 软件包](https://code.hybscloud.com/)
+在 Go 服务端，可以在编译时把操作绑定到宿主方法。`koto compile` 生成的 `Step` 方法会直接调用这些方法。[帧发送示例](#从消息到-go-方法)用 `code.hybscloud.com/urex` 发送一帧数据、关闭输出，再释放缓冲区。[安装宿主运行时](AGENTS.md#install-the-host-runtime) · [Go I/O 软件包](https://code.hybscloud.com/)
 
 ## 多人游戏示例
 
-在 Koto 仓库根目录运行以下示例，请使用[从同一份源码构建的命令行工具](#从源码安装)。[工具指南](tooling.md) · [示例索引](examples/INDEX.md)
+回到[仓库根目录](#从源码安装)，使用从这份源码构建的命令行工具。你可以连续踢几轮点球、[在一轮中切换球员程序](#在一轮游戏中切换球员程序)，或[连接有 15 个参与者的游戏大厅](#连接多人游戏大厅)。[工具指南](tooling.md) · [示例索引](examples/INDEX.md)
 
 ### 连续踢点球
 
@@ -302,9 +303,9 @@ koto link -protocol -max-noncommitting 2 \
 
 ## 让宿主执行端点的 I/O
 
-请从[仓库根目录](#从源码安装)运行以下示例。可以使用[内存中的宿主](#检查程序)、[回放通信记录](#检查执行轨迹)，或运行[基于 `urex` 的 TCP 发送端](#在-urex-上运行发送端)。
+接收方关心的是哪些回复还可能到达，发送方关心的是何时可以复用缓冲区。即使对端已读完整条消息，I/O 运行时仍可能占用这块缓冲区。
 
-每次 I/O 都由宿主驱动。会话关闭，消息交换就结束了。只有当最后一个使用缓冲区的操作完成后，才能安全地复用它。
+请从[仓库根目录](#从源码安装)运行以下示例。可以使用[内存中的宿主](#检查程序)、[回放通信记录](#检查执行轨迹)，或运行[基于 `urex` 的 TCP 发送端](#在-urex-上运行发送端)。
 
 ### 检查程序
 
@@ -391,7 +392,7 @@ return true;
 
 ### 在 urex 上运行发送端
 
-在[发送端测试](#从消息到-go-方法)中，Go 宿主特意用 8,193 个字节表示 `true`。前 8,192 个字节正好填满第一个块，最后一个字节单独占用第二个块。这样就能在运行时处理最后一条完成通知前暂停测试。
+在[发送端测试](examples/framed/send_test.go)中，宿主特意用 8,193 个字节表示 `true`。前 8,192 个字节填满第一块，最后一个字节单独占用第二块。这样，测试就能在运行时处理最后一条完成通知前暂停。
 
 请在启用了 `io_uring` 的 Linux 6.18 或更高版本上，从仓库根目录执行以下命令。标准 Go 即可，竞态检测需要 C 编译器。也可以选用 Atomix Go。
 

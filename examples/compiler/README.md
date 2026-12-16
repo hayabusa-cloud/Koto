@@ -1,6 +1,6 @@
 # A four-action exchange in Go
 
-A worker sends a Boolean and waits for an acknowledgment. It can then close its session and release its buffer. Koto compiles the four actions into calls to methods on a Go host. The example runs that code and a handwritten version through the same sequence of polls. [Endpoint](exchange.koto) · [Method bindings](host.json) · [In-memory host](exchange/host.go)
+A worker sends a Boolean, waits for an acknowledgment and closes the session. It still owns the buffer and must release it. Koto compiles all four actions into direct calls to Go host methods. The tests run the generated and handwritten versions on the same polling schedule. [Endpoint](exchange.koto) · [Method bindings](host.json) · [In-memory host](exchange/host.go)
 
 ## Run
 

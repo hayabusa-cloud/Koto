@@ -1,6 +1,6 @@
 # Echo a Boolean
 
-The endpoint receives a Boolean, sends the same value back, closes its session, releases its buffer, and returns the value it received. Its Go host supplies replies in memory, so you can exercise either branch on demand. The execution trace supplies the I/O events used to check the buffer loan. [Echo source](echo.koto) · [Go host](host.go) · [Trace](trace.json)
+A receive can take several polls. The first poll in this trace reports `wouldBlock` with a placeholder value of `true`. The next succeeds with `false`. Only the successful receive determines the branch, so the endpoint echoes `false`, closes the session, releases its buffer and returns `false`. The in-memory Go host lets you exercise both branches. [Echo source](echo.koto) · [Go host](host.go) · [Trace](trace.json)
 
 From the repository root, use the pinned Lean toolchain to check the endpoint, compile it for the example host, and replay the recorded replies.
 
@@ -21,7 +21,7 @@ The generated Go machine remembers the chosen branch in its program counter. Its
 
 The tests compare each poll with a handwritten implementation. They cover a completed receive of each Boolean, a pending receive with nonzero progress and an invalid placeholder, and another poll after return. The allocation test measures zero heap allocations for both paths. The four-action exchange has a separate test that compares compiled instructions. [Handwritten echo](direct.go) · [Object-code comparison](../compiler/README.md#reproduce-cost-checks)
 
-In the example trace, a pending receive carries a `true` placeholder. The next poll actually receives `false`, so the endpoint echoes and returns `false`. The buffer stays on loan through the reported result, the cancellation request, and a nonterminal completion. The target request’s terminal completion permits release. The `koto/execution/2` report records the graph position, return value, live requests, and conditional polling budget. The host supplies the values and identifies terminal completions. Specialization allows up to 4,096 distinct residual nodes. [Trace](trace.json) · [Semantics and proof scope](../../realization/branching.md)
+The buffer stays on loan through the reported result, the cancellation request and a nonterminal completion. The host supplies the values and identifies the terminal completion that permits release. The `koto/execution/2` report records the graph position, return value, live requests and conditional polling budget. Specialization allows up to 4,096 distinct residual nodes. [Trace](trace.json) · [Semantics and proof scope](../../realization/branching.md)
 
 ## Portable image
 
