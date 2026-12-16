@@ -1,6 +1,8 @@
 # Portable endpoint IR
 
-A `.kir` file carries the local endpoint source and a finite graph of closed instructions. An agent can produce the graph, choose its addresses and share equal continuations. Koto checks it against the source contract before compiling it. The file and its Lean companion travel without the original source file, the binding or the Go host. [Example image](../examples/branching/echo.kir) · [Example proof](../examples/branching/echo.kir.proof.lean)
+A `koto/ir/1` image carries the local endpoint source and a finite graph of closed instructions in a `.kir` file. An agent can produce the graph, choose its addresses and share equal continuations. Koto checks it against the source contract before compiling it. The file and its Lean companion travel without the original source file, the binding or the Go host. [Example image](../examples/branching/echo.kir) · [Example proof](../examples/branching/echo.kir.proof.lean)
+
+[Finite protocols](ports.md#replay-a-protocol-image) also use `.kir`. Their `koto/protocol/1` images have a canonical encoding and a separate reader.
 
 ## Export and replay
 

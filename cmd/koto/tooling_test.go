@@ -123,6 +123,27 @@ func TestToolingWithoutToolchains(t *testing.T) {
 	if out, diagnostic, err := run(source, "fmt", "-"); err != nil || out != want || diagnostic != "" {
 		t.Fatalf("stdin formatting: %v; %q; %s", err, out, diagnostic)
 	}
+	draft := "protocol Vote {type Ballot=(ready:Bool);send Ballot(());close;return ();}"
+	formatted := "protocol Vote {\n  type Ballot = (ready: Bool);\n  send Ballot(());\n  close;\n  return ();\n}\n"
+	if out, diagnostic, err := run(draft, "fmt", "-"); err != nil || out != formatted || diagnostic != "" {
+		t.Fatalf("protocol formatting: %v; %q; %s", err, out, diagnostic)
+	}
+	if _, diagnostic, err := run(formatted, "check", "-"); err == nil || !strings.Contains(diagnostic, `field "ready" expects Bool`) {
+		t.Fatalf("protocol type check: %v; %s", err, diagnostic)
+	}
+	vote := filepath.Join(t.TempDir(), "vote.koto")
+	if err := os.WriteFile(vote, []byte("protocol Vote {resource buffer packet;close;return ();}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out, diagnostic, err := run("", "fmt", "-w", vote); err != nil || out != "" || diagnostic != "" {
+		t.Fatalf("protocol file formatting: %v; %q; %s", err, out, diagnostic)
+	}
+	if contents, err := os.ReadFile(vote); err != nil || string(contents) != "protocol Vote {\n  resource buffer packet;\n  close;\n  return ();\n}\n" {
+		t.Fatalf("formatted protocol: %v; %q", err, contents)
+	}
+	if _, diagnostic, err := run("", "check", vote); err == nil || !strings.Contains(diagnostic, "still owns 1 resources") {
+		t.Fatalf("protocol ownership check: %v; %s", err, diagnostic)
+	}
 	if out, diagnostic, err := run(" \r\n[]", "check", "-json", "-"); err == nil || out != "" || !strings.Contains(diagnostic, "-: expected one koto/ir/1 image") {
 		t.Fatalf("malformed image on stdin: %v; %q; %s", err, out, diagnostic)
 	}

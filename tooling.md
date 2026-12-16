@@ -137,7 +137,7 @@ Successful commands write their reports to standard output. Errors produce a dia
 
 ## Formatting
 
-`fmt` emits one statement per line, normalizes whitespace and preserves comment contents and token order. It needs a complete parse. While editing a [recurring role](realization/roles.md#source-forms), you can format a turn before its sends and receives match the session declaration. Run `check` to validate the types, session order, resource obligations and Lean certificate.
+`fmt` emits one statement per line, normalizes whitespace and preserves comment contents and token order. It needs a complete parse. You can format a [finite protocol](realization/ports.md) while a message type is unresolved or a buffer still needs a release. In a [recurring role](realization/roles.md#source-forms), you can format a turn before its sends and receives match the session declaration. Run `check` to validate the types, session order, resource obligations and Lean certificate.
 
 The default writes only standard output. `-w` replaces a regular file after formatting succeeds, preserves its permission bits, and rejects symlinks. `-check` writes nothing and fails when a change is needed. These modes are mutually exclusive; `-w` cannot consume standard input. Syntax errors leave the source unchanged. Formatting changes source bytes, so previously compiled evidence must be regenerated even when meaning is preserved.
 
@@ -149,7 +149,8 @@ Read the top-level `format` before decoding a report. The same endpoint can prod
 | --- | --- | --- | --- |
 | Finite sequence (`F_seq` source) | `koto/check/1` | `koto/F_seq/1` | `koto/execution/1` |
 | Finite branching (`F_branch` source) | `koto/check/2` | `koto/F_branch/3` | `koto/execution/2` |
-| Any finite endpoint image (`.kir`) | `koto/check/2` | `koto/ir-go/1` | `koto/execution/2` |
+| Sequence or branching graph (`koto/ir/1` image) | `koto/check/2` | `koto/ir-go/1` | `koto/execution/2` |
+| Finite protocol (source or image) | `koto/protocol/1` | `koto/protocol-go/1` | `koto/protocol-trace/1` |
 | Recurring role (source or image) | `koto/check-role/1` | `koto/role-go/1` | Unsupported |
 
 For example, the [exchange](examples/compiler/exchange.koto) has four actions. Export it and check the image to see how the same work appears as five graph instructions. The fifth instruction returns the result.
@@ -163,17 +164,22 @@ koto check -json - < "$out/exchange.kir"
 
 ### Reading a check report
 
-`check -json` writes a success record only after the frontend and Lean checks pass. Each check uses a fresh workspace and runs the proof library’s axiom audit. Lake can reuse compiled modules from its local artifact cache. The command saves no artifacts. All three formats identify the input (`source`, `source_sha256`), required operations (`required_bindings`), proof inputs and certificate (`proof`), checked claims and assumptions.
+`check -json` writes a success record only after the frontend and Lean checks pass. Each check uses a fresh workspace and runs the proof library’s axiom audit. Lake can reuse compiled modules from its local artifact cache. The command saves no artifacts. Each format identifies the input (`source`, `source_sha256`), required operations (`required_bindings`), proof inputs and certificate (`proof`), checked claims and assumptions. For an image, the input digest covers the entire `.kir` file.
 
 - `koto/check/1` gives the action count in `actions` and the constant return value in `result`. Read `result.Bool` only when `result.Type` is `Bool`.
 - `koto/check/2` gives `fragment: F_branch`, `graph_nodes` including returns, and `result_type` (`Unit` or `Bool`). The result may depend on replies. The conditional poll bound uses the maximum path length and assumes a bound on noncommitting replies. [Branching](realization/branching.md)
+- `koto/protocol/1` gives the normalized `interface`, the number of host actions in `actions` and the declared `result_type`. Each binding key appears once in sorted order. For example, the [court](examples/ports/court.koto) sends a move using a buffer, so the host must bind `send.Move.packet`. The final return is local.
 - `koto/check-role/1` gives the role name, `reachable_entries`, `graph_nodes` and `retained_resources`. Read `wire_fields` for the message layout and `wire_actions_per_turn` for its bit count. The [Beacon referee](examples/beacon/referee.koto) receives one three-bit event and sends one two-bit reply, so each turn has five wire actions. [Recurring roles](realization/roles.md#checking-a-cycle)
 
-Both finite formats report outstanding obligations in `residual`. Each entry in `Resources` has a `Kind`, `Name` and declaration-order `ID`. Each entry in `Session` has a `Send` direction and a `Type`. An empty list may encode as `null`. If no messages remain, `HasSession` distinguishes an owned `end` endpoint from a closed or absent session.
+Finite endpoints report outstanding obligations in `residual`. Each entry in `Resources` has a `Kind`, `Name` and declaration-order `ID`. Each entry in `Session` has a `Send` direction and a `Type`. An empty list may encode as `null`. If no messages remain, `HasSession` distinguishes an owned `end` endpoint from a closed or absent session. A finite protocol must close and account for every slot before returning, so its terminal residual is empty.
 
 ### Reading a trace
 
-Read `execution.source_done` to see whether the endpoint returned and `execution.requests_drained` to see whether all admitted requests finished. The [trace checker](realization/execution.md#acceptance-and-output) checks only the reported prefix, its loans and any supplied polling budget. The host supplies the events and remains responsible for future I/O.
+For `koto/execution/1` and `koto/execution/2`, read `execution.source_done` to see whether the endpoint returned and `execution.requests_drained` to see whether all admitted requests finished.
+
+For `koto/protocol-trace/1`, read the top-level fields. The presence of `returned` means the endpoint returned, even when the rank is zero. Check `live_requests` separately for outstanding I/O. An empty list or `null` means no requests remain. With [`-updates`](realization/ports.md#derive-a-handoff-table), the same report also includes `updates` and `updates_sha256`.
+
+The [trace checker](realization/execution.md#acceptance-and-output) checks only the reported prefix, its loans and any supplied polling budget. The host supplies the events and remains responsible for future I/O.
 
 ### Checking the toolchain
 

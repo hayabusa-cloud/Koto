@@ -2,6 +2,8 @@
 
 [Execution.lean](../Proof/Execution.lean) and [BranchExecution.lean](../Proof/BranchExecution.lean) couple sequencing and branching source machines with the [request-lifetime ledger](lifetime.md). The command `koto trace -events trace.json source.koto` checks a reported finite execution against both models and submits its exact final state to a fresh Lean build. It does not run the host or capture events automatically.
 
+For a source beginning with `protocol` or its `koto/protocol/1` image, see [Replay one participant](ports.md#replay-one-participant). That command writes a [`koto/protocol-trace/1` report](../tooling.md#reading-a-trace) with the return rank and live requests at the top level.
+
 ## Coupled Contract
 
 An execution state contains a `Sequence.Config` or `Branch.Config` and a `Lifetime.State`. Host events leave the source unchanged. Admission requires every declared loan to be backed by current source authority. A successful source action advances the source; a successful `release` also retires the resource in the ledger. Host events cannot independently release source authority. Noncommitting observations retain both states, including when their progress is nonzero. Replay starts at source entry with an empty request ledger. Importing a mid-execution checkpoint is outside this trace format.
@@ -77,7 +79,7 @@ For `recv Bool as name`, a successful poll requires a Boolean `value`:
 
 A noncommitting poll of that action may include a placeholder `value`; it is ignored and cannot change the branch or binding. All other actions and host events forbid `value`. Unit bindings have no Boolean payload. Discarded Bool receives omit it. Later send values and returns follow the checked source and received values. See the [branching example](../examples/branching/README.md).
 
-A branching source or any finite `.kir` image produces `koto/execution/2`. Its `execution` object includes `fragment: F_branch`. The `position` field is the zero-based graph instruction address, which can differ from the number of successful polls. Polling-budget errors use this same address. `returned` appears only at source completion and contains the exact `Unit` or `Bool` value. Lean checks source execution, graph execution, final residuals, the loan ledger and completion flags. The optional polling budget uses maximum remaining path length.
+Koto writes `koto/execution/2` for branching source and for finite graphs in `koto/ir/1` format, including exported sequences. Its `execution` object includes `fragment: F_branch`. The `position` field is the zero-based graph instruction address, which can differ from the number of successful polls. Polling-budget errors use this same address. `returned` appears only at source completion and contains the exact `Unit` or `Bool` value. Lean checks source execution, graph execution, final residuals, the loan ledger and completion flags. The optional polling budget uses maximum remaining path length.
 
 Each poll records one source action attempt, with the expected action inferred from the checked source and current position. Terminal machine polls, which make no host call, are omitted. A poll after the source has returned is rejected; host completions may still follow. An unsuccessful release poll does not retire the resource. A successful release with a live borrower reports the one-based event index and blocking key.
 

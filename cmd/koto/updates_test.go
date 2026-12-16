@@ -52,9 +52,13 @@ func TestProtocolUpdates(t *testing.T) {
 			t.Fatal(err)
 		}
 		var report struct {
-			Spec    string `json:"updates_sha256"`
-			Proof   verify.Evidence
-			Updates struct {
+			Format   string
+			Source   string `json:"source_sha256"`
+			Spec     string `json:"updates_sha256"`
+			Returned *uint32
+			Live     []trace.Key `json:"live_requests"`
+			Proof    verify.Evidence
+			Updates  struct {
 				Feasible    *bool
 				Needed      []trace.Key
 				Full, Cells []int
@@ -64,9 +68,12 @@ func TestProtocolUpdates(t *testing.T) {
 				}
 			}
 		}
-		if err := json.Unmarshal(out, &report); err != nil || report.Spec != verify.Digest(data) ||
-			report.Proof.CertificateSHA256 != verify.Digest(cert) {
+		if err := json.Unmarshal(out, &report); err != nil || report.Format != "koto/protocol-trace/1" || report.Spec != verify.Digest(data) ||
+			report.Source != verify.Digest(input) || report.Proof.CertificateSHA256 != verify.Digest(cert) {
 			t.Fatalf("wrong proof identity: %v\n%s", err, out)
+		}
+		if report.Returned != nil || len(report.Live) != 1 || report.Live[0] != (trace.Key{Token: 4, Generation: 3}) {
+			t.Fatalf("wrong pending request: %s", out)
 		}
 		u := report.Updates
 		if u.Feasible == nil || *u.Feasible != feasible || len(u.Needed) != 1 ||

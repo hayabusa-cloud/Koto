@@ -10,12 +10,12 @@ import (
 )
 
 // Format normalizes source whitespace while preserving comments and token order.
-// Protocols elaborate while parsing. Other fragments only check syntax.
+// It checks syntax only, so a draft can still have unresolved obligations.
 func Format(name string, source []byte) ([]byte, error) {
 	input := newParser(name, bytes.NewReader(source))
 	role := input.text == "role" || input.text == "protocol"
 	if input.text == "protocol" {
-		if _, err := parseProtocol(input); err != nil {
+		if _, err := parseProtocolSyntax(input); err != nil {
 			return nil, err
 		}
 	} else if role {

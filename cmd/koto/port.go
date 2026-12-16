@@ -55,31 +55,28 @@ func tracePort(ctx context.Context, p *lang.Protocol, input []byte, source, even
 		}
 	}
 	return writeJSON(struct {
+		Format string `json:"format"`
 		trace.PortResult
 		SourceSHA256  string          `json:"source_sha256"`
 		TraceSHA256   string          `json:"trace_sha256"`
 		UpdatesSHA256 string          `json:"updates_sha256,omitempty"`
 		Updates       json.RawMessage `json:"updates,omitempty"`
 		Proof         verify.Evidence `json:"proof"`
-	}{r, verify.Digest(input), verify.Digest(data), digest, tables, proof})
+	}{"koto/protocol-trace/1", r, verify.Digest(input), verify.Digest(data), digest, tables, proof})
 }
 
 func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindingPath string, data []byte, check, jsonReport bool) error {
-	image := p.Image()
 	switch cmd {
 	case "ir", "check":
-		cert := p.Certificate(image)
+		image := p.Image()
+		cert := p.ImageCertificate(image)
 		proof, err := verify.CheckImageSource(ctx, cert, image, []byte(p.Source))
 		if err != nil {
 			return err
 		}
 		if cmd == "check" {
 			if jsonReport {
-				return writeJSON(struct {
-					Format    string          `json:"format"`
-					Interface *lang.Protocol  `json:"interface"`
-					Proof     verify.Evidence `json:"proof"`
-				}{"koto/protocol/1", p, proof})
+				return reportPortCheck(path, data, p, proof)
 			}
 			fmt.Printf("checked %s: %d calls; %d possible result codes; no remaining resources\n", path, len(p.Code)-1, p.Code[len(p.Code)-1].Size)
 			return nil
@@ -122,7 +119,7 @@ func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindin
 		if err != nil {
 			return err
 		}
-		cert := p.MachineCertificate(code)
+		cert := p.MachineCertificate(code, data)
 		files := []artifact{{dst, code}, {dst + ".proof.lean", []byte(cert)}}
 		typed, err := gogen.CheckPortHost(ctx, dir, dst, code, binding)
 		if err != nil {
@@ -132,7 +129,7 @@ func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindin
 		r.Format = "koto/protocol-go/1"
 		r.Guarantees = []string{"checked ordinal bounds and linear residual", "minimum whole-rank storage for live operands", "canonical direct Go bytes", "concrete host signatures", "one host call per attempted action"}
 		r.Assumptions = append(r.Assumptions, "source and schema elaboration, normalized encoding and direct Go emitter", "fresh acquisition, exclusive transfers, final loan settlement and in-range committed messages")
-		r.Proof, err = verify.CheckImageSource(ctx, cert, code, []byte(p.Source))
+		r.Proof, err = verify.CheckImageSource(ctx, cert, code, data)
 		if err != nil {
 			return err
 		}

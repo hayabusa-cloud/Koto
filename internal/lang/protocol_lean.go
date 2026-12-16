@@ -97,7 +97,8 @@ const PortHeader = "import Proof\nopen Koto.Port\nset_option maxRecDepth 16384\n
 // interface. An image carries its original source and its normalized program.
 func (p *Protocol) TargetCertificate(input []byte) string {
 	var b strings.Builder
-	b.WriteString(p.MachineCertificate(nil))
+	b.WriteString(p.Certificate())
+	b.WriteString(p.StorageCertificate())
 	b.WriteString("def inputBytes : ByteArray := ")
 	WriteSourceBytes(&b, string(input))
 	b.WriteString(`
@@ -109,10 +110,44 @@ def main (args : List String) : IO Unit := do
 	return b.String()
 }
 
-// MachineCertificate checks the proposed slots independently of the scan
-// that selected them. Images and source checks retain logical receive numbers.
-func (p *Protocol) MachineCertificate(artifact []byte) string {
-	return p.Certificate(artifact) + p.StorageCertificate()
+// ImageCertificate checks a portable image on its own. A caller with the
+// original source can additionally check it against the embedded bytes.
+func (p *Protocol) ImageCertificate(image []byte) string {
+	var b strings.Builder
+	b.WriteString(p.Certificate())
+	b.WriteString("def image : ByteArray := ")
+	WriteSourceBytes(&b, string(image))
+	b.WriteString("\ndef source : ByteArray := ")
+	WriteSourceBytes(&b, p.Source)
+	b.WriteString(`
+def main (args : List String) : IO Unit := do
+  let path :: rest := args | throw <| IO.userError "expected protocol image"
+  unless (← IO.FS.readBinFile path) == image do throw <| IO.userError "protocol image differs"
+  match rest with
+  | [] => pure ()
+  | [s] => unless (← IO.FS.readBinFile s) == source do throw <| IO.userError "protocol source differs"
+  | _ => throw <| IO.userError "expected protocol image and optional source"
+`)
+	return b.String()
+}
+
+// MachineCertificate binds the Go artifact to the exact compilation input,
+// which can itself be an image. Check the physical slots independently.
+func (p *Protocol) MachineCertificate(code, input []byte) string {
+	var b strings.Builder
+	b.WriteString(p.Certificate())
+	b.WriteString("def artifact : ByteArray := ")
+	WriteSourceBytes(&b, string(code))
+	b.WriteString("\ndef source : ByteArray := ")
+	WriteSourceBytes(&b, string(input))
+	b.WriteString(`
+def main (args : List String) : IO Unit := do
+  let [a,s] := args | throw <| IO.userError "expected artifact and source"
+  unless (← IO.FS.readBinFile a) == artifact && (← IO.FS.readBinFile s) == source do
+    throw <| IO.userError "protocol artifact or source differs"
+`)
+	b.WriteString(p.StorageCertificate())
+	return b.String()
 }
 
 // StorageCertificate relates the logical receives to their physical cells.
@@ -132,9 +167,9 @@ theorem minimum (width : Nat) (ok : Target.Layout.room width 0 endpoint.code) :
 `, layout.Width, strings.Join(cells, ","))
 }
 
-// The executable reader pins both byte sequences. As for the other frontend
-// fragments, name resolution and encoding the normalized term are trusted.
-func (p *Protocol) Certificate(artifact []byte) string {
+// Certificate checks the normalized protocol shared by all readers.
+// Name resolution and encoding the normalized term are trusted.
+func (p *Protocol) Certificate() string {
 	var b strings.Builder
 	b.WriteString(PortHeader)
 	fmt.Fprintf(&b, "def endpoint : Interface := %s\n", p.LeanInterface())
@@ -152,12 +187,5 @@ theorem budget {l es d residual} (limit : Nat) (h : run l (start endpoint) es = 
   simpa only [direct_cost] using deadline h paid (by simp)
 #print axioms budget
 `)
-	if artifact != nil {
-		b.WriteString("def artifact : ByteArray := ")
-		WriteSourceBytes(&b, string(artifact))
-		b.WriteString("\ndef source : ByteArray := ")
-		WriteSourceBytes(&b, p.Source)
-		b.WriteString("\ndef main (args : List String) : IO Unit := do\n  let [a,s] := args | throw <| IO.userError \"expected artifact and source\"\n  unless (← IO.FS.readBinFile a) == artifact && (← IO.FS.readBinFile s) == source do\n    throw <| IO.userError \"protocol artifact or source differs\"\n")
-	}
 	return b.String()
 }

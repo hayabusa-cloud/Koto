@@ -41,11 +41,7 @@ func ReadBinding(input io.Reader, program lang.Program) (Binding, error) {
 }
 
 func ReadPortBinding(input io.Reader, p *lang.Protocol) (Binding, error) {
-	required := make(map[string]bool)
-	for _, op := range p.Code[:len(p.Code)-1] {
-		required[op.Key()] = true
-	}
-	return readMethods(input, required)
+	return readMethods(input, p.RequiredBindings())
 }
 
 func readMethods(input io.Reader, required map[string]bool) (Binding, error) {

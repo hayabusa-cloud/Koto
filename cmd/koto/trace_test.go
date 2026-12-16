@@ -84,7 +84,7 @@ func TestPortTraceReplay(t *testing.T) {
 	dir := t.TempDir()
 	proof := filepath.Join(dir, "Trace.lean")
 	path := filepath.Join(dir, "events.json")
-	source := []byte("protocol Echo { recv Bool as x; close; return x; }")
+	source := []byte("protocol Ack { recv Bool as x; close; return (); }")
 	p, err := lang.ReadProtocol("-", source)
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +92,8 @@ func TestPortTraceReplay(t *testing.T) {
 	image := p.Image()
 	history := []byte(`{"max_noncommitting":1,"events":[
 		{"kind":"poll","worker":0,"progress":0,"control":"wouldBlock"},
-		{"kind":"poll","worker":0,"progress":1,"control":"ok","value":1}]}`)
+		{"kind":"poll","worker":0,"progress":1,"control":"ok","value":1},
+		{"kind":"poll","worker":0,"progress":0,"control":"ok"}]}`)
 	if err := os.WriteFile(path, history, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -107,13 +108,18 @@ func TestPortTraceReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	var report struct {
-		Source string `json:"source_sha256"`
-		Trace  string `json:"trace_sha256"`
-		Proof  verify.Evidence
+		Format   string
+		Source   string `json:"source_sha256"`
+		Trace    string `json:"trace_sha256"`
+		Returned *uint32
+		Proof    verify.Evidence
 	}
-	if err := json.Unmarshal(out, &report); err != nil || report.Source != verify.Digest(image) ||
+	if err := json.Unmarshal(out, &report); err != nil || report.Format != "koto/protocol-trace/1" || report.Source != verify.Digest(image) ||
 		report.Trace != verify.Digest(history) || report.Proof.CertificateSHA256 != verify.Digest(cert) {
 		t.Fatalf("wrong trace identity: %v\n%s", err, out)
+	}
+	if report.Returned == nil || *report.Returned != 0 {
+		t.Fatalf("missing zero return rank: %s", out)
 	}
 
 	reject := func(proof string, input, events []byte, want string) {

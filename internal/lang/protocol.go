@@ -64,6 +64,15 @@ func (a Port) Key() string {
 	return key
 }
 
+// RequiredBindings collects the host calls before the final local return.
+func (p *Protocol) RequiredBindings() map[string]bool {
+	keys := make(map[string]bool)
+	for _, op := range p.Code[:len(p.Code)-1] {
+		keys[op.Key()] = true
+	}
+	return keys
+}
+
 // Schema includes only the transitive dependencies of the named message.
 // An unused local declaration cannot prevent composition.
 func (p *Protocol) Schema(name string) string {
@@ -110,7 +119,11 @@ func ReadProtocol(path string, data []byte) (*Protocol, error) {
 	if !utf8.Valid(data) {
 		return nil, fmt.Errorf("%s: invalid UTF-8", path)
 	}
-	p, err := parseProtocol(input)
+	s, err := parseProtocolSyntax(input)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.elaborate()
 	if err != nil {
 		return nil, err
 	}
@@ -131,118 +144,109 @@ type portConstructor struct {
 	start  uint32
 }
 
-type protocolParser struct {
-	roleParser
-	out    Protocol
-	types  map[string]Data
-	ctors  map[string]portConstructor
-	vars   map[string]typedWord
-	slots  map[string]Slot
-	names  map[string]bool
-	regs   uint32
-	closed bool
+type protocolChecker struct {
+	pos   scanner.Position
+	err   error
+	types map[string]Data
+	ctors map[string]portConstructor
+	vars  map[string]typedWord
+	slots map[string]Slot
+	names map[string]bool
 }
 
-func parseProtocol(in *parser) (*Protocol, error) {
-	p := protocolParser{roleParser: roleParser{in}, types: map[string]Data{"Bool": {Name: "Bool", Size: 2, Members: []Member{{"false", "Unit"}, {"true", "Unit"}}}, "Unit": {Name: "Unit", Size: 1}}, ctors: make(map[string]portConstructor), vars: make(map[string]typedWord), slots: make(map[string]Slot), names: make(map[string]bool)}
-	p.expect("protocol")
-	p.out.Name = p.identifier()
-	p.expect("{")
-	for p.err == nil && p.text == "type" {
-		p.data()
+func (p *protocolChecker) fail(format string, args ...any) {
+	if p.err == nil {
+		p.err = fmt.Errorf("%s: %s", p.pos, fmt.Sprintf(format, args...))
 	}
-	for p.err == nil && p.text == "resource" {
-		p.next()
-		p.out.Inputs = append(p.out.Inputs, p.newSlot())
-		p.expect(";")
+}
+
+func (s *protocolSyntax) elaborate() (*Protocol, error) {
+	p := protocolChecker{
+		types: map[string]Data{
+			"Bool": {Name: "Bool", Size: 2, Members: []Member{{"false", "Unit"}, {"true", "Unit"}}},
+			"Unit": {Name: "Unit", Size: 1},
+		},
+		ctors: make(map[string]portConstructor),
+		vars:  make(map[string]typedWord),
+		slots: make(map[string]Slot),
+		names: make(map[string]bool),
 	}
-	for p.err == nil && p.text != "return" {
-		op := p.text
-		p.next()
-		a := Port{Op: op}
-		if p.closed && op != "release" {
-			p.fail("only release and return may follow close")
-			break
+	out := &Protocol{Name: s.name}
+	for _, d := range s.types {
+		p.pos = d.pos
+		out.Types = append(out.Types, p.data(d.Data))
+		if p.err != nil {
+			return nil, p.err
 		}
-		switch op {
+	}
+	var regs uint32
+	closed := false
+	for _, stmt := range s.body {
+		p.pos = stmt.pos
+		if closed && stmt.op != "release" && stmt.op != "return" {
+			p.fail("only release and return may follow close")
+			return nil, p.err
+		}
+		a := Port{Op: stmt.op}
+		switch stmt.op {
+		case "resource", "acquire", "accept":
+			a.Slot = stmt.slot
+			p.freshName(a.Slot.Name)
+			p.slots[a.Slot.Name] = a.Slot
+			if stmt.op == "resource" {
+				out.Inputs = append(out.Inputs, a.Slot)
+			}
 		case "let":
-			name := p.freshName()
-			p.expect("=")
-			p.vars[name] = p.expr(0)
-			p.expect(";")
-			continue
+			p.freshName(stmt.name)
+			p.vars[stmt.name] = p.expr(stmt.value)
 		case "recv":
-			d := p.typeRef()
+			d := p.typeRef(stmt.kind)
 			a.Type, a.Size = d.Name, d.Size
-			p.expect("as")
-			name := p.freshName()
-			p.vars[name] = typedWord{d.Name, p.word("input", p.regs, 0)}
-			p.regs++
-		case "send":
-			v := p.expr(0)
+			p.freshName(stmt.name)
+			p.vars[stmt.name] = typedWord{d.Name, p.word("input", regs, 0)}
+			regs++
+		case "send", "return":
+			if stmt.op == "return" {
+				if !closed {
+					p.fail("protocol requires close before return")
+				}
+				if len(p.slots) != 0 {
+					p.fail("protocol still owns %d resources at return", len(p.slots))
+				}
+			}
+			v := p.expr(stmt.value)
 			a.Type, a.Size, a.Value = v.kind, p.types[v.kind].Size, v.term
-		case "acquire", "accept":
-			a.Slot = p.newSlot()
 		case "release", "delegate":
-			a.Slot = p.owned()
+			a.Slot = p.owned(stmt.slot.Name)
 			delete(p.slots, a.Slot.Name)
 		case "close":
-			p.closed = true
-		default:
-			p.fail("unexpected protocol operation %q", op)
+			closed = true
 		}
-		if (op == "recv" || op == "send") && p.text == "using" {
-			p.next()
-			a.Slot = p.owned()
+		if (stmt.op == "recv" || stmt.op == "send") && stmt.slot.Name != "" {
+			a.Slot = p.owned(stmt.slot.Name)
 		}
-		p.expect(";")
-		p.out.Code = append(p.out.Code, a)
-		if len(p.out.Code) >= MaxBranchNodes {
-			p.fail("protocol exceeds %d instructions", MaxBranchNodes)
+		if p.err != nil {
+			return nil, p.err
+		}
+		if stmt.op != "let" && stmt.op != "resource" {
+			out.Code = append(out.Code, a)
+			if len(out.Code) > MaxBranchNodes {
+				p.fail("protocol exceeds %d instructions", MaxBranchNodes)
+				return nil, p.err
+			}
 		}
 	}
-	if !p.closed {
-		p.fail("protocol requires close before return")
-	}
-	if len(p.slots) != 0 {
-		p.fail("protocol still owns %d resources at return", len(p.slots))
-	}
-	p.expect("return")
-	r := p.expr(0)
-	p.expect(";")
-	p.expect("}")
-	if p.tok != scanner.EOF {
-		p.fail("unexpected input after protocol")
-	}
-	if p.err != nil {
-		return nil, p.err
-	}
-	p.out.Code = append(p.out.Code, Port{Op: "return", Type: r.kind, Size: p.types[r.kind].Size, Value: r.term})
-	return &p.out, nil
+	return out, nil
 }
 
-func (p *protocolParser) freshName() string {
-	n := p.identifier()
+func (p *protocolChecker) freshName(n string) {
 	if p.names[n] || n == "match" || n == "using" || n == "let" {
 		p.fail("duplicate or reserved protocol name %q", n)
 	}
 	p.names[n] = true
-	return n
 }
 
-func (p *protocolParser) newSlot() Slot {
-	k := p.text
-	if k != "buffer" && k != "fd" {
-		p.fail("expected buffer or fd")
-	}
-	p.next()
-	s := Slot{k, p.freshName()}
-	p.slots[s.Name] = s
-	return s
-}
-
-func (p *protocolParser) owned() Slot {
-	n := p.identifier()
+func (p *protocolChecker) owned(n string) Slot {
 	s, ok := p.slots[n]
 	if !ok {
 		p.fail("resource %q is not owned", n)
@@ -250,9 +254,7 @@ func (p *protocolParser) owned() Slot {
 	return s
 }
 
-func (p *protocolParser) typeRef() Data {
-	n := p.text
-	p.next()
+func (p *protocolChecker) typeRef(n string) Data {
 	d, ok := p.types[n]
 	if !ok {
 		p.fail("unknown protocol type %q", n)
@@ -260,58 +262,39 @@ func (p *protocolParser) typeRef() Data {
 	return d
 }
 
-func (p *protocolParser) data() {
-	p.next()
-	d := Data{Name: p.freshName()}
-	p.expect("=")
+func (p *protocolChecker) data(d Data) Data {
+	p.freshName(d.Name)
 	var size uint64
-	d.Product = p.text == "("
 	if d.Product {
-		p.next()
 		size = 1
 	}
 	seen := map[string]bool{}
-	for p.err == nil {
-		m := Member{Type: "Unit"}
+	for _, m := range d.Members {
+		t := p.typeRef(m.Type)
 		if d.Product {
-			m.Name = p.identifier()
 			if seen[m.Name] {
 				p.fail("duplicate field %q", m.Name)
 			}
 			seen[m.Name] = true
-			p.expect(":")
-			f := p.typeRef()
-			m.Type = f.Name
-			size *= uint64(f.Size)
+			size *= uint64(t.Size)
 		} else {
-			m.Name = p.freshName()
-			if p.text == "(" {
-				p.next()
-				m.Type = p.typeRef().Name
-				p.expect(")")
-			}
+			p.freshName(m.Name)
 			p.ctors[m.Name] = portConstructor{d.Name, m, uint32(size)}
-			size += uint64(p.types[m.Type].Size)
+			size += uint64(t.Size)
 		}
 		if size > math.MaxUint32 {
 			p.fail("cardinality of %q exceeds the 32-bit port", d.Name)
 		}
-		d.Members = append(d.Members, m)
-		if d.Product && p.text != "," || !d.Product && p.text != "|" {
-			break
+		if p.err != nil {
+			return Data{}
 		}
-		p.next()
 	}
-	if d.Product {
-		p.expect(")")
-	}
-	p.expect(";")
 	d.Size = uint32(size)
 	p.types[d.Name] = d
-	p.out.Types = append(p.out.Types, d)
+	return d
 }
 
-func (p *protocolParser) word(op string, n, m uint32, args ...*Word) *Word {
+func (p *protocolChecker) word(op string, n, m uint32, args ...*Word) *Word {
 	w := &Word{op, n, m, args, 1}
 	for _, x := range args {
 		if x != nil {
@@ -324,17 +307,13 @@ func (p *protocolParser) word(op string, n, m uint32, args ...*Word) *Word {
 	return w
 }
 
-func (p *protocolParser) expr(depth int) typedWord {
-	if depth > MaxBranchNodes {
-		p.fail("protocol expression too deep")
-	}
+func (p *protocolChecker) expr(e *portExpr) typedWord {
 	if p.err != nil {
 		return typedWord{}
 	}
-	v := p.atomWord(depth + 1)
-	for p.err == nil && p.text == "." {
-		p.next()
-		name := p.identifier()
+	p.pos = e.pos
+	v := p.atomWord(e)
+	for _, name := range e.fields {
 		d := p.types[v.kind]
 		stride := d.Size
 		found := false
@@ -351,61 +330,63 @@ func (p *protocolParser) expr(depth int) typedWord {
 		}
 		if !found {
 			p.fail("%s has no field %q", d.Name, name)
+			return typedWord{}
 		}
 	}
 	return v
 }
 
-func (p *protocolParser) atomWord(depth int) typedWord {
-	name := p.text
-	p.next()
+func (p *protocolChecker) atomWord(e *portExpr) typedWord {
+	name := e.name
 	switch name {
-	case "(":
-		p.expect(")")
+	case "()":
 		return typedWord{"Unit", p.word("lit", 0, 0)}
 	case "true":
 		return typedWord{"Bool", p.word("lit", 1, 0)}
 	case "false":
 		return typedWord{"Bool", p.word("lit", 0, 0)}
 	case "match":
-		return p.matchWord(depth)
+		return p.matchWord(e)
 	}
 	if v, ok := p.vars[name]; ok {
+		if len(e.args) != 0 {
+			p.fail("%s is not a constructor", name)
+		}
 		return v
 	}
 	if c, ok := p.ctors[name]; ok {
-		e := p.word("lit", c.start, 0)
-		if c.member.Type != "Unit" || p.text == "(" {
-			p.expect("(")
-			x := p.expr(depth)
-			p.expect(")")
-			if x.kind != c.member.Type {
-				p.fail("%s expects %s", name, c.member.Type)
-			}
-			e = p.word("offset", c.start, 0, x.term)
+		if len(e.args) == 0 && c.member.Type == "Unit" {
+			return typedWord{c.kind, p.word("lit", c.start, 0)}
 		}
-		return typedWord{c.kind, e}
+		if len(e.args) != 1 {
+			p.fail("%s expects one %s argument", name, c.member.Type)
+			return typedWord{}
+		}
+		x := p.expr(e.args[0])
+		if x.kind != c.member.Type {
+			p.fail("%s expects %s", name, c.member.Type)
+		}
+		return typedWord{c.kind, p.word("offset", c.start, 0, x.term)}
 	}
 	if d, ok := p.types[name]; ok && d.Product {
-		p.expect("(")
-		var e *Word
+		if len(e.args) != len(d.Members) {
+			p.fail("%s expects %d fields", name, len(d.Members))
+			return typedWord{}
+		}
+		var term *Word
 		for i, f := range d.Members {
-			if i != 0 {
-				p.expect(",")
-			}
-			x := p.expr(depth)
+			x := p.expr(e.args[i])
 			if x.kind != f.Type {
 				p.fail("field %q expects %s", f.Name, f.Type)
 				break
 			}
 			if i == 0 {
-				e = x.term
+				term = x.term
 			} else {
-				e = p.word("pair", p.types[f.Type].Size, 0, e, x.term)
+				term = p.word("pair", p.types[f.Type].Size, 0, term, x.term)
 			}
 		}
-		p.expect(")")
-		return typedWord{d.Name, e}
+		return typedWord{d.Name, term}
 	}
 	p.fail("unknown protocol value %q", name)
 	return typedWord{}
@@ -413,12 +394,15 @@ func (p *protocolParser) atomWord(depth int) typedWord {
 
 // Each payload binder is scoped to one constructor. Ascending tests select
 // exactly its interval, even when the final constructor has no payload.
-func (p *protocolParser) matchWord(depth int) typedWord {
-	p.expect("(")
-	v := p.expr(depth)
+func (p *protocolChecker) matchWord(e *portExpr) typedWord {
+	v := p.expr(e.args[0])
 	d := p.types[v.kind]
 	if d.Product || len(d.Members) == 0 {
 		p.fail("match requires a sum")
+		return typedWord{}
+	}
+	if len(e.arms) != len(d.Members) {
+		p.fail("match on %s requires %d arms", d.Name, len(d.Members))
 		return typedWord{}
 	}
 	var out typedWord
@@ -426,34 +410,37 @@ func (p *protocolParser) matchWord(depth int) typedWord {
 	var limits []uint32
 	var arms []*Word
 	for i, f := range d.Members {
-		if p.err != nil {
+		arm := e.arms[i]
+		p.pos = arm.value.pos
+		if arm.name != f.Name {
+			p.fail("expected match arm %q, found %q", f.Name, arm.name)
 			return typedWord{}
 		}
-		p.expect(",")
-		p.expect(f.Name)
 		width := p.types[f.Type].Size
-		var binder string
-		if f.Type != "Unit" {
-			p.expect("(")
-			binder = p.freshName()
-			p.expect(")")
-			p.vars[binder] = typedWord{f.Type, p.word("payload", start, width, v.term)}
+		if (arm.binder != "") != (f.Type != "Unit") {
+			p.fail("invalid payload binding for %s", f.Name)
+			return typedWord{}
 		}
-		p.expect(":")
-		x := p.expr(depth)
-		if binder != "" {
-			delete(p.vars, binder)
-			delete(p.names, binder)
+		if arm.binder != "" {
+			p.freshName(arm.binder)
+			p.vars[arm.binder] = typedWord{f.Type, p.word("payload", start, width, v.term)}
+		}
+		x := p.expr(arm.value)
+		if arm.binder != "" {
+			delete(p.vars, arm.binder)
+			delete(p.names, arm.binder)
 		}
 		if i != 0 && out.kind != x.kind {
 			p.fail("match arms must have the same result type")
+		}
+		if p.err != nil {
+			return typedWord{}
 		}
 		start += width
 		limits = append(limits, start)
 		arms = append(arms, x.term)
 		out = x
 	}
-	p.expect(")")
 	for i := len(arms) - 2; i >= 0; i-- {
 		out.term = p.word("case", limits[i], 0, v.term, arms[i], out.term)
 	}

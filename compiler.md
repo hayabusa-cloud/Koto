@@ -2,7 +2,7 @@
 
 The compiler admits `F_seq` for [finite sequencing](correspondence.md), `F_branch` for [received values and conditionals](realization/branching.md), [finite protocols](realization/ports.md) for structured messages and delegation, and [recurring roles](realization/roles.md) for stateful sessions. `koto compile` emits a Go state machine, a Lean certificate, and an evidence record. The machine calls methods on a concrete host, such as a server using `code.hybscloud.com/urex`. The compiler tools themselves use the Go standard library and the pinned Lean toolchain.
 
-`koto target` emits endpoint code for a client or server event loop. Both commands accept endpoint source or a portable graph. A graph’s Lean companion can replay the source-to-graph claim against the saved file. [Target formats and host interface](realization/endpoint-ir.md#project-to-a-host-driven-target)
+`koto target` emits endpoint code for a client or server event loop. Both commands accept endpoint source or a portable image. A graph’s Lean companion can replay the source-to-graph claim against the saved file. [Target formats and host interface](realization/endpoint-ir.md#project-to-a-host-driven-target)
 
 ## Source Language
 
@@ -69,7 +69,7 @@ GOWORK=off /tmp/koto compile \
 |---------|--------|--------|
 | `koto fmt [-w \| -check] source.koto` | Frontend syntax and canonical formatting | Formatted source; explicit replacement with `-w`; no output with `-check` |
 | `koto doctor [-json] [-timeout duration]` | Installed Go and pinned Lean/Lake availability | Text or JSON diagnosis |
-| `koto ir [-check] -o endpoint.kir source.koto` | The saved or exported graph represents the source at every reachable address | Portable image and Lean companion. [In-place export](realization/endpoint-ir.md#export-and-replay) writes only the proof. `-check` reads both files. |
+| `koto ir [-check] -o endpoint.kir source.koto` | The image matches the local source under its fragment’s rules | Portable image and Lean companion. [In-place export](realization/endpoint-ir.md#export-and-replay) writes only the proof. `-check` reads both files. |
 | `koto check [-json] [flags] source.koto` | Source typing and fragment-specific Lean checks | Text summary or a JSON report with proof identity and either the finite residual or the role’s wire layout and retained resources |
 | `koto compile -binding host.json -host directory -o target.go [flags] source.koto` | Source typing, concrete host signatures, Go structure, and Lean certificate | Go, `.proof.lean`, and `.json` files; text summary |
 | `koto verify -binding host.json -host directory -target target.go [flags] source.koto` | Saved artifacts against current inputs, Go, and Lean | Text summary |
@@ -88,15 +88,17 @@ The compiler requires an existing host package; `-o` or `-target` must name a no
 
 ### Compilation and Verification
 
-`check` runs both the frontend check and a fresh Lean check. `compile` also recognizes the emitted Go control structure and compiles the prospective host package through a temporary Go overlay. This replaces stale output for checking and preserves any caller overlay configured in `GOFLAGS`. Package or dependency build errors, including module-language violations and missing embedded files, reject compilation. Concrete method checking uses those same selected source contents, module language version, target sizes, and dependency exports. All validation finishes before output is replaced. Filesystem failures during replacement are reported; the three output files are not a transactional filesystem update. Exhausted time or Lean proof budgets mean validation did not finish, not that no valid realization exists.
+`check` runs both the frontend check and a fresh Lean check. `compile` also checks the generated Go and compiles the prospective host package through a temporary Go overlay. This replaces stale output for checking and preserves any caller overlay configured in `GOFLAGS`. Package or dependency build errors, including module-language violations and missing embedded files, reject compilation. Concrete method checking uses those same selected source contents, module language version, target sizes, and dependency exports. All validation finishes before output is replaced. Filesystem failures during replacement are reported; the three output files are not a transactional filesystem update. Exhausted time or Lean proof budgets mean validation did not finish, not that no valid realization exists.
 
-`verify` reads the saved Go file and recognizes its actual control structure and actions. It requires the adjacent `.proof.lean` file to match the canonical source/target claim before starting Lean; arbitrary edited Lean text is not evaluated. It compares the `.json` record with current source, binding, target, proof inputs, host files/signatures, target environment, residual obligations, claims, and assumptions, then reruns fresh host and Lean checks. Unknown JSON fields and trailing objects are rejected. Artifact paths are not rewritten on success or failure. Hash agreement alone never constitutes acceptance.
+`verify` checks the saved artifacts against the current input, binding, host and proof library. For a finite protocol it regenerates the canonical Go, certificate and evidence, then compares all three files byte for byte. For sequences and branching graphs it recognizes the control structure and actions in the saved Go and checks the certificate against the recovered program.
+
+Verification checks host signatures, target environment, residual obligations, claims and assumptions against the evidence record. Unknown JSON fields and trailing objects are rejected. Koto runs fresh host and Lean checks using the expected certificate. It never runs arbitrary edits to a saved certificate. Verification leaves the files untouched.
 
 Use the [standalone acceptance command](validation.md) to check the whole distribution, including regression cases for altered artifacts.
 
 ### Trace Checking
 
-`trace` accepts both finite fragments. Branching traces carry successful bound Bool receive values and check the selected path together with resource loans.
+`trace` accepts finite sequences, branches and [protocols](realization/ports.md#ownership-and-composition). Branching traces carry successful bound Bool receive values and check the selected path together with resource loans.
 
 `trace` couples source execution with the request-lifetime ledger. It checks reported action attempts, admissions, results, cancellation, and completions, then validates the exact final state in Lean. Its JSON report distinguishes source completion from outstanding host loans. An optional input budget also checks [conditional polling bounds](realization/progress.md). See the [trace format and capture assumptions](realization/execution.md); the command does not capture or run a concrete host.
 
@@ -202,8 +204,8 @@ For output `plan.go`, the compiler writes:
 
 | Artifact | Meaning |
 |----------|---------|
-| `plan.go` | Recognized concrete Go state machine |
-| `plan.go.proof.lean` | Exact initial program/state, residual result, recovered target and fragment-specific checked theorems |
+| `plan.go` | Generated concrete Go state machine |
+| `plan.go.proof.lean` | Checked program, target correspondence and theorems for the selected fragment |
 | `plan.go.json` | Source/binding/target/proof-input hashes, checked host-file hashes and signatures, GOOS/GOARCH, residual obligations, checked claims, and assumptions |
 
 `host_typing.source_sha256` identifies the selected host Go sources. `host_typing.embedded_sha256` identifies the external files that Go selects for `//go:embed` in that package. Both use package-relative names and the bytes selected by the active overlay. Recompile hosts with embedded data to add these hashes to older reports.
@@ -216,10 +218,12 @@ The fourth theorem gives the recovered target's [conditional polling bound](real
 
 For `F_branch` source, evidence uses `koto/F_branch/3`. Its certificate checks all-arm named-source admission, specialization, tree typing, the recovered graph, same-reply tree and surface executions, residual preservation and exact return semantics. It also derives a conditional polling bound using maximum path length. Lean checks the proposed tree against a separate source encoding and checks the graph relation independently of the Go emitter. Parsing and direct source encoding remain trusted frontend steps. [Surface theorems](realization/specialization.md#checked-connection) · [Graph theorems](realization/branching.md#control-graph-and-proofs)
 
-Compiling a [finite `.kir` image](realization/endpoint-ir.md#compile-trace-and-link) produces `koto/ir-go/1`, even for an image exported from a straight-line sequence. Koto also checks that the recovered Go graph matches the supplied addresses and that every instruction is reachable. Use the same image with `verify`. The source digest covers the entire input file.
+Compiling a [sequence or branching graph](realization/endpoint-ir.md#compile-trace-and-link) produces `koto/ir-go/1`, even for an image exported from a straight-line sequence. Koto also checks that the recovered Go graph matches the supplied addresses and that every instruction is reachable. Use the same image with `verify`. The source digest covers the entire input file.
+
+For a [finite protocol](realization/ports.md#go-and-client-execution), both source and image produce `koto/protocol-go/1`. The Lean reader compares the generated Go and the exact input bytes with the certificate. The proof checks the normalized protocol and its register allocation. Source elaboration, encoding and the direct Go emitter remain trusted.
 
 For a [recurring role](realization/roles.md), evidence uses `koto/role-go/1`. Each graph entry identifies a state and its data. The certificate checks the normalized body against the recovered graph, including both replies and the invariant at each reachable entry. The report's terminal residual is empty because exit requires close and release. During recurrence the resources remain with the running role. Inspect `koto check -json` for those bindings and the public wire schema.
 
-The trusted correspondence includes the source parser and Lean encoding, Go target recognizer, Go type checker/compiler, host contract, and caller ownership discipline. The emitter's output is checked, but the recognizer is not itself mechanized. Hashes identify inputs; they are not signatures or proof of an unchanged future host. Recompile after changing any source, binding, host, compiler, or proof library. Editing output invalidates its evidence.
+The trusted correspondence includes the source parser and Lean encoding, fragment-specific Go emitter or recognizer, Go type checker/compiler, host contract, and caller ownership discipline. The recognizer itself remains unmechanized. Hashes identify inputs; they are not signatures or proof of an unchanged future host. Recompile after changing any source, binding, host, compiler, or proof library. Editing output invalidates its evidence.
 
 The proved cost is additive logical action cost for the flat lowering. [Example measurements](examples/compiler/README.md) compare the same polling plan on the same toolchain. Neither establishes general physical cost preservation, kernel retirement, network conformance, or deadlines.

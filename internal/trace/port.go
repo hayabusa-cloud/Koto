@@ -142,7 +142,7 @@ func (in PortHistory) replay(p *lang.Protocol, limit *uint32, linked bool) (Port
 	loans := make(map[Key][]lang.Resource)
 	var b strings.Builder
 	if !linked {
-		b.WriteString(p.Certificate(nil))
+		b.WriteString(p.Certificate())
 	}
 	name := "q"
 	if len(in.Requests) == 0 {

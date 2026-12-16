@@ -67,6 +67,18 @@ Each peer list has one entry for each send, receive, delegation and acceptance i
 
 Both participants return `Scout` at rank 2. Token 1 moves from `frame` to `packet` before the reply. The joint plan has ten host calls. If each action can fail to commit at most twice before succeeding, thirty attempts suffice. At the worst allowed service rate the last action [still needs its commit after attempt 29](../examples/ports/testdata/Boundary.lean). This counts polls. A latency promise also needs a bound on the time to service each poll and schedule each participant.
 
+### Replay a protocol image
+
+The first element of `court.kir` is the format tag `koto/protocol/1`. The rest of the array contains the original source and the normalized interface. Koto checks the canonical encoding byte for byte, including whitespace.
+
+Use the matching Koto proof library to replay the exported image with its companion. The second invocation also compares the original source file with the embedded source.
+
+```sh
+lake build Proof
+lake env lean --run court.kir.proof.lean court.kir
+lake env lean --run court.kir.proof.lean court.kir examples/ports/court.koto
+```
+
 ### Replay the peer assignments
 
 Suppose two players send identical turns to two courts. Swapping the courts can leave every message and verdict unchanged. The certificate checks the peer at **each exchange**, so a player who names the east court first must reach it first. A transfer also consumes one entry in the peer list. Acquiring or releasing a frame consumes none.
@@ -381,7 +393,7 @@ lake build Proof
 lake env lean -DwarningAsError=true --run "$proof" "$player" "$history"
 ```
 
-The report identifies the endpoint and history by `source_sha256` and `trace_sha256`. Replay takes those two files in that order. Use the original `.kir` if you checked an image. For standard input, save the exact bytes you supplied.
+The [`koto/protocol-trace/1` report](../tooling.md#reading-a-trace) shows `returned: 2` and an empty `live_requests` list. It identifies the endpoint and history by `source_sha256` and `trace_sha256`. Replay takes those two files in that order. Use the original `.kir` if you checked an image. For standard input, save the exact bytes you supplied.
 
 A poll that reports progress with `errMore` can leave the player at the same instruction as `wouldBlock`. The two histories still need separate certificates. Lean compares both files byte for byte, then checks the recorded polls, moves, loans and optional retry allowance against the run. To check the other participant’s receipt of the frame, [replay the linked calls](#record-and-replay-calls).
 
@@ -400,6 +412,13 @@ koto compile -binding examples/ports/court.json -host "$work" -o "$work/court.go
 koto verify -binding examples/ports/court.json -host "$work" -target "$work/court.go" court.kir
 go test ./internal/gogen -run TestPortPair
 koto target -o "$work/court.wasm" court.kir
+```
+
+The Go certificate takes two files. Supply the generated Go and the exact input to `koto compile`. In this example the input is `court.kir`. Compiling `examples/ports/court.koto` directly yields the same Go, but its certificate requires that source file instead.
+
+```sh
+lake build Proof
+lake env lean --run "$work/court.go.proof.lean" "$work/court.go" court.kir
 ```
 
 `koto target` also accepts `.go`, `.hpp`, `.cs` and `.ts`. Each instance starts at position zero. Inspect `KotoPosition()`, `KotoOffer()`, `KotoSlot()`, `KotoSize()` and `KotoValue()` without advancing. Offers 0 through 7 mean return, send, receive, close, release, acquire, delegate and accept. Slots are numbered from 1 in introduction order. Zero means no slot. Size is the message or result cardinality and value is the offered send or result rank. When the host commits an action call `KotoCommit(reply)` with the received rank or zero for other instructions. It returns 1 on advancement. A terminal or invalid machine returns 0. Position 4,294,967,295 signals failure. Use unsigned interpretations of WebAssembly i32 results.

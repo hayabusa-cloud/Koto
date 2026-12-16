@@ -74,11 +74,20 @@ func TestPortTypes(t *testing.T) {
 		"type T = One | One; close; return One;",
 		"type T = (p: Bool, p: Unit); close; return ();",
 		"type T = Node(T); close; return ();",
+		"type T = A | B(Bool); close; return B;",
+		"type T = A | B(Bool); close; return B(true, false);",
+		"type T = A | B(Bool); close; return match(A,A: true,B: false);",
+		"type T = A | B; close; return match(A,B: true,A: false);",
+		"type T = A | B; close; return match(A,A(x): x,B: false);",
 		"type T = A | B; close; return match(A,A: (), B: true);",
 		"type T = A | B; close; return match(A,A: true);",
 		"type T = A | B(Bool); close; return match(A,A: true,B(x): x.missing);",
 		"type T = A | B(Bool); let a = match(A,A: true,B(x): x); close; return x;",
 		"type T = (p: Bool); close; return T(());",
+		"type T = (p: Bool); close; return T(true, false);",
+		"recv Bool as x; close; return x(false);",
+		"recv Missing as x; close; return x;",
+		"send Pending(true); close; return ();",
 		"acquire buffer a; send true using a; close; return ();",
 		"accept buffer a; delegate a; release a; close; return ();",
 		"resource buffer a; delegate a; acquire buffer a; close; release a; return ();",
@@ -86,10 +95,38 @@ func TestPortTypes(t *testing.T) {
 		"close; recv Bool as x; return x;",
 		"send true; return ();",
 	} {
-		if _, err := lang.ReadProtocol("-", []byte("protocol P {"+body+"}")); err == nil {
-			t.Error(body)
+		source := []byte("protocol P {" + body + "}")
+		formatted, err := lang.Format("-", source)
+		if err != nil {
+			t.Errorf("format %q: %v", body, err)
+			continue
+		}
+		checkFormatting(t, source, formatted)
+		if _, err := lang.ReadProtocol("-", formatted); err == nil {
+			t.Errorf("admitted %q", body)
 		}
 	}
+}
+
+func TestProtocolSyntaxErrors(t *testing.T) {
+	for _, body := range []string{
+		"type T = (p Bool); close; return ();",
+		"type T = A | ; close; return ();",
+		"resource x; close; return ();",
+		"send T(true,); close; return ();",
+		"recv Bool as x; close; return match(x, false: true, true false);",
+		"close; return x.;",
+		"close return ();",
+		"close;",
+		"close; return (); send true;",
+	} {
+		if _, err := lang.Format("-", []byte("protocol P {"+body+"}")); err == nil {
+			t.Errorf("formatted malformed protocol %q", body)
+		}
+	}
+}
+
+func TestPortCardinality(t *testing.T) {
 	var fields []string
 	for i := range 32 {
 		fields = append(fields, fmt.Sprintf("x%d: Bool", i))
@@ -124,7 +161,7 @@ func FuzzProtocol(f *testing.F) {
 			if _, err := lang.ReadProtocol("p.kir", p.Image()); err != nil {
 				t.Fatal(err)
 			}
-			_ = p.Certificate(nil)
+			_ = p.Certificate()
 		}
 	})
 }

@@ -64,7 +64,23 @@ func checkFormatting(t *testing.T, source, formatted []byte) {
 	}
 	var s scanner.Scanner
 	s.Init(bytes.NewReader(source))
-	if s.Scan() == scanner.Ident && s.TokenText() == "role" {
+	s.Scan()
+	switch s.TokenText() {
+	case "protocol":
+		before, beforeErr := lang.ReadProtocol("test.koto", source)
+		after, afterErr := lang.ReadProtocol("test.koto", formatted)
+		if (beforeErr == nil) != (afterErr == nil) {
+			t.Fatalf("format changed protocol admission: %v -> %v", beforeErr, afterErr)
+		}
+		if beforeErr == nil {
+			// Images also carry the author's original whitespace.
+			before.Source = after.Source
+			if !bytes.Equal(before.Image(), after.Image()) {
+				t.Fatal("format changed protocol meaning")
+			}
+		}
+		return
+	case "role":
 		before, beforeErr := lang.ReadRole("test.koto", source)
 		after, afterErr := lang.ReadRole("test.koto", formatted)
 		if (beforeErr == nil) != (afterErr == nil) {
@@ -164,6 +180,8 @@ func clearPositions(p *lang.Program) {
 
 func FuzzFormat(f *testing.F) {
 	for _, source := range []string{
+		"protocol P{type T=A|B(Bool);recv T as x;close;return match(x,A:false,B(y):y);}",
+		"protocol P{resource buffer b;/* pending */send Draft(true) using b;close;return ();}",
 		"// Match\nrole A{session !Bool.repeat;start S();state S(){send true;become S();}}",
 		"role A{session !Bool.repeat;start S();state S(){recv Bool as x;become S();}}",
 		"session ?Bool.end; recv Bool as let; let x = !let || let && (false || let); return x;",
