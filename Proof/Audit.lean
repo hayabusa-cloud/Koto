@@ -21,6 +21,28 @@ private def required : List Name :=
   , ``Port.Cut.Handoff.Receipts.of_matching
   , ``Port.Cut.Handoff.Receipts.replay_iff
   , ``Port.Cut.Handoff.Receipts.accepts_iff
+  , ``Port.Cut.Handoff.Receipts.reserve_iff
+  , ``Port.Cut.Handoff.Receipts.maximum
+  , ``Port.Cut.Handoff.Receipts.total
+  , ``Port.Cut.Handoff.Receipts.ok_iff
+  , ``Port.Cut.Handoff.Receipts.label_iff
+  , ``Port.Cut.Handoff.Receipts.Capacity.row_add
+  , ``Port.Cut.Handoff.Receipts.Capacity.row_take
+  , ``Port.Cut.Handoff.Receipts.Separate.merge
+  , ``Port.Cut.Handoff.Receipts.top_gap
+  , ``Port.Cut.Handoff.Receipts.Layout.inputs_apart
+  , ``Port.Cut.Handoff.Receipts.Layout.skip_apart
+  , ``Port.Cut.Handoff.Receipts.Layout.count_bounds
+  , ``Port.Cut.Handoff.Receipts.Layout.updateN
+  , ``Port.Cut.Handoff.Receipts.Layout.continuesN
+  , ``Port.Cut.Handoff.Receipts.Layout.report_permutation
+  , ``Port.Cut.Handoff.Receipts.Layout.update
+  , ``Port.Cut.Handoff.Receipts.Layout.represents
+  , ``Port.Cut.Handoff.Receipts.Layout.exact_ok
+  , ``Port.Cut.Handoff.Receipts.Layout.exact_bit
+  , ``Port.Cut.Handoff.Receipts.Layout.recorded
+  , ``Port.Cut.Handoff.Receipts.Layout.continues
+  , ``Port.Cut.Handoff.Receipts.Layout.remaining
   , ``Port.commit_preserves
   , ``Port.returns
   , ``Port.projects

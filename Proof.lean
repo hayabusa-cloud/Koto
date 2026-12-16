@@ -6,6 +6,10 @@ import Proof.PortRounds
 import Proof.PortTarget
 import Proof.PortReceipts
 import Proof.PortReceiptReplay
+import Proof.PortCapacity
+import Proof.PortRegions
+import Proof.PortMonitor
+import Proof.PortBatch
 import Proof.Role
 import Proof.RoleChange
 import Proof.RoleHistory

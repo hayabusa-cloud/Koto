@@ -19,6 +19,25 @@ The [frontend](internal/lang/protocol.go) resolves finite sum and product declar
 - [Client rendering](Proof/PortTarget.lean) runs from the normalized interface in Lean. The [Go host emitter](internal/gogen/port.go) produces a position and a fixed register array. The certificate pins the exact input and emitted bytes. Verification regenerates the model and checks the saved code, evidence and host signatures. The renderers, target compilers, foreign code and runtime behavior remain trusted. The [receipt theorem](examples/framed/receipt.lean) links a release observation to the selected native receipt methods under layout and issued-handle premises.
 - A retirement report can name several message classes but retires one earlier send. [Receipts.possible_iff](Proof/PortReceipts.lean) characterizes which sends can remain unmatched when each report consumes a distinct eligible send. [Receipts.replay_iff](Proof/PortReceiptReplay.lean) identifies those sends with the occurrences still live in at least one legal replay. `Receipts.accepts_iff` proves that such a replay exists exactly when there is an accepted certificate with one pair per report. The host supplies a complete, ordered history and guarantees that retired sends cannot arrive again. The [Go matcher](internal/trace/receipts/receipts.go) proposes the certificate. Its implementation is outside the proof.
 
+### Tracking old replies
+
+The same retirement can leave A or B pending while ruling out the possibility that both remain. A worker that will receive more reports needs to preserve this dependence. For any class set $U$, let $r(U)$ be the capacity for replies from $U$. Start at zero. A send of $i$ adds one to every $r(U)$ with $i ∈ U$. A retirement from $C$ requires $r(C)>0$ and gives
+
+$r'(U) = \min\{r(U), r(U \cup C) - 1\}.$
+
+[Receipts.reserve_iff](Proof/PortCapacity.lean) characterizes a whole demand $d$, allowing repetitions. A single legal replay has all requested occurrences exactly when the history is consistent and every set $U$ contains at most $r(U)$ requests. For necessity, paying a report spends one occurrence from $U \cup C$. For sufficiency, suppose no class in $C$ can be added to the demand before paying. Each meets a tight constraint. Submodularity makes their union tight, contradicting the new constraint on that union. This gives one choice for the report while preserving the whole demand. [Receipts.maximum](Proof/PortCapacity.lean) shows that each finite set attains its bound. The choice can depend on the demand.
+
+For the catalog $E$, store $g(A)=r(E)-r(E \setminus A)$ and a bit for each class $i$ where $g(A)>g(A \setminus \{i\})$. The count is the minimum number of occurrences in $A$ over legal replays. At $E$ the count is common to every replay and a set bit means some replay has that class. A send in $A$ increments the count and sets its bit. [Capacity.row_take](Proof/PortRegions.lean) reduces a retirement to two old rows, $A$ and $B=A \setminus C$.
+
+- If $g(A)>g(B)+1$, decrement the count at $A$ and keep its bits.
+- Otherwise take the complete row at $B$. In a tie the count alone cannot select the right bits. The strict drops for $B$ imply the corresponding drops for $A$ by submodularity.
+
+[Separate.merge](Proof/PortRegions.lean) adds counts and unions bits across disjoint regions when no report spans them. [Layout.recorded](Proof/PortMonitor.lean) agrees with the checked matching at the cut. [Layout.continues](Proof/PortMonitor.lean) relates the table to chronological replay for every finite sequence of admitted future events.
+
+For $n>0$ copies of the same report, $B$ stays fixed. Subtract $n$ from $g(A)$ and keep its bits when $g(A)-g(B)>n$. Otherwise copy the row at $B$, including its bits. At the root, [top_gap](Proof/PortRegions.lean) identifies $g(E)-g(E \setminus C)$ with $r(C)$, so the run is possible exactly when $n$ fits that difference. The [batch proof](Proof/PortBatch.lean) bounds the subtraction (`count_bounds`) and verifies the whole table after the run (`updateN`) and every admitted continuation (`continuesN`). Every input to a retirement is disjoint from the report (`inputs_apart`). Those rows remain unchanged (`skip_apart`).
+
+Two retirement updates commute on capacities and validity. [Layout.report_permutation](Proof/PortBatch.lean) lifts adjacent swaps to any permutation of a block containing only retirements. This preserves final validity and every valid row, even after a common continuation. A worker that observes an intermediate state or changes the menu must respect that boundary.
+
 ## Recurring roles
 
 The [role parser](internal/lang/role_syntax.go) reads the same grammar for formatting and checking. The [checker](internal/lang/role.go) resolves names, checks nominal data, session order and releases, then lowers each declaration to an open Boolean body. The [graph builder](internal/lang/role_graph.go) specializes reachable entries. The [certificate](internal/lang/role_lean.go) supplies the open bodies, the entry relation and the target graph separately.
