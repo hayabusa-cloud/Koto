@@ -301,6 +301,8 @@ koto link -protocol -max-noncommitting 2 \
 
 Cada operación admite dos reintentos. En `execution.roles` figuran siete sondeos del jugador y seis de la pista. [Reproduce solo los seis primeros eventos del jugador y los dos primeros de la pista](realization/ports.md#which-call-can-commit-next). La pista ya conoce la jugada. El jugador aún debe esperar a que termine la solicitud 7 para entregar el búfer.
 
+Otro trabajador puede tomar el relevo mientras hay solicitudes pendientes. En el [ejemplo del marcador](realization/ports.md#derive-a-handoff-table), `koto trace -updates` genera una tabla para el emisor e identifica las actualizaciones que necesita el nuevo trabajador. El anfitrión elige el [transporte](realization/network.md). Las mismas tablas sirven para una tubería, una cola de sesión de capacidad limitada y una conexión TCP.
+
 ## Conectar un extremo del protocolo con su anfitrión
 
 El receptor necesita saber qué respuestas pueden llegar todavía. El emisor necesita saber cuándo puede reutilizar el búfer. Aunque el destinatario ya haya leído el mensaje entero, el entorno de ejecución de E/S puede seguir usando el búfer.

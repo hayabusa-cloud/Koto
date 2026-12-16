@@ -6,6 +6,10 @@ Each example identifies its assumptions, the rules it uses and the result they e
 |------|---------|
 | [Player and court](../realization/ports.md) | Commit a structured turn and move the frame after its last loan settles. |
 | [Overlapping pairs](../realization/ports.md#which-replies-stay-in-memory) | Receive four turns with two cells, discard a practice turn and change workers between polls. |
+| [Scoreboard](../realization/ports.md#what-must-the-next-worker-know) | Determine which parts of a turn a worker needs while buffers are on loan and [update the prediction](../realization/ports.md#updating-a-prediction) as requests finish. |
+| [Three lanes](../realization/ports.md#answering-after-a-cell-is-reused) | See why keeping one extra bit can reduce the number of possible messages from three to two. |
+| [Late reports](../realization/ports.md#derive-a-handoff-table) | Derive tables from a [recorded cut](ports/testdata/score-events.json) and a [finite population](ports/testdata/score-updates.json). [Deliver updates in different orders](ports/testdata/clients/updates.mjs) after the owner reuses its cells. |
+| [Combining scoreboards](ports/prediction.md) | Recover a player's ready bit from a team report and check when joining two groups invalidates that repair. |
 | [Eight courts](../realization/ports.md#play-eight-matches) | Schedule sixteen participants while four frames are on loan, then finish play after settlement. |
 | [Penalty series](penalty-kick/series/series.json) | Link three [recurring roles](../realization/roles.md) and check a period of four kicks. |
 | [Gallery](../realization/discovery.md) | Keep the same guide as players arrive and leave. Derive [a handoff](gallery/handoff.json), [change the admission rule during play](../realization/discovery.md#can-publishers-follow-different-rules) and [derive one reply for several rooms](../realization/discovery.md#how-small-can-the-reply-be). [Run the native sessions](gallery/play.sh). |

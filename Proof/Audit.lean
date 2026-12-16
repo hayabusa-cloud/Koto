@@ -22,6 +22,66 @@ private def required : List Name :=
   , ``Port.Target.address
   , ``Port.Target.register_bounds
   , ``Port.Target.compact
+  , ``Port.Cut.loan_iff
+  , ``Port.Cut.admission_iff
+  , ``Port.Cut.first_round
+  , ``Port.Cut.preservesThrough_iff
+  , ``Port.Cut.recheck_window
+  , ``Port.Cut.preserves_iff
+  , ``Port.Cut.head_start
+  , ``Port.Cut.limits_grow
+  , ``Port.Cut.replan
+  , ``Port.Cut.reschedule
+  , ``Port.Cut.new_loan
+  , ``Port.Cut.Handoff.masked
+  , ``Port.Cut.Handoff.decode_iff
+  , ``Port.Cut.Handoff.first_exposure
+  , ``Port.Cut.Handoff.exposes_iff
+  , ``Port.Cut.Handoff.survives_all
+  , ``Port.Cut.Handoff.robust_iff
+  , ``Port.Cut.Handoff.unsafe_iff
+  , ``Port.Cut.Handoff.least
+  , ``Port.Cut.Handoff.classify_eq
+  , ``Port.Cut.Handoff.optimal
+  , ``Port.Cut.Handoff.Update.last_test
+  , ``Port.Cut.Handoff.Update.protocol_last
+  , ``Port.Cut.Handoff.Update.last_iff
+  , ``Port.Cut.Handoff.Update.messages_eq
+  , ``Port.Cut.Handoff.Update.minimum
+  , ``Port.Cut.Handoff.Update.receive_exact
+  , ``Port.Cut.Handoff.Update.decoder_iff
+  , ``Port.Cut.Handoff.Update.replay
+  , ``Port.Cut.Handoff.Update.retained
+  , ``Port.Cut.Handoff.Update.encode_exact
+  , ``Port.Cut.Handoff.Archive.final_iff
+  , ``Port.Cut.Handoff.Archive.full_iff
+  , ``Port.Cut.Handoff.Archive.tag_at_cut
+  , ``Port.Cut.Handoff.Archive.minimum
+  , ``Port.Cut.Handoff.Archive.simultaneous
+  , ``Port.Cut.Handoff.Archive.menu_iff
+  , ``Port.Column.sound
+  , ``Port.Column.complete
+  , ``Port.Column.extend_sound
+  , ``Port.Column.extend_complete
+  , ``Port.Column.first_spec
+  , ``Port.Cut.Handoff.Barrier.rank_le
+  , ``Port.Cut.Handoff.Barrier.selected
+  , ``Port.Cut.Handoff.Barrier.profile
+  , ``Port.Cut.Handoff.Barrier.conflicts
+  , ``Port.Cut.Handoff.Barrier.batch_iff
+  , ``Port.Cut.Handoff.Menu.sound
+  , ``Port.Cut.Handoff.Menu.complete
+  , ``Port.Cut.Handoff.Menu.refusal
+  , ``Port.Cut.Handoff.Menu.compiled
+  , ``Port.Cut.Handoff.Menu.valid_iff
+  , ``Port.Cut.Handoff.Menu.rejected
+  , ``Port.Cut.Handoff.Menu.profile_eq
+  , ``Port.Cut.Handoff.Menu.delivery
+  , ``Port.Cut.Handoff.Menu.coverage
+  , ``Port.Cut.Handoff.Menu.replay
+  , ``Port.Cut.Handoff.Specification.reaches
+  , ``Port.Cut.Handoff.Specification.refusal
+  , ``Port.Cut.Handoff.Specification.delivered
   , ``Port.Cut.Handoff.Receipts.earlier
   , ``Port.Cut.Handoff.Receipts.checked
   , ``Port.Cut.Handoff.Receipts.possible_iff

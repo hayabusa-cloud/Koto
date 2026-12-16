@@ -1,0 +1,17 @@
+{
+  "format": "koto/updates/1",
+  "tags": 2,
+  "turns": [
+    {"inputs":[0],"kept":0},
+    {"inputs":[1],"kept":1},
+    {"inputs":[2],"kept":1},
+    {"inputs":[3],"kept":2},
+    {"inputs":[4],"kept":2},
+    {"inputs":[5],"kept":0}
+  ],
+  "requests": [
+    {"token":1,"generation":1,"symbols":6},
+    {"token":2,"generation":1,"symbols":6},
+    {"token":3,"generation":1,"symbols":2}
+  ]
+}

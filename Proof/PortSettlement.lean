@@ -554,16 +554,4 @@ theorem loan_iff {bs vs ts rows rs flight held} {times : List Nat}
     rw [here] at clear
     exact clear q live loan
 
-#print axioms loan_iff
-#print axioms admission_iff
-#print axioms first_round
-#print axioms preservesThrough_iff
-#print axioms recheck_window
-#print axioms preserves_iff
-#print axioms head_start
-#print axioms limits_grow
-#print axioms replan
-#print axioms reschedule
-#print axioms new_loan
-
 end Koto.Port.Cut

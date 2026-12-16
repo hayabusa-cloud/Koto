@@ -159,7 +159,7 @@ func run(args []string) error {
 	command := args[0]
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	var bindingPath, host, output, events, admission, issuer, replacement, retryPolicy, traceProof string
+	var bindingPath, host, output, events, admission, issuer, replacement, retryPolicy, traceProof, updates string
 	var jsonOutput, checkIR bool
 	if command == "ir" {
 		flags.StringVar(&output, "o", "", "portable .kir output with an adjacent Lean proof (required)")
@@ -175,6 +175,7 @@ func run(args []string) error {
 		flags.StringVar(&traceProof, "proof", "", "write the checked execution certificate to a .lean file")
 		flags.StringVar(&retryPolicy, "retry-policy", "", "check a candidate worker policy at the recorded cutover and retry budget")
 		flags.StringVar(&events, "events", "", "reported execution trace JSON (required)")
+		flags.StringVar(&updates, "updates", "", "derive protocol report updates for a finite population and symbol budgets")
 	}
 	if command == "compile" || command == "verify" {
 		flags.StringVar(&bindingPath, "binding", "", "concrete host binding JSON (required)")
@@ -241,9 +242,12 @@ func run(args []string) error {
 			if admission != "" || issuer != "" || replacement != "" || retryPolicy != "" {
 				return fmt.Errorf("protocol traces take the loan and worker history in -events")
 			}
-			return tracePort(ctx, port, data, sourcePath, events, traceProof)
+			return tracePort(ctx, port, data, sourcePath, events, updates, traceProof)
 		}
 		return runPort(ctx, port, command, sourcePath, output, host, bindingPath, data, checkIR, jsonOutput)
+	}
+	if updates != "" {
+		return fmt.Errorf("-updates requires a protocol")
 	}
 	if command == "ir" {
 		return exportIR(ctx, sourcePath, output, data, checkIR)

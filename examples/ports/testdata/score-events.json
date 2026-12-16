@@ -1,0 +1,23 @@
+{
+  "max_noncommitting": 1,
+  "requests": [
+    {"token":1,"generation":1,"loans":["board"]},
+    {"token":2,"generation":1,"loans":["board"]},
+    {"token":3,"generation":1,"loans":["clock"]}
+  ],
+  "events": [
+    {"kind":"poll","worker":0,"control":"ok","progress":1,"value":5},
+    {"kind":"poll","worker":0,"control":"ok","progress":0},
+    {"kind":"poll","worker":0,"control":"ok","progress":0},
+    {"kind":"admit","token":1,"generation":1},
+    {"kind":"admit","token":2,"generation":1},
+    {"kind":"poll","worker":0,"control":"ok","progress":1,"value":1},
+    {"kind":"admit","token":3,"generation":1},
+    {"kind":"poll","worker":0,"control":"ok","progress":1,"value":1},
+    {"kind":"result","token":1,"generation":1},
+    {"kind":"cancel","token":2,"generation":1},
+    {"kind":"cqe","token":3,"generation":1,"more":true},
+    {"kind":"poll","worker":0,"control":"wouldBlock","progress":0},
+    {"kind":"move","worker":0,"owner":0}
+  ]
+}

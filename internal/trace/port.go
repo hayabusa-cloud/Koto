@@ -62,6 +62,10 @@ type PortResult struct {
 // CheckPort binds the local replay to the bytes read by the caller. A .kir
 // input and its embedded source describe the same events but are distinct files.
 func CheckPort(p *lang.Protocol, input, data []byte) (PortResult, error) {
+	return checkPort(p, input, data, nil)
+}
+
+func localHistory(p *lang.Protocol, input, data []byte) (PortResult, error) {
 	var in struct {
 		Limit *uint32 `json:"max_noncommitting"`
 		PortHistory
@@ -79,17 +83,40 @@ func CheckPort(p *lang.Protocol, input, data []byte) (PortResult, error) {
 	if err != nil {
 		return r, err
 	}
-	credit := "none"
-	if in.Limit != nil {
-		credit = "(some credit)"
-	}
 	var b strings.Builder
 	b.WriteString(r.Certificate)
 	b.WriteString("def inputBytes : ByteArray := ")
 	lang.WriteSourceBytes(&b, string(input))
 	b.WriteString("\ndef historyBytes : ByteArray := ")
 	lang.WriteSourceBytes(&b, string(data))
-	fmt.Fprintf(&b, "\ndef main := Cut.replayLocal inputBytes historyBytes endpoint %s loans events %s\n", p.LeanSlotNames(), credit)
+	r.Certificate = b.String()
+	return r, nil
+}
+
+func (r PortResult) credit() string {
+	if r.Allowance == nil {
+		return "none"
+	}
+	return "(some credit)"
+}
+
+func checkPort(p *lang.Protocol, input, data, updates []byte) (PortResult, error) {
+	r, err := localHistory(p, input, data)
+	if err != nil {
+		return r, err
+	}
+	var b strings.Builder
+	b.WriteString(r.Certificate)
+	check := "main"
+	if updates != nil {
+		check = "checkHistory"
+	}
+	fmt.Fprintf(&b, "\ndef %s := Cut.replayLocal inputBytes historyBytes endpoint %s loans events %s\n", check, p.LeanSlotNames(), r.credit())
+	if updates != nil {
+		if err := r.writeUpdates(&b, p, updates); err != nil {
+			return PortResult{}, err
+		}
+	}
 	r.Certificate = b.String()
 	return r, nil
 }

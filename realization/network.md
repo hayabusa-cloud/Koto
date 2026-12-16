@@ -1,5 +1,9 @@
 # Network Protocol Contracts
 
+Koto checks the exchanges an application relies on. A host chooses how to carry them. The same endpoint can use a framed byte stream, a message service or a local queue when the binding preserves the required observations and resource lifetimes. For a live change the binding also has to account for partial messages, outstanding sends and borrowed storage at the switch.
+
+The required guarantees can differ even within one game. A session may depend on the order of every vote. A [scoreboard update](ports.md#derive-a-handoff-table) may arrive twice or out of order. Koto derives which permissions the worker needs for a complete prediction. When a connection changes, [one batch](ports.md#changing-transport-with-updates-in-flight) can cover the outstanding permissions.
+
 HTTP/2, WebSocket, and QUIC models refine existing Koto planes. Koto can check Go implementations of HTTP/2 window arithmetic, WebSocket masking, text decoding and message credit, QUIC integer width selection and decoding, and borrowed length-prefixed QUIC payloads. Admitting a complete protocol binding also requires evidence for the operations below. [Checked operations and source identities](../refs/protocols.md#supported-go-operations)
 
 | Model | Obligations of a complete binding |

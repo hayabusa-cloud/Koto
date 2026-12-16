@@ -1,0 +1,14 @@
+protocol Score {
+  type Move = Red | Blue | Scout;
+  type Turn = (move: Move, ready: Bool);
+  recv Turn as turn;
+  acquire buffer board;
+  acquire buffer clock;
+  send true using board;
+  send true using clock;
+  release board;
+  send turn.move;
+  release clock;
+  close;
+  return turn.ready;
+}

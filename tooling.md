@@ -114,6 +114,7 @@ Choose another output directory as needed. These builds use the standard library
 | Compile for a concrete Go host | `koto compile -binding host.json -host directory -o target.go source.koto` |
 | Recheck saved artifacts | `koto verify -binding host.json -host directory -target target.go source.koto` |
 | Check a reported execution | `koto trace -events trace.json source.koto` |
+| Derive [handoff tables and delivery requirements](realization/ports.md#derive-a-handoff-table) | `koto trace -events score-events.json -updates score-updates.json score.koto` |
 | Check a successor's retry policy at a recorded handoff | `koto trace -events trace.json -retry-policy policy.json source.koto` |
 | Check distribution formatting and documentation | `koto-validate -static -root directory` |
 | Validate a source distribution | `koto-validate -root directory` |

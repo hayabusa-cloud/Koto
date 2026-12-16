@@ -169,7 +169,7 @@ The [host](../examples/ports/testdata/match_test.go) plays the same matches twic
 
 Starting early clears more than half the work. Why are there still five rounds left? Each delayed player must delegate, the court must accept and reply, and the player must receive and close. Those five calls still depend on one another.
 
-The [rescheduling proof](../examples/ports/settlement.lean) compares any legal head start of `k` rounds with waiting. Keep the same paired calls, owner and loan inventory. Extend each recorded history without admitting new requests. After rechecking, both schedules reach the same final positions. Starting early saves between zero and `k` rounds. A new loan can block a previously possible delegation even at the same program position.
+The [rescheduling proof](../Proof/PortSettlement.lean) compares any legal head start of `k` rounds with waiting. Keep the same paired calls, owner and loan inventory. Extend each recorded history without admitting new requests. After rechecking, both schedules reach the same final positions. Starting early saves between zero and `k` rounds. A new loan can block a previously possible delegation even at the same program position.
 
 ### Does a new loan invalidate the schedule?
 
@@ -197,7 +197,7 @@ For several proposed loans, take the smallest reported round among the slots the
 
 The result applies at the same committed positions with the same calls and peers. A court may be able to lend a spare buffer while a delayed frame prevents the court from reaching its release. Recheck after the frame arrives to see what has become possible. The owner still has to authorize each loan and observe its final completion.
 
-The [settlement proof](../examples/ports/settlement.lean) derives this test in `loan_iff`. The [eight-court proof](../examples/ports/testdata/Loans.lean) applies it to the generated histories. If you already have two checked schedules at the same positions, `preserves_iff` gives another test. Every old choice survives exactly when no participant appears fewer times in the new `execution.rounds`.
+The [settlement proof](../Proof/PortSettlement.lean) derives this test in `loan_iff`. The [eight-court proof](../examples/ports/testdata/Loans.lean) applies it to the generated histories. If you already have two checked schedules at the same positions, `preserves_iff` gives another test. Every old choice survives exactly when no participant appears fewer times in the new `execution.rounds`.
 
 ### Record and replay calls
 
@@ -228,6 +228,118 @@ Admission starts the loan on the named slots. A result or cancellation can leave
 A move names the current worker and owner 0. It advances the worker generation and preserves the position, input registers, slots, live requests and remaining allowance. Polls from older workers fail. The optional `max_noncommitting` field bounds consecutive noncommits per action. The trace checker reports the initial bound and what remains at the cut. Any number of moves may intervene. A trace is evidence about reported events. Its producer must enumerate all physical loans and report authentic observations.
 
 The [worker adapter](../custody/worker.go) keeps the host and generated machine together. An incoming worker must still be able to reach that owner. Keep the old worker active if the move is refused. The [framed test](../examples/framed/README.md) exercises a successor process while the final completion is outstanding. Permanent owner loss is outside this contract.
+
+### What must the next worker know?
+
+The [scoreboard](../examples/ports/testdata/score.koto) receives a move and a ready bit. It announces the turn on two buffers, then a worker takes over. The worker has to release the board before sending the move. It has to release the clock before returning the ready bit. Suppose two requests borrow the board and one borrows the clock.
+
+If the owner keeps the full turn, how many different messages must it be able to send a worker that wants to predict every reachable offer? Assume the worker knows the position, custody state and subsequent events. Its only information about the turn comes from the message.
+
+| Which original requests may finish during the prediction? | Information needed | Minimum number of messages |
+|---|---|---|
+| At least one board request must stay live | No turn data | 1 |
+| Both board requests may finish, the clock must stay live | Move | 3 |
+| All three may finish | Move and ready bit | 6 |
+
+The [analysis](../Proof/PortHandoff.lean) compares turns that have the same message. Ignoring loans, it finds the shortest sequence of commits that exposes a difference in acceptance or in the next offer. Every longer sequence passes the same releases and delegations. Collect the live requests borrowing those slots. The message can fail exactly when **all** the collected requests may finish. An empty collection means the difference is already reachable. If no sequence distinguishes the turns, the message remains sufficient through settlement.
+
+The [interleaving proof](../Proof/PortInterleaving.lean) reduces arbitrary orders of polls, moves, admissions and completions to one check with every permitted original completion taken first. A new loan can delay an offer. It cannot expose one sooner. This argument uses the fixed instruction order of a finite protocol.
+
+Koto can also [derive the labels](../Proof/PortLabels.lean). It groups turns that give the same answers to every test, then numbers the groups. With only the clock blocked, the six turns get labels `[0, 0, 1, 1, 2, 2]`. Any correct message must distinguish at least these three groups. Run `sh examples/ports/clients.sh` to check the [independent lower bound](../examples/ports/testdata/Reports.lean) and compare every generated label with the TypeScript offers for all eight loan subsets.
+
+This offline analysis can enumerate every possible future receive rank. A worker using a shorter message needs more information before its assumption about pending requests expires. Only the owner can confirm settlement.
+
+### Updating a prediction
+
+Suppose the owner now allows for the clock request to finish. If the worker already knows the move, one more bit gives it the ready flag. If the board is still blocked, it can discard that bit. The owner can send the **same bit** in either case, without asking which earlier updates the worker received.
+
+The [update calculation](../Proof/PortUpdates.lean) assumes the worker keeps its current label and knows which requests it may treat as able to finish. The sender knows the turn, the new batch of requests and an upper bound on the earlier permissions. It can prepare one table for the batch.
+
+1. Take the largest allowed set of earlier permissions and remove the batch. Group turns by their labels at that point.
+2. Add the batch. Within each old group, number the distinct new labels starting at zero.
+3. Send the number for the actual turn. The worker uses its own earlier permissions and label to recover the new label. It can discard the number immediately.
+
+The largest group of distinct new labels determines the minimum alphabet. To see why one test suffices, consider two turns that the batch makes distinguishable. The first difference requires at least one request from the batch. Allowing every other eligible request to finish still hides that difference. Adding the batch exposes it.
+
+On the scoreboard the clock needs two symbols. Either board request can need six, since that request alone might be blocking both the move and the ready bit. The [proof](../examples/ports/testdata/Reports.lean) also shows where this reasoning fails. If either of two independent releases can expose a difference, testing only the last arrival can miss it.
+
+This protocol updates a prediction at a fixed position. Reordering or repeating batches preserves the answer. An update grants no authority to release a buffer or retire a request. The [owner's table](../Proof/PortRetained.lean) can read the live cells at that position. A later position may have reused those cells.
+
+### Answering after a cell is reused
+
+Suppose both board requests have finished. The worker knows the move. By the time it asks about the clock, the owner has advanced and kept only the player's lane. The lane starts at the move number and rotates one place when the player is ready.
+
+| Move known to the worker | Lane if waiting | Lane if ready |
+|---|---|---|
+| Red | 0 | 1 |
+| Blue | 1 | 2 |
+| Scout | 2 | 0 |
+
+Sending the lane lets the worker recover the ready bit. Could the owner send just one bit computed from the lane? Red requires different answers for lanes 0 and 1. Blue separates 1 and 2. Scout separates 2 and 0. Every pair must differ, so the owner needs three possible messages. If it saves the ready bit before reusing the cell, two messages suffice. The [lane proof](../examples/ports/testdata/Lanes.lean) establishes both bounds at a reachable position.
+
+The [general calculation](../Proof/PortArchive.lean) takes a list of possible requests. Write one row per turn and one column per request. Each entry is the symbol the owner would send. Each column must distinguish the turns that its request can separate for the first time. Among turns that leave the same data with the owner, count the distinct rows. The largest count gives the number of extra states needed for that table. The owner saves the row number before it loses the turn. A single possible row costs no extra bits.
+
+To check the clients and export the storage and update proofs, run the following from the repository root with the [client tools](../validation.md) and a host that supports Lake's sandbox. The export covers the selected Lean theorems and their dependencies. The client tests exercise the generated programs separately.
+
+```sh
+sh examples/ports/clients.sh ports.export
+lake check --from-export ports.export --paranoid
+```
+
+### Derive a handoff table
+
+Suppose the player chose Scout and is ready. The [recorded run](../examples/ports/testdata/score-events.json) receives rank 5, issues two sends, then tries to release the board. The release would block. The worker changes while all three requests remain live. The owner knows the turn now, but expects to reuse the input cell before the next query.
+
+From the repository root, ask Koto for a handoff table. The last two commands replay the certificate against all three inputs and write the same `updates` object to `tables.json`.
+
+```sh
+case_dir=examples/ports/testdata
+work=$(mktemp -d)
+koto trace -events "$case_dir/score-events.json" -updates "$case_dir/score-updates.json" \
+  -proof "$work/Issued.lean" "$case_dir/score.koto"
+lake build Proof
+lake env lean -DwarningAsError=true --run "$work/Issued.lean" "$case_dir/score.koto" \
+  "$case_dir/score-events.json" "$case_dir/score-updates.json" "$work/tables.json"
+```
+
+The [specification](../examples/ports/testdata/score-updates.json) lists six possible turns and the lane the owner will keep for each. Koto replays each alternative with the same host events, retries and worker changes. It recomputes the sends. Every alternative must reach the recorded position with the same resources and loan ledger. The [instance proof](../examples/ports/testdata/IssuedScore.lean) evaluates the tag and packet columns in Lean's kernel and proves that reducing the tag budget to one makes this handoff impossible.
+
+| Field in `koto/updates/1` | Meaning |
+|---|---|
+| `turns` | One row per possible list of received ranks in order. Include the recorded list. Each row gives `inputs` and a nonnegative `kept` value available both now and later. |
+| `tags` | Number of possible extra values saved before reusing the cells. One means no extra bits. |
+| `requests` | One positive `symbols` budget for each live `token` and `generation`. The budget counts possible packet values for that request. |
+
+The owner must supply the complete population and retain the promised value. Ranks, kept values and alphabet sizes fit in unsigned 32-bit fields. Request identities have two unsigned 64-bit fields. Preserve both exactly. Koto checks the inputs and searches the finite space of tag and packet assignments. `updates.feasible: false` means no assignment meets those budgets. Invalid input, a timeout or a failed proof check exits with an error.
+
+Read the tables in `updates` as follows.
+
+1. At the cut, read the physical ranks in `cells` order. Look up `(kept, values)` in `save` and retain the tag alongside the kept value. For the recorded turn, cell 0 holds 5 and the lane is 0. The generated tag is 1.
+2. The worker starts with its current label and the set of requests its prediction allows to finish. To find the label column for any such set, take the missing request with the lowest `rank` and use its `before` column. If none is missing, use `full`. Each column indexes the turns in specification order. On this scoreboard every turn starts with label 0 when no request may finish.
+3. To grant a nonempty batch, choose its lowest-ranked request. Rank counts instructions through the first release or delegation that the request can block. A request that blocks neither ranks after the whole suffix. Break ties the same way at both ends, for example by taking the first matching entry in `columns`. The owner looks up `(kept, tag)` in `send` and sends the symbol at that column index.
+4. The worker finds any turn whose old label and selected `packet` entry equal the previous label and received symbol. All matches have the same label in the new column. Keep that label and the union of the previous permissions and the **whole batch**. Discard the symbol. An empty batch does nothing.
+
+If the clock permission arrives first, the label stays 0. Both board permissions together then reveal the full turn. With the board first, the intermediate label reveals only Scout. The clock permission now reveals the ready bit. The [client example](../examples/ports/testdata/clients/updates.mjs) exercises both orders, ties, overlapping batches and repeats after overwriting the input cell.
+
+The `needed` list gives the least coverage for a worker keeping only its label and permissions to predict all offers and rejections when every original borrower may finish. Each listed key must occur in the initial set or a delivered batch. The host chooses the transport. It must associate each intact symbol with the correct cut, population, batch and chosen request. Delivery order can vary. Losing the only update for a needed key can leave the worker unable to predict a future offer. Permission to predict a completion gives no right to settle a loan.
+
+With *n* live requests the compiler produces one full label column and *n* single omissions. It can still enumerate future receive values, and the search over tag and packet assignments can take exponential time. Run it before deploying the tables. The budgets exclude packet headers, table storage and lookup cost. [Proof scope](../correspondence.md#finite-protocols)
+
+### What can the receiver forget?
+
+The worker can discard a permission outside `needed`. For example, if all possible turns have the same ready bit, the clock cannot hide a difference. Removing that permission preserves every label, including those after later batches.
+
+Each remaining key needs one bit of history if any subset can arrive. Suppose two histories differ on a needed key. Grant every other permission to both workers, allowing repeats. Only one worker can now answer all predictions. The [receiver proof](../examples/ports/testdata/Coverage.lean) shows that every bit pattern can occur and an observer must distinguish them all. Twenty-four relevant requests give over sixteen million possible histories to distinguish, stored in three bytes. The table can still use one column per live request.
+
+The [Go host](../examples/ports/testdata/updates_test.go) installs the same scoreboard tables on a pipe, a bounded session queue and loopback TCP. It binds one cut to each connection and packs a three-bit permission mask and one symbol into a byte. Its `tempo` state observes those bytes independently of the transport. The script tests repeated, overlapping and reordered deliveries. This encoding belongs to the example. [Network contracts](network.md)
+
+### Changing transport with updates in flight
+
+The host sent all three permissions over the old connection. Only the first board permission was acknowledged. The second may still arrive. The clock update was lost. Even if the worker shows the same label as before, it will need the clock permission as soon as the board clears.
+
+For a worker keeping its label and permissions at the same cut, take the issued keys in `needed` and remove the acknowledged ones. If any remain, send them together as one batch on the new connection. Here the batch contains the second board key and the clock key. Its symbol comes from the second board column. A late copy of the board grant leaves the answer unchanged.
+
+The [repair proof](../examples/ports/testdata/Repair.lean) shows that this is the least set of permissions that restores every future prediction when the sender knows only the acknowledgments. The result assumes the repair arrives intact. The host still identifies the batch, keeps the same tables at both ends and retains custody of all outstanding I/O. The [Go test](../examples/ports/testdata/updates_test.go) switches from loopback TCP to a bounded session queue and delivers the second board grant on either side of the switch.
 
 ### Which replies stay in memory?
 
@@ -286,4 +398,4 @@ koto target -o "$work/court.wasm" court.kir
 
 To link several C++ clients, include each generated header in its own `.cpp` file. Keep each `koto::Endpoint` in that translation unit and pass ranks between host functions. The [player](../examples/ports/testdata/clients/player.cpp) sends turn 6 to the [court](../examples/ports/testdata/clients/check.cpp) and receives move 2 in either link order.
 
-Run `sh examples/ports/clients.sh` with Go, Lean, C++17, a .NET SDK, Node.js, TypeScript and Koto on the path. [Proof scope and assumptions](../correspondence.md#finite-protocols)
+Run `sh examples/ports/clients.sh` with Go, Lean, C++17, a .NET SDK, Node.js, TypeScript and Koto on the path. The Go transport test opens a loopback TCP listener. [Proof scope and assumptions](../correspondence.md#finite-protocols)

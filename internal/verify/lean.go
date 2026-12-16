@@ -75,6 +75,13 @@ func RenderRetryPolicy(ctx context.Context, certificate string, image, policy []
 	return target.data, evidence, err
 }
 
+// RenderUpdates binds the finite population to the protocol and its history.
+func RenderUpdates(ctx context.Context, certificate string, input, history, policy []byte) ([]byte, Evidence, error) {
+	target := renderedTarget{filename: "updates.json", thirdInput: policy}
+	evidence, err := replay(ctx, certificate, input, history, &target)
+	return target.data, evidence, err
+}
+
 // CheckImageSource also supplies the original source bytes to the Lean image reader.
 func CheckImageSource(ctx context.Context, certificate string, image, source []byte) (Evidence, error) {
 	return replay(ctx, certificate, image, source, nil)

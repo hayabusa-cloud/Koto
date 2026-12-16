@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,7 +18,7 @@ import (
 	"code.hybscloud.com/koto/internal/verify"
 )
 
-func tracePort(ctx context.Context, p *lang.Protocol, input []byte, source, events, out string) error {
+func tracePort(ctx context.Context, p *lang.Protocol, input []byte, source, events, updates, out string) error {
 	if out != "" && filepath.Ext(out) != ".lean" {
 		return fmt.Errorf("-proof requires a .lean file")
 	}
@@ -25,25 +26,42 @@ func tracePort(ctx context.Context, p *lang.Protocol, input []byte, source, even
 	if err != nil {
 		return err
 	}
-	r, err := trace.CheckPort(p, input, data)
-	if err != nil {
-		return fmt.Errorf("trace %s: %w", events, err)
+	var r trace.PortResult
+	var proof verify.Evidence
+	var tables json.RawMessage
+	var digest string
+	if updates == "" {
+		r, err = trace.CheckPort(p, input, data)
+		if err == nil {
+			proof, err = verify.CheckImageSource(ctx, r.Certificate, input, data)
+		}
+	} else {
+		spec, readErr := os.ReadFile(updates)
+		if readErr != nil {
+			return readErr
+		}
+		digest = verify.Digest(spec)
+		r, err = trace.CheckPortUpdates(p, input, data, spec)
+		if err == nil {
+			tables, proof, err = verify.RenderUpdates(ctx, r.Certificate, input, data, spec)
+		}
 	}
-	proof, err := verify.CheckImageSource(ctx, r.Certificate, input, data)
 	if err != nil {
 		return fmt.Errorf("trace %s: %w", events, err)
 	}
 	if out != "" {
-		if err := writeArtifacts([]artifact{{out, []byte(r.Certificate)}}, events, source); err != nil {
+		if err := writeArtifacts([]artifact{{out, []byte(r.Certificate)}}, events, source, updates); err != nil {
 			return err
 		}
 	}
 	return writeJSON(struct {
 		trace.PortResult
-		SourceSHA256 string          `json:"source_sha256"`
-		TraceSHA256  string          `json:"trace_sha256"`
-		Proof        verify.Evidence `json:"proof"`
-	}{r, verify.Digest(input), verify.Digest(data), proof})
+		SourceSHA256  string          `json:"source_sha256"`
+		TraceSHA256   string          `json:"trace_sha256"`
+		UpdatesSHA256 string          `json:"updates_sha256,omitempty"`
+		Updates       json.RawMessage `json:"updates,omitempty"`
+		Proof         verify.Evidence `json:"proof"`
+	}{r, verify.Digest(input), verify.Digest(data), digest, tables, proof})
 }
 
 func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindingPath string, data []byte, check, jsonReport bool) error {

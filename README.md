@@ -301,6 +301,8 @@ koto link -protocol -max-noncommitting 2 \
 
 Each action allows two retries. In `execution.roles`, the player reports seven polls and the court six. [Replay just six player events and two court events](realization/ports.md#which-call-can-commit-next). The court already knows the move. The player still has to wait for request 7 to finish before handing over the buffer.
 
+A new worker may take over while requests are pending. In the [scoreboard example](realization/ports.md#derive-a-handoff-table), `koto trace -updates` builds a table for the sender and identifies which updates the new worker needs. The host chooses the [transport](realization/network.md). The same tables work over a pipe, a bounded session queue and TCP.
+
 ## Connect an endpoint to its host
 
 The receiver needs to know which replies can still arrive. The sender needs to know when it can reuse the buffer. Even after the peer reads the whole message, the I/O runtime may still hold the bytes.

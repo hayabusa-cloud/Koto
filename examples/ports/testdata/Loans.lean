@@ -1,5 +1,4 @@
 import Early
-import settlement
 
 /-! Each player precedes its court in the manifest. The players at
     tables 0, 2, 4 and 6 can already delegate. At the other four tables

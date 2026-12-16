@@ -301,6 +301,8 @@ koto link -protocol -max-noncommitting 2 \
 
 每个操作最多可以重试两次。`execution.roles` 显示玩家轮询了七次，赛场轮询了六次。试着[只回放玩家的前六个事件和赛场的前两个事件](realization/ports.md#which-call-can-commit-next)。此时赛场已经知道玩家选了什么动作，玩家还得等请求 7 完成才能交出缓冲区。
 
+有时，工作协程交接时还有请求尚未完成。在[记分牌示例](realization/ports.md#derive-a-handoff-table)中，`koto trace -updates` 为发送方生成查找表，并确定接手的一方需要哪些更新。[传输方式](realization/network.md)由宿主选择。同一组表可用于管道、有界会话队列和 TCP。
+
 ## 让宿主执行端点的 I/O
 
 接收方关心的是哪些回复还可能到达，发送方关心的是何时可以复用缓冲区。即使对端已读完整条消息，I/O 运行时仍可能占用这块缓冲区。

@@ -20,6 +20,5 @@ go -C "$work" test -race -count=1 -timeout 60m -run '^TestMatch$' -v .
 koto link -protocol -timeout 15m -calls "$work/early.json" -emit-lean "$work/match.json" > "$work/Early.lean"
 cd "$root"
 lake build Proof
-lake env lean -DwarningAsError=true -R examples/ports -o "$work/settlement.olean" examples/ports/settlement.lean
 lake env lean -DwarningAsError=true -R "$work" -o "$work/Early.olean" "$work/Early.lean"
 LEAN_PATH="$work" lake env lean -DwarningAsError=true examples/ports/testdata/Loans.lean
