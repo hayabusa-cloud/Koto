@@ -125,6 +125,7 @@ Common diagnostics and next steps:
 | `required toolchain ... is not installed` | Use an environment with the exact version in [lean-toolchain](lean-toolchain). |
 | `host build ...` or `host typing: ...` | Fix the reported Go error; check bound methods against the [host signatures](#concrete-host-contract). |
 | `output filename is excluded by the active Go build environment` | Choose a filename admitted by the selected GOOS, GOARCH, and build tags. Files beginning with `_` or `.` are excluded. |
+| `saved Go target ... differs from current target ...` | Run `go env GOOS GOARCH` in the host directory. Restore the original target to verify the saved evidence, or recompile for the new target. |
 | `evidence mismatch: ...` or `certificate does not match ...` | Review the changed inputs, regenerate all three artifacts with `compile`, then rerun `verify`. |
 | `release ... blocked by live request ...` | Inspect that full request key. The captured execution must show every borrower's actual terminal event before successful release; see the [trace contract](realization/execution.md#capture-and-trust-boundary). |
 

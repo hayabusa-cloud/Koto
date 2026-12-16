@@ -3,7 +3,7 @@
 
 //go:build linux
 
-package framed
+package framed_test
 
 import (
 	"bytes"

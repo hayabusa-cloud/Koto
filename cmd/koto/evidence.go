@@ -79,11 +79,13 @@ func (got evidence) matches(want evidence) error {
 		changed = "target"
 	case got.Proof != want.Proof:
 		changed = "proof inputs or certificate"
+	case got.Host.GOOS != want.Host.GOOS || got.Host.GOARCH != want.Host.GOARCH:
+		return fmt.Errorf("evidence mismatch: saved Go target %s/%s differs from current target %s/%s (check GOOS and GOARCH before recompiling)",
+			got.Host.GOOS, got.Host.GOARCH, want.Host.GOOS, want.Host.GOARCH)
 	case !maps.Equal(got.Host.Embedded, want.Host.Embedded) || !maps.Equal(got.Host.EmbeddedOutputs, want.Host.EmbeddedOutputs):
 		changed = "embedded host inputs"
-	case got.Host.Package != want.Host.Package || got.Host.GOOS != want.Host.GOOS || got.Host.GOARCH != want.Host.GOARCH ||
-		!maps.Equal(got.Host.Methods, want.Host.Methods) || !maps.Equal(got.Host.Sources, want.Host.Sources):
-		changed = "host inputs, signatures, or target environment"
+	case got.Host.Package != want.Host.Package || !maps.Equal(got.Host.Methods, want.Host.Methods) || !maps.Equal(got.Host.Sources, want.Host.Sources):
+		changed = "host inputs or signatures"
 	case got.Residual.HasSession != want.Residual.HasSession || !slices.Equal(got.Residual.Resources, want.Residual.Resources) || !slices.Equal(got.Residual.Session, want.Residual.Session):
 		changed = "residual obligations"
 	case !slices.Equal(got.Guarantees, want.Guarantees):

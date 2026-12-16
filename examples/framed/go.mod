@@ -3,7 +3,7 @@ module code.hybscloud.com/koto/examples/framed
 go 1.27
 
 require (
-	code.hybscloud.com/urex v0.2.3
+	code.hybscloud.com/urex v0.2.5
 	code.hybscloud.com/uring v0.1.2
 )
 

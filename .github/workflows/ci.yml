@@ -213,7 +213,8 @@ jobs:
           fi
           sudo prlimit --pid "$$" --memlock=unlimited:unlimited
           go -C examples/framed test -race -count=1 -timeout 120s -v .
-          sh examples/framed/port.sh
+          go -C examples/framed mod vendor
+          GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/port.sh
       - name: Replay a room over bounded session queues
         if: matrix.check == 'runtime'
         run: |

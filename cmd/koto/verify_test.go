@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -173,6 +174,10 @@ func TestVerifySavedArtifacts(t *testing.T) {
 		}
 		return data
 	}
+	otherArch := "arm64"
+	if runtime.GOARCH == otherArch {
+		otherArch = "amd64"
+	}
 	for _, tc := range []struct {
 		name, file, want string
 		data             []byte
@@ -180,6 +185,10 @@ func TestVerifySavedArtifacts(t *testing.T) {
 		{"source", "source.koto", "source changed", append(bytes.Clone(files["source.koto"]), []byte(" // edit\n")...)},
 		{"binding", "host.json", "binding changed", append(bytes.Clone(files["host.json"]), '\n')},
 		{"host", "host.go", "host inputs", append(bytes.Clone(files["host.go"]), []byte("// edit\n")...)},
+		{"Go target", "machine.go.json", "saved Go target linux/" + otherArch + " differs from current target " + runtime.GOOS + "/" + runtime.GOARCH, editRecord(func(r map[string]any) {
+			host := r["host_typing"].(map[string]any)
+			host["goos"], host["goarch"] = "linux", otherArch
+		})},
 		{"changed resume address", "resume.json", "embedded host inputs changed", []byte("[null,7]\n")},
 		{"earlier report without embedded files", "machine.go.json", "embedded host inputs changed", editRecord(func(r map[string]any) { delete(r["host_typing"].(map[string]any), "embedded_sha256") })},
 		{"self-embedded report bytes", "machine.go.json", "embedded compilation report", append(bytes.Clone(files["machine.go.json"]), '\n')},

@@ -3,7 +3,7 @@
 
 //go:build linux
 
-package framed
+package framed_test
 
 import (
 	"bytes"
@@ -15,14 +15,18 @@ import (
 	"time"
 	"unsafe"
 
+	"code.hybscloud.com/koto/examples/framed"
 	"code.hybscloud.com/urex"
 	"code.hybscloud.com/uring"
 )
 
+// The test frame must extend exactly one byte into the second block.
+const payloadSize = 8192 + 1
+
 // The handwritten plan uses the same concrete host and one address word.
 type direct uint32
 
-func (pc *direct) Step(h *Host) (uint64, bool, bool, error) {
+func (pc *direct) Step(h *framed.Host) (uint64, bool, bool, error) {
 	var n uint64
 	var err error
 	switch *pc {
@@ -44,17 +48,17 @@ func (pc *direct) Step(h *Host) (uint64, bool, bool, error) {
 }
 
 type machine interface {
-	Step(*Host) (uint64, bool, bool, error)
+	Step(*framed.Host) (uint64, bool, bool, error)
 }
 
 type worker struct {
 	machine  machine
-	host     *Host
+	host     *framed.Host
 	returned bool
 }
 
 type handoff struct {
-	host  *Host
+	host  *framed.Host
 	reply chan<- *worker
 }
 
@@ -79,7 +83,7 @@ func (w worker) serve(offers chan<- *worker, move <-chan handoff, stop <-chan st
 	}
 }
 
-func take(move chan<- handoff, host *Host) *worker {
+func take(move chan<- handoff, host *framed.Host) *worker {
 	reply := make(chan *worker)
 	move <- handoff{host, reply}
 	return <-reply
@@ -114,7 +118,7 @@ func wait(t *testing.T, rt *urex.Runtime, event string, ready func() bool) {
 	}
 }
 
-func runSend(t *testing.T, m machine, stop bool) {
+func connectSender(t *testing.T) (*urex.Runtime, *urex.Policy[int], *framed.Host, *net.TCPConn) {
 	t.Helper()
 	p, err := urex.NewPolicy(urex.PolicyOptions[int]{
 		Residents: 1, Inbound: 1, Outbound: 1, Reservations: 8, ControlReservations: 1, Observations: 16,
@@ -134,7 +138,7 @@ func runSend(t *testing.T, m machine, stop bool) {
 		o.Entries, o.LockedBufferMem = uring.EntriesPico, 1<<18
 	}}
 	var rt *urex.Runtime
-	h := &Host{Frames: f}
+	h := &framed.Host{Frames: f}
 	events := new(urex.ServeMux)
 	events.OnConnect(func(_ context.Context, c urex.Conn) { h.Endpoint, _ = rt.Endpoint(c) })
 	rt, err = urex.NewRuntime(events, opts)
@@ -165,12 +169,59 @@ func runSend(t *testing.T, m machine, stop bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer peer.Close()
-	defer func() {
+	t.Cleanup(func() {
 		if t.Failed() {
-			_ = h.receipt.Return()
+			_ = h.Receipt().Return()
 		}
-	}()
+		peer.Close()
+	})
+	return rt, p, h, peer
+}
+
+func readFrame(t *testing.T, peer *net.TCPConn, bit byte) {
+	t.Helper()
+	if err := peer.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	wire := make([]byte, 3+payloadSize)
+	if _, err := io.ReadFull(peer, wire); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(wire[:3], []byte{254, 32, 1}) || !bytes.Equal(wire[3:], bytes.Repeat([]byte{bit}, payloadSize)) {
+		t.Fatalf("expected a payload of %d bytes with value %d", payloadSize, bit)
+	}
+}
+
+func waitForSettlement(t *testing.T, rt *urex.Runtime, receipt urex.Receipt, wantErr error) urex.SendResult {
+	t.Helper()
+	var result urex.SendResult
+	wait(t, rt, "receipt settlement", func() bool {
+		var ok bool
+		result, ok = receipt.Observe()
+		if !ok {
+			t.Fatal("receipt became stale before settlement")
+		}
+		return result.Done && result.Released
+	})
+	if result.Written != payloadSize || !errors.Is(result.Err, wantErr) {
+		t.Fatalf("settled: %+v, want written=%d, err=%v", result, payloadSize, wantErr)
+	}
+	return result
+}
+
+func checkClosed(t *testing.T, receipt urex.Receipt) {
+	t.Helper()
+	if _, ok := receipt.Observe(); ok {
+		t.Fatal("stale receipt still observes a frame")
+	}
+	if err := receipt.Return(); !errors.Is(err, urex.ErrClosed) {
+		t.Fatalf("stale receipt return: got %v, want ErrClosed", err)
+	}
+}
+
+func runSend(t *testing.T, m machine, stop bool) {
+	t.Helper()
+	rt, p, h, peer := connectSender(t)
 	stopWorkers := make(chan struct{})
 	defer close(stopWorkers)
 	first := make(chan *worker)
@@ -178,7 +229,7 @@ func runSend(t *testing.T, m machine, stop bool) {
 	go (worker{machine: m, host: h}).serve(first, move, stopWorkers)
 	settled := p.Stats().TargetsSettled
 	(<-first).expect(t, nil, false) // The send has been admitted exactly once.
-	alias := h.receipt
+	alias := h.Receipt()
 	(<-first).expect(t, nil, false) // Close the output frontier.
 	(<-first).expect(t, urex.ErrWouldBlock, false)
 	// Dispatch the header and the first block, leaving the final byte's
@@ -187,20 +238,13 @@ func runSend(t *testing.T, m machine, stop bool) {
 	if n, err := rt.Ring().WaitExtended(nil); n != 0 || err != nil {
 		t.Fatalf("flush final target: completions=%d, err=%v", n, err)
 	}
-	if err := peer.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	wire := make([]byte, 3+payloadSize)
-	if _, err := io.ReadFull(peer, wire); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(wire[:3], []byte{254, 32, 1}) || !bytes.Equal(wire[3:], bytes.Repeat([]byte{1}, payloadSize)) {
-		t.Fatal("peer received a different frame")
-	}
+	readFrame(t, peer, 1)
+	var wantErr error
 	if stop {
-		if err := f.Abort(h.Endpoint); err != nil {
+		if err := h.Frames.Abort(h.Endpoint); err != nil {
 			t.Fatal(err)
 		}
+		wantErr = urex.ErrClosed
 	}
 	s, ok := alias.Observe()
 	if !ok || s.Done != stop || s.Released || (stop && (s.Written != 8192 || s.Err != urex.ErrClosed)) {
@@ -209,7 +253,7 @@ func runSend(t *testing.T, m machine, stop bool) {
 	if s := p.Stats().Used; s.Records != 1 || s.Receipts != 1 {
 		t.Fatalf("missing outstanding record and receipt: %+v", s)
 	}
-	remoteHost := new(Host)
+	remoteHost := new(framed.Host)
 	if take(move, remoteHost) != nil {
 		t.Fatal("left the I/O owner while the final target held the bytes")
 	}
@@ -237,11 +281,7 @@ func runSend(t *testing.T, m machine, stop bool) {
 	if err := alias.Return(); !errors.Is(err, urex.ErrWouldBlock) {
 		t.Fatalf("early alias return: %v", err)
 	}
-	wait(t, rt, "receipt settlement", func() bool { s, ok := alias.Observe(); return ok && s.Done && s.Released })
-	s, _ = alias.Observe()
-	if s.Written != payloadSize || (stop && s.Err != urex.ErrClosed) || (!stop && s.Err != nil) {
-		t.Fatalf("settled: %+v", s)
-	}
+	s = waitForSettlement(t, rt, alias, wantErr)
 	if take(nextMove, remoteHost) != nil {
 		t.Fatal("left the receipt with the old host before the source returned it")
 	}
@@ -254,29 +294,58 @@ func runSend(t *testing.T, m machine, stop bool) {
 		t.Fatal("replaced worker still offers polls")
 	}
 	detached.expect(t, nil, true)
-	if _, ok := alias.Observe(); ok || !errors.Is(alias.Return(), urex.ErrClosed) {
-		t.Fatal("stale alias remained usable")
-	}
+	checkClosed(t, alias)
 	final := p.Stats().Used
 	if final.Records != 0 || final.Receipts != 0 {
 		t.Fatalf("retained charge after return: %+v", final)
 	}
-	t.Logf("peer=%d payload bytes, stop=%t, settled=%d, records=%d, receipts=%d, pending release=0 allocations", len(wire)-3, stop, s.Written, final.Records, final.Receipts)
+	t.Logf("peer=%d payload bytes, stop=%t, settled=%d, records=%d, receipts=%d, pending release=0 allocations", payloadSize, stop, s.Written, final.Records, final.Receipts)
+}
+
+func TestFramedReceiptReuse(t *testing.T) {
+	rt, p, h, peer := connectSender(t)
+	// A settled frame still holds the only record until its receipt returns.
+	if _, err := h.SendBool(false); err != nil {
+		t.Fatal(err)
+	}
+	previous := h.Receipt()
+	waitForSettlement(t, rt, previous, nil)
+	readFrame(t, peer, 0)
+
+	w := worker{machine: new(framed.Send), host: h}
+	w.expect(t, urex.ErrWouldBlock, false)
+	if h.Receipt() != previous {
+		t.Fatal("refused send replaced the previous receipt")
+	}
+	if _, err := h.ReleasePayload(); err != nil {
+		t.Fatal(err)
+	}
+	w.expect(t, nil, false) // Retry the same send.
+	w.expect(t, nil, false) // Close output.
+	waitForSettlement(t, rt, h.Receipt(), nil)
+	readFrame(t, peer, 1)
+
+	// Both receipts name the same slot. Only the current one may reclaim it.
+	checkClosed(t, previous)
+	w.expect(t, nil, true)
+	if used := p.Stats().Used; used.Records != 0 || used.Receipts != 0 {
+		t.Fatalf("retained charge after reuse: %+v", used)
+	}
 }
 
 func TestFramedSend(t *testing.T) {
 	if runPollClient(t) {
 		return
 	}
-	if unsafe.Sizeof(Send{}) != unsafe.Sizeof(direct(0)) {
+	if unsafe.Sizeof(framed.Send{}) != unsafe.Sizeof(direct(0)) {
 		t.Fatal("generated and handwritten machine sizes differ")
 	}
-	t.Logf("each polling machine occupies %d bytes", unsafe.Sizeof(Send{}))
+	t.Logf("each polling machine occupies %d bytes", unsafe.Sizeof(framed.Send{}))
 	for _, cut := range []struct {
 		name string
 		stop bool
 	}{{"drain", false}, {"stop", true}} {
-		t.Run("generated/"+cut.name, func(t *testing.T) { runSend(t, new(Send), cut.stop) })
+		t.Run("generated/"+cut.name, func(t *testing.T) { runSend(t, new(framed.Send), cut.stop) })
 		t.Run("direct/"+cut.name, func(t *testing.T) { runSend(t, new(direct), cut.stop) })
 	}
 }
