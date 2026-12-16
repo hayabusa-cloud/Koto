@@ -10,6 +10,17 @@ private def required : List Name :=
   , ``Port.sum_right
   , ``Port.product
   , ``Port.Word.bounded
+  , ``Port.Cut.Handoff.Receipts.earlier
+  , ``Port.Cut.Handoff.Receipts.checked
+  , ``Port.Cut.Handoff.Receipts.possible_iff
+  , ``Port.Cut.Handoff.Receipts.pending_iff
+  , ``Port.Cut.Handoff.Traffic.replies_iff
+  , ``Port.Cut.Handoff.Receipts.complete
+  , ``Port.Cut.Handoff.Receipts.compact_iff
+  , ``Port.Cut.Handoff.Receipts.to_matching
+  , ``Port.Cut.Handoff.Receipts.of_matching
+  , ``Port.Cut.Handoff.Receipts.replay_iff
+  , ``Port.Cut.Handoff.Receipts.accepts_iff
   , ``Port.commit_preserves
   , ``Port.returns
   , ``Port.projects

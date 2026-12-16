@@ -20,6 +20,7 @@ Static checks need no Lean installation. Full acceptance requires the [pinned Le
 | Finite branching (`F_branch`) | All-arm source typing, Boolean specialization, runs under the same replies and exact branch returns. | The frontend encodes the source. The host supplies the observed replies and preserves uncommitted work. [Branch correspondence](realization/branching.md#control-graph-and-proofs) |
 | [Finite protocols](realization/ports.md#replay-the-peer-assignments) | Rank bounds, ordered peers on both sides of each exchange, token locations at each prefix and conditional poll bounds. Replay checks the manifest and endpoint files. | Source elaboration, schema fingerprints, stable inputs and faithful delivery to the designated peer. [Peer order test](internal/link/ports_test.go) |
 | [Local protocol histories](realization/ports.md#replay-one-participant) | Input bytes, classified events, loans and optional retry credit. The [replay test](cmd/koto/trace_test.go) changes both the history and its embedded copy to test agreement with the checked run. | The frontend supplies the normalized program and slot names. The host reports events faithfully. |
+| [Retirement reports](#receipt-matching-at-a-handoff) | [Lean](Proof/PortReceiptReplay.lean) checks exactly which old sends can survive a legal replay and proves a consistent history admits a certificate with one pair per report. The [enumerator](internal/trace/receipts/receipts_test.go) explores all 97,656 histories of length zero through seven over two sends and three retirement masks. | Reports must retire distinct earlier sends irreversibly. A local buffer release alone gives no such assurance. |
 | [Linked histories](realization/ports.md#check-a-running-game) | Agreement with the linked calls, reachable positions, outstanding deliveries, ticket custody and remaining poll credit. The [prefix test](internal/link/port_cut_test.go) checks all 88 pairs of stopping points, including each unfinished role's missing producers, blocking loans and retry balance at every reachable pair. | Each host must report its own observations and loans faithfully. The ordering proof assumes no queue capacity limit. Physical completion and future service remain host obligations. |
 | [Parallel calls](realization/ports.md#how-far-can-play-continue) | Earliest rounds for the linked suffix under the recorded loans. The [schedule test](internal/link/port_rounds_test.go) compares every reachable pair with independent exploration and follows a delayed delegation across three roles. Tag and manual CI runs also [replay eight matches](realization/ports.md#play-eight-matches) on generated Go workers. | At most one successful call per role per round, with no new owner events between checks. Producers must finish before their consumers' round. |
 | Typed joins | Both arms supply the continuation's scalar values and owned resources. Reuse of a continuation preserves the operations on each path, including the identity and order of releases. | The physical binding must identify the corresponding owners. [Join rules](realization/branching.md#passing-arguments-to-a-common-continuation) |
@@ -95,6 +96,17 @@ node examples/penalty-kick/series/memory.mjs
 ```
 
 The last command derives the tables and runs the WebAssembly peers. It checks the score at every cut of all 256 eight-verdict histories, then exercises three cancellation policies. The [CLI test](cmd/koto/history_test.go) separately changes a successor tag in a proof and checks that Lean rejects it.
+
+### Receipt matching at a handoff
+
+The [matcher](internal/trace/receipts/receipts.go) assigns each receipt to a distinct earlier send and finds which sends could still arrive. The [tests and benchmarks](internal/trace/receipts/receipts_test.go) exercise three histories. Shared receipts can name either of two classes. Distinct receipts each name their own class. The sparse case uses 64 classes from a catalog of 4,096.
+
+```sh
+GOWORK=off go test -race -count=1 -timeout 120s ./internal/trace/receipts
+GOWORK=off go test -run '^$' -bench '^BenchmarkDerive' -benchmem -benchtime=200ms -count=10 -cpu=1 -timeout 120s ./internal/trace/receipts
+```
+
+Compare the same workload and size under the same Go toolchain and CPU settings. Each operation derives one witness from an already decoded history. The measurements exclude Lean replay and code generation.
 
 ### Native targets
 
