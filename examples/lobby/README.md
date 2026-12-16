@@ -1,8 +1,12 @@
 # Multiplayer ready check
 
-Eight players vote on whether to start a game. Six tables combine pairs of votes and pass the results up to a referee. The decision travels back down the same tree. After 14 votes and 14 replies, all 15 participants return the same Boolean. [Unanimous room](unanimous.json) · [One player away](split.json) · [Room with inferred peers](inferred.json)
+Eight players vote on whether to start a game. Six tables combine votes in pairs and pass the results up to a referee. The decision travels back down the same tree. One `false` vote makes all 15 participants return `false`. Every round takes 14 messages up the tree and 14 replies back down.
 
-Four endpoint programs make up the room. A ready player votes `true` and an away player votes `false`. Each table sends `left && right` upstream and waits for the final decision. The referee computes `let ready = left && right;` once, sends that value to both children, and returns it. Koto compiles each program to a Go machine. [Ready player](ready/role.koto) · [Away player](away/role.koto) · [Table](table/role.koto) · [Referee](referee/role.koto)
+[Unanimous room](unanimous.json) · [One player away](split.json) · [Room with inferred peers](inferred.json)
+
+Koto compiles four endpoint programs into Go. A ready player votes `true` and an away player votes `false`. Each table sends `left && right` to its parent and waits for the final decision. The referee computes `ready = left && right` once, sends `ready` to both children, and returns it.
+
+[Ready player](ready/role.koto) · [Away player](away/role.koto) · [Table](table/role.koto) · [Referee](referee/role.koto)
 
 The default host runs the participants concurrently over one `net.Pipe` per edge and sends one byte per Boolean. Each participant closes its session before releasing its ballot buffer. The host uses `tempo.Both` to track session progress and ballot lifetime, and `cove` to check both before exchanging a ballot or releasing the buffer. The application vendors its runtime packages and their licenses. [Host](wire/port.go) · [Module versions](go.mod)
 

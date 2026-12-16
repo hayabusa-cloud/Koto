@@ -1,6 +1,6 @@
 # One beacon per round
 
-Two players race to claim a beacon. Either can join, leave and rejoin while the round is open. The referee replies `Award` to the first player on the roster to claim the beacon. Until the round expires, it answers a retry from the winner with `Receipt` and a claim from the other player with `Refused`.
+Two players race to claim a beacon. Either can join, leave, or rejoin while the round is open. The first claim from a player on the roster wins. The referee replies `Award` once. Until the round expires, it answers retries from the winner with `Receipt` and claims from the other player with `Refused`.
 
 [Referee source](referee.koto) · [Recurring roles](../../realization/roles.md)
 
@@ -18,7 +18,7 @@ The script prints the directory holding the generated files. It copies the [lobb
 
 ## What survives a retry
 
-The open state holds the current roster. The first successful claim selects an award reply and the successor that remembers the winner. If a send blocks, the referee remains at the pending bit. The host admits another event only after the complete reply settles. At entry to `Won`, the invariant excludes both zero winners and two winners.
+`Open` keeps the roster. The first successful claim fixes both the reply (`Award`) and the winner the referee will remember in `Won`. If a send blocks, the referee retries just the pending bit. The host waits for both bits of the reply before admitting another event. The invariant on `Won` requires exactly one winner.
 
 | Message | Bits |
 |---|---|

@@ -1,10 +1,12 @@
 # A four-action exchange in Go
 
-A worker sends a Boolean, waits for an acknowledgment and closes the session. It still owns the buffer and must release it. Koto compiles all four actions into direct calls to Go host methods. The tests run the generated and handwritten versions on the same polling schedule. [Endpoint](exchange.koto) · [Method bindings](host.json) · [In-memory host](exchange/host.go)
+A worker sends `true`, waits for an acknowledgment, and closes the session. It still owns `payload`, so its fourth action is to release the buffer. Koto compiles all four actions into direct calls to Go methods.
+
+[Endpoint](exchange.koto) · [Method bindings](host.json) · [In-memory host](exchange/host.go)
 
 ## Run
 
-With Go 1.27+ and the pinned Lean toolchain installed, run these commands from the repository root.
+Use Go 1.27+ and the pinned Lean toolchain. From the repository root, regenerate the example’s Go file, Lean certificate, and JSON record, then verify the generated code and run the tests.
 
 ```bash
 GOWORK=off go run ./cmd/koto compile \
@@ -16,11 +18,11 @@ GOWORK=off go run ./cmd/koto verify \
 GOWORK=off go test -race -count=1 -timeout 120s ./examples/compiler/exchange
 ```
 
-The example includes the compiled endpoint, its certificate, and the inputs used for verification. The runtime tests compare each action with a handwritten implementation on the same host. [Generated Go](exchange/exchange_koto.go) · [Lean certificate](exchange/exchange_koto.go.proof.lean) · [Evidence record](exchange/exchange_koto.go.json) · [Runtime tests](exchange/exchange_test.go) · [Handwritten Go](exchange/direct.go)
+The tests give the generated and handwritten endpoints the same sequence of polls and compare their results and host state after each one. [Generated Go](exchange/exchange_koto.go) · [Lean certificate](exchange/exchange_koto.go.proof.lean) · [Evidence record](exchange/exchange_koto.go.json) · [Runtime tests](exchange/exchange_test.go) · [Handwritten Go](exchange/direct.go)
 
 Each call to `Step` attempts one action. If the host returns an error, the caller receives that error and the host’s progress count. The next poll tries the same action again. Four successful polls record `[1 2 3 4]`, and the fourth returns `true`. A return preserves any remaining session or resource obligations. On a live socket the host must also establish when the kernel has finished with the buffer. [Framed TCP example](../framed/README.md)
 
-## Reproduce Cost Checks
+## Reproduce cost checks
 
 The generated and handwritten machines use the same four actions, concrete host, polling schedule, program-counter representation, and return convention. The Benchmarks workflow checks their compiled instructions and allocations, then times ten samples of each implementation. Each run publishes the samples in its summary and in the downloadable `exchange-benchmarks` artifact. [Benchmark runs](https://github.com/hayabusa-cloud/Koto/actions/workflows/benchmarks.yml)
 

@@ -1,6 +1,8 @@
 # One penalty kick
 
-The striker and keeper each send one Boolean to the referee. For a direction, `true` means left and `false` means right. The referee sends both players the same verdict. Different directions mean a goal (`true`). Matching directions mean a save (`false`). [Referee](referee.koto) · [Left player](left.koto) · [Right player](right.koto)
+Each player sends the referee a direction (`true` for left, `false` for right). The referee compares the two directions and sends both players the same verdict. Different directions mean a goal (`true`). Matching directions mean a save (`false`).
+
+[Referee](referee.koto) · [Left player](left.koto) · [Right player](right.koto)
 
 From the repository root, check the referee’s session on its own. Then link the round to see which player receives each verdict.
 
@@ -18,7 +20,9 @@ In this round the striker shoots left and the keeper dives right. The referee’
 | referee | striker | `true` | Goal |
 | referee | keeper | `true` | Goal |
 
-For a save, copy `round.json` in the same directory and set the keeper’s `source` to `left.koto`. Link the copy. The players now run separate instances of the same program. Both receive `false`, and all three participants return `false`. The [walkthrough](../../README.md#play-a-goal-and-a-save) also shows how to catch a referee that sends conflicting verdicts. To play all four combinations, run `GOWORK=off go test -v ./examples/penalty-kick` from the repository root.
+For a save, make a copy of `round.json` in the same directory, set the keeper’s `source` to `left.koto`, and link the copy. Both players now run separate instances of the same program. They each receive `false`, and all three participants return `false`.
+
+To play all four combinations, run `GOWORK=off go test -v ./examples/penalty-kick` from the repository root. The [conflicting verdicts example](../../README.md#compare-the-verdicts) shows why checking the message types alone can miss a scoring mistake.
 
 Try clearing one of the two named peers in a copy of the original round. With the first entry set to `null`, either player could supply the first choice. With only the third entry cleared, either player could receive the first reply. Koto names both candidates and identifies the ambiguous action as 1 or 3, respectively. [How Koto infers peers](../../realization/linking.md#which-peers-follow-from-the-declarations)
 

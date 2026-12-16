@@ -10,21 +10,21 @@
 
 **English** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Koto is an intermediate representation language for multiplayer protocols. Each participant’s program, or *endpoint*, describes the messages it exchanges and the resources it owns.
+Koto is an intermediate representation language for multiplayer protocols. Each participant’s program, called an *endpoint*, describes the messages it exchanges and the resources it owns.
 
-Suppose you’re adding penalty kicks to a game. The striker and keeper each choose a side, and the referee sends both players the result. You can check the referee’s message sequence on its own. Even before you choose a transport, you can link all three endpoints and see whether both players get the right verdict.
+Suppose the striker sees “goal” and the keeper sees “save” on the same penalty kick. Both receive a Boolean, just as the protocol requires. With Koto, you can check the referee on its own, then link the three endpoints to trace the two replies.
 
-Koto generates code for a Go server and its clients from those same endpoints. In the [framed sender](#from-a-message-to-a-go-method), a `send` becomes a direct call to a Go host method that uses the [code.hybscloud.com](https://code.hybscloud.com/) I/O runtime.
+Koto generates protocol code for a Go server and its clients from those same endpoints. You choose the transport. In the [framed sender](#from-a-message-to-a-go-method), `send` compiles to a direct call to a Go method that uses the [code.hybscloud.com](https://code.hybscloud.com/) I/O runtime.
 
-[Installation](#installation) · [First round](#a-two-player-penalty-kick) · [Coding agent](#work-with-a-coding-agent) · [Code generation](#generate-server-and-client-code) · [Multiplayer examples](#multiplayer-examples) · [Go I/O](#connect-an-endpoint-to-its-host) · [Specification](#read-the-specification)
+[Installation](#installation) · [First round](#a-two-player-penalty-kick) · [Code generation](#generate-server-and-client-code) · [Coding agent](#work-with-a-coding-agent) · [Multiplayer examples](#multiplayer-examples) · [Go I/O](#connect-an-endpoint-to-its-host) · [Specification](#read-the-specification)
 
 ## Installation
 
-Use Go 1.27 or newer to build the tools and [elan](https://lean-lang.org/install/) to install Lean. Add Go’s executable directory to `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). Choose one of the two methods below.
+Use Go 1.27 or newer to build Koto and [elan](https://lean-lang.org/install/) to install the matching version of Lean. Add Go’s executable directory to `PATH` (`GOBIN`, or `$(go env GOPATH)/bin` by default). Choose one installation method.
 
 ### CLI only
 
-With the CLI, you can play the [first round](#a-two-player-penalty-kick) and generate server and client code. Start in an empty directory to give the CLI its own Go module.
+The CLI is enough to [play a round](#a-two-player-penalty-kick) and generate code for both sides. Run these commands in an empty directory.
 
 ```sh
 go mod init example.com/koto-tools
@@ -33,7 +33,7 @@ go install code.hybscloud.com/koto/cmd/koto
 koto guide
 ```
 
-The guide gives the `elan` command for the installed compiler. Run it, then use `koto doctor` to check your setup.
+Run the `elan toolchain install` command printed by `koto guide`, then run `koto doctor` to check your setup.
 
 ### From source
 
@@ -53,7 +53,7 @@ koto link -timeout 30m examples/penalty-kick/round.json
 
 ## A two-player penalty kick
 
-The striker and keeper each choose a side. If they choose different sides, the striker scores (`true`). If they choose the same side, the keeper saves the shot (`false`).
+The striker and keeper each choose a side (`true` for left, `false` for right). If they choose different sides, the striker scores (`true`). If they choose the same side, the keeper makes a save (`false`). Both players should receive the same verdict.
 
 ### Check one role
 
@@ -70,21 +70,21 @@ close;
 return goal;
 ```
 
-Read `session` from the referee’s point of view. The two `?Bool` entries are the incoming choices. The two `!Bool` entries are the outgoing verdicts. At `end`, the referee can close the session.
+The first line is the referee’s contract. Each `?Bool` means “receive a Boolean” and each `!Bool` means “send a Boolean.” After the second reply, `end` allows the referee to close the session.
 
 If you check several drafts, `export LAKE_ARTIFACT_CACHE=true` lets Lake reuse the compiled proof library between runs. Lean checks the certificate for each draft.
 
-Check the referee before writing either player. The final `-` reads from standard input, and `-json` requests a [structured report](tooling.md#machine-readable-results).
+Check the referee before writing either player. The final `-` reads the program from standard input. Use `-json` for a [structured report](tooling.md#machine-readable-results).
 
 ```sh
 koto check -timeout 30m -json - < referee.koto
 ```
 
-Look for `result_type` set to `Bool` and `residual.HasSession` set to `false`. The referee returns a Boolean with the session closed. The `required_bindings` list tells the host which operations to supply (`recv.bool`, `send.bool`, and `close`).
+The referee returns a Boolean (`result_type` is `Bool`) with the session closed (`residual.HasSession` is `false`). The host needs just three operations, listed in `required_bindings` as `recv.bool`, `send.bool`, and `close`.
 
 ### Play a goal and a save
 
-Both players send a direction and wait for a verdict. Save this player as `left.koto`. A direction of `true` means left and `false` means right.
+The two players follow the same protocol. Each sends a direction, receives the verdict, and returns it. Save the player who chooses left as `left.koto`.
 
 ```text
 session !Bool.?Bool.end;
@@ -94,7 +94,7 @@ close;
 return goal;
 ```
 
-Export the referee and striker with `koto ir`. Each `.kir` file contains the `.koto` source and a portable instruction graph. Keep it with its certificate, such as `referee.kir.proof.lean`. For the keeper, copy the player’s source and reverse the direction.
+The striker shoots left. Export the referee and striker with `koto ir`, then make a copy of the player’s program for a keeper who dives right.
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
@@ -102,7 +102,9 @@ koto ir -o striker.kir left.koto
 sed 's/send true;/send false;/' left.koto > right.koto
 ```
 
-Save this lineup as `round.json`. It links the referee and striker graphs with the keeper’s source.
+The `.koto` file is the source you edit. Each `.kir` file here contains that source and a portable instruction graph. Keep it with its certificate, such as `referee.kir.proof.lean`.
+
+Save this lineup as `round.json`. It combines the two graphs with the keeper’s source.
 
 ```json
 {
@@ -117,7 +119,7 @@ Save this lineup as `round.json`. It links the referee and striker graphs with t
 
 The referee receives from the striker first and replies to the striker first. Each player sends and receives once, so Koto fills both `null` slots with the keeper. [How peer inference works](realization/linking.md#which-peers-follow-from-the-declarations) · [Try an ambiguous lineup](examples/penalty-kick/README.md)
 
-Link the round twice. For the second kick, change only the keeper’s dive.
+Link the same three participants twice. The striker always shoots left. The keeper dives right on the first kick and left on the second.
 
 ```sh
 sed 's/right[.]koto/left.koto/' round.json > save.json
@@ -125,7 +127,9 @@ koto link round.json
 koto link save.json
 ```
 
-Replay the save with a copy of the referee. Change only the first reply (line 5) to `send true;`.
+### Compare the verdicts
+
+Now replay the save with one change. In a copy of the referee, replace the first reply on line 5 with `send true;`. The striker will always hear “goal.”
 
 ```sh
 sed '5s/send goal;/send true;/' referee.koto > split.koto
@@ -134,7 +138,7 @@ koto check split.koto
 koto link split.json
 ```
 
-The striker shoots left in all three rounds. In each report, read `value.Bool` in the last two entries of `messages`. Each player returns the reply it receives. The referee’s own return value appears in `participants`.
+In each link report, the last two entries in `messages` show what the players received. Read `value.Bool` in each entry, then compare it with the referee’s return value in `participants`.
 
 | Lineup | Keeper dives | Striker receives | Keeper receives | Referee returns |
 | --- | --- | --- | --- | --- |
@@ -142,19 +146,11 @@ The striker shoots left in all three rounds. In each report, read `value.Bool` i
 | `save.json` | Left | `false` | `false` | `false` |
 | `split.json` | Left | `true` | `false` | `false` |
 
-All three rounds pass the protocol checks. In `split.json` the referee sends two Booleans in the right order, yet the striker hears “goal” and the keeper hears “save.” The game rule requires the replies to agree. The [scoring test](examples/penalty-kick/round_test.go) checks all four combinations of shot and dive.
+The last row explains how the players can disagree. All three rounds pass the protocol checks because the messages have the right types and arrive in the right order. The game also requires both replies to equal `shotLeft != diveLeft`. The [scoring test](examples/penalty-kick/round_test.go) checks that rule for all four combinations of shot and dive.
 
-### Work with a coding agent
+## Generate server and client code
 
-Give the agent one endpoint and a rule it can test at both ends of the exchange. Ask it to read your project instructions and the [guide](AGENTS.md) printed by `koto guide`. In a new project without an `AGENTS.md`, you can save the guide directly.
-
-```sh
-koto guide > AGENTS.md
-```
-
-> Check `referee.koto` without changing either player. For a shot to the left, expect a save in `save.json` and a goal in `round.json`. Compare both replies and all three return values with the expected verdict. Show which player gets the wrong reply in `split.json`. Once the original rounds pass, generate the Go referee and the striker’s browser client.
-
-Both original lineups load `referee.kir`. After editing the source, rebuild that graph before replaying the two kicks. Otherwise the linker still runs the previous referee.
+Use the original referee for code generation. Both `round.json` and `save.json` refer to `referee.kir`. If you edited `referee.koto`, rebuild the graph and link both rounds again.
 
 ```sh
 koto check referee.koto
@@ -163,9 +159,7 @@ koto link round.json
 koto link save.json
 ```
 
-## Generate server and client code
-
-Use the original referee and striker. Run `koto ir -check` to verify that each graph and its certificate still match the source. With `koto target`, the file extension selects the output format.
+The graphs you linked are also the inputs to code generation. First, `koto ir -check` compares each saved graph and certificate with its source. Then `koto target` selects the output language or format from the file extension.
 
 ```sh
 koto ir -check -o referee.kir referee.koto
@@ -178,13 +172,45 @@ koto target -o striker.wasm striker.kir
 
 | Target | Using the generated code |
 | --- | --- |
-| Go server | `go build referee.go` checks that the generated `endpoint` package compiles. |
+| Go server | `referee.go` defines an `endpoint` package. `go build` checks that it compiles. Your server supplies the I/O loop. |
 | Browser | Load `striker.wasm` directly or import the JavaScript compiled from `striker.ts`. Send the shot, pass the referee’s reply to the striker, and display the verdict it returns. |
 | [Native client](examples/penalty-kick/README.md#compile-the-striker-for-a-client) | Choose an output file ending in `.cs` for C# or `.hpp` for a C++17 header. |
 
-All five targets expose the same [two functions](realization/endpoint-ir.md#project-to-a-host-driven-target). Start at instruction 0. Call `KotoOffer` to read the next action or the final value. After attempting an action, pass its outcome to `KotoNext` to get the next instruction address. If I/O would block, `committed = 0` keeps the address unchanged. The host keeps track of any bytes already transferred.
+For this graph, all five targets expose [the same two functions](realization/endpoint-ir.md#project-to-a-host-driven-target). The host starts at address 0. It calls `KotoOffer(pc)` to read the next action or return value and `KotoNext(pc, committed, received)` to get the next address after an I/O attempt.
 
-On a Go server, you can bind actions to host methods at compile time. `koto compile` generates a `Step` method that calls them directly. The [framed sender](#from-a-message-to-a-go-method) uses `code.hybscloud.com/urex` to send one frame, close the output and release the buffer. [Install the host runtime](AGENTS.md#install-the-host-runtime) · [Go I/O packages](https://code.hybscloud.com/)
+At address 1 the striker waits for the verdict. A pending receive and a save both use `received = 0`. The `committed` bit distinguishes the two.
+
+| Receive | Call | Next address | Next step |
+| --- | --- | ---: | --- |
+| Pending | `KotoNext(1, 0, 0)` | 1 | Wait for the verdict |
+| Goal | `KotoNext(1, 1, 1)` | 2 | Close and return `true` |
+| Save | `KotoNext(1, 1, 0)` | 4 | Close and return `false` |
+
+The host tracks any bytes already transferred. On the server, `koto compile` can bind each action directly to a Go method. The [framed sender](#from-a-message-to-a-go-method) shows how the resulting `Step` method works with `code.hybscloud.com/urex`. [Install the host runtime](AGENTS.md#install-the-host-runtime) · [Go I/O packages](https://code.hybscloud.com/)
+
+## Work with a coding agent
+
+A puzzle gate can use the same protocol as the referee. Each player sends one choice and waits for one reply.
+
+In an existing project, ask the agent to read your instructions and run `koto guide`. In an empty directory, save the [Koto guide](AGENTS.md) as the project instructions.
+
+```sh
+koto guide > AGENTS.md
+```
+
+Give the agent the game rules and a way to check its work.
+
+> Build a puzzle for two players. Each player chooses Sun or Moon. The gate opens if the symbols match and stays closed otherwise. Both players must see the same result.
+>
+> Write the gate and both players in Koto first. Check each endpoint separately, then link all four combinations of symbols. Show me a table with the expected result and the reply each player received. Fix any mismatch in Koto.
+>
+> When all four cases pass, compile the endpoints to `.kir` and verify the graphs. Generate Go for the gate, TypeScript for one client, and WebAssembly for the other. Write a small test harness to replay the four cases with the generated code.
+
+Now ask for one change.
+
+> Open the gate only when the symbols differ. Run the tests again with the same clients.
+
+With the new rule, Sun and Moon together open the gate. Only the gate compares the symbols. The agent can change one expression in its Koto source, check all four cases again, and regenerate just the Go endpoint.
 
 ## Multiplayer examples
 
@@ -307,7 +333,7 @@ A reply sent before a handoff can still arrive afterward. In the [two-player exa
 
 ## Connect an endpoint to its host
 
-The receiver needs to know which replies can still arrive. The sender needs to know when it can reuse the buffer. Even after the peer reads the whole message, the I/O runtime may still hold the bytes.
+An endpoint specifies which action comes next. Its host performs the I/O and reports the result. For instance, when the endpoint asks to release a buffer, the host checks whether any request can still use it.
 
 Run the examples from the [repository root](#from-source). Choose an [in-memory host](#check-a-program), a [recorded exchange](#check-an-execution-trace), or a [TCP sender on `urex`](#run-the-sender-on-urex).
 
@@ -341,7 +367,7 @@ To see what the session declaration checks, copy the file and change `send true;
 
 ### Compile a program
 
-Once the exchange checks locally, give each of its four actions a Go method. The binding names the methods, and the in-memory host implements them. Compile the endpoint, verify the saved Go file against the same source and host, then run it. [Binding](examples/compiler/host.json) · [Go host](examples/compiler/exchange/host.go)
+The [binding](examples/compiler/host.json) maps each action to a method on the [in-memory Go host](examples/compiler/exchange/host.go). These commands regenerate the example’s Go file, Lean certificate, and JSON record of the verification inputs. They verify the generated code against the source and host, then run the exchange.
 
 ```sh
 koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
@@ -351,7 +377,7 @@ koto verify -binding examples/compiler/host.json -host examples/compiler/exchang
 GOWORK=off go test -count=1 -run '^ExampleExchange$' -v ./examples/compiler/exchange
 ```
 
-The Go test checks the output `true [1 2 3 4]`. The Boolean is the return value. The four numbers are the host’s record of send, receive, close, and release, in order. Alongside the Go file, `koto compile` writes a Lean certificate and a JSON record of the inputs used to check it. [Runnable Go example](examples/compiler/exchange/exchange_test.go) · [Compiler and host contract](compiler.md)
+The [Go test](examples/compiler/exchange/exchange_test.go) expects `true [1 2 3 4]`. The endpoint returns `true`. The host records `1` for send, `2` for receive, `3` for close, and `4` for release. [Compiler and host contract](compiler.md)
 
 On this in-memory host, the generated `Step` and its handwritten counterpart compile to identical instruction bytes and relocations with the tested Go toolchain. The generated machine completes all four actions with zero heap allocations. [Reproduce the Go comparison](examples/compiler/README.md#reproduce-cost-checks)
 
@@ -396,7 +422,7 @@ In `["release",0,3]`, `0` identifies `payload` and `3` is the next address on su
 
 ### Run the sender on urex
 
-The host in the [sender test](examples/framed/send_test.go) deliberately encodes `true` as 8,193 bytes. The first 8,192 fill one block. The last byte occupies a second block, so the test can pause before the runtime processes the final completion.
+To make the delay visible, the [test host](examples/framed/send_test.go) encodes the one-bit verdict `true` as 8,193 bytes. The first 8,192 fill one block. With the last byte in a block of its own, the test can pause just before the runtime processes the final completion.
 
 Run the following from the repository root on Linux 6.18 or newer with `io_uring` enabled. Standard Go and a C compiler for the race detector are sufficient. Atomix Go is optional.
 

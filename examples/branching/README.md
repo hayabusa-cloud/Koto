@@ -1,8 +1,10 @@
 # Echo a Boolean
 
-A receive can take several polls. The first poll in this trace reports `wouldBlock` with a placeholder value of `true`. The next succeeds with `false`. Only the successful receive determines the branch, so the endpoint echoes `false`, closes the session, releases its buffer and returns `false`. The in-memory Go host lets you exercise both branches. [Echo source](echo.koto) · [Go host](host.go) · [Trace](trace.json)
+A receive takes two polls. On the first poll the host returns `wouldBlock` with `true` in the value field. That value is a placeholder. The next poll completes the receive with `false`, so the endpoint echoes `false`, closes the session, releases its buffer, and returns `false`.
 
-From the repository root, use the pinned Lean toolchain to check the endpoint, compile it for the example host, and replay the recorded replies.
+[Echo source](echo.koto) · [Go host](host.go) · [Trace](trace.json)
+
+From the repository root, use the pinned Lean toolchain to check the endpoint and compile it for the in-memory Go host. The Go tests exercise both branches. The final command replays the recorded polls.
 
 ```bash
 GOWORK=off go run ./cmd/koto check -json examples/branching/echo.koto

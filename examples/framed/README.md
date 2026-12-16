@@ -1,8 +1,10 @@
 # A framed send with a pending release
 
-A TCP peer can read a whole frame while the sender’s buffer is still on loan. The Koto endpoint sends `true`, closes the output and releases `payload`. To make the gap between delivery and release observable, the Go test host encodes `true` as 8,193 identical bytes. The last byte occupies a block of its own. [Koto endpoint](send.koto) · [Go host](host.go)
+A TCP peer can read an entire frame while the sender’s buffer is still on loan. If the release blocks, the next poll retries the release without sending the frame again.
 
-The send commits when `Framed.TrySend` accepts the record and hands the host a receipt. Closing the output prevents further sends. At `release payload`, the host calls `Receipt.Return` on that frame’s receipt. The endpoint returns `true` once the call succeeds.
+[Koto endpoint](send.koto) · [Go host](host.go)
+
+The endpoint sends `true`, closes the output, and releases `payload`. The send commits when `Framed.TrySend` accepts the frame and hands the host a receipt. Closing the output prevents further sends. At `release payload`, the host calls `Receipt.Return`. Once that call succeeds, the endpoint returns `true`.
 
 ## What to retry
 
@@ -15,7 +17,7 @@ When a poll returns `ErrWouldBlock`, the [generated sender](send_koto.go) stays 
 
 In `TestFramedReceiptReuse`, the host first sends `false`. Even after that frame settles, its receipt holds the only record slot. The generated sender tries to send `true` and blocks. Once the host returns the old receipt, the retry succeeds. The new frame uses the same slot with a different generation. The test waits until the new receipt can be returned, then checks that a copy of the old receipt can neither observe nor release the new frame.
 
-In `TestFramedSend`, the peer reads the whole frame after the I/O owner has processed completions for the header and the first 8,192 payload bytes. Stopping the send at that point gives `Done=true`, `Released=false`, and `Written=8192`. A [successor process](owner_test.go) asks the original owner to poll the pending release. That owner keeps the machine, host, and bytes until the final completion. Once settled, the receipt records `Written=8193` and can be returned once. The test also runs the same schedule with the send allowed to drain.
+In `TestFramedSend`, the host encodes `true` as 8,193 identical bytes so the last byte occupies a block of its own. The peer reads the entire frame after the I/O owner has processed completions for the header and the first 8,192 payload bytes. Stopping the send at that point gives `Done=true`, `Released=false`, and `Written=8192`. A [successor process](owner_test.go) asks the original owner to poll the pending release. That owner keeps the machine, host, and bytes until the final completion. Once settled, the receipt records `Written=8193` and can be returned once. The test also runs the same schedule with the send allowed to drain.
 
 ## Hand off a pending release
 
