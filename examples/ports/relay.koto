@@ -1,0 +1,11 @@
+protocol Relay {
+  type Pair = (left: Bool, right: Bool);
+  recv Bool as first;
+  recv Bool as practice;
+  recv Bool as middle;
+  send Pair(first, middle);
+  recv Bool as last;
+  send Pair(middle, last);
+  close;
+  return last;
+}

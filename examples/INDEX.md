@@ -5,6 +5,7 @@ Each example identifies its assumptions, the rules it uses and the result they e
 | File | Summary |
 |------|---------|
 | [Player and court](../realization/ports.md) | Commit a structured turn and move the frame after its last loan settles. |
+| [Overlapping pairs](../realization/ports.md#which-replies-stay-in-memory) | Receive four turns with two cells, discard a practice turn and change workers between polls. |
 | [Eight courts](../realization/ports.md#play-eight-matches) | Schedule sixteen participants while four frames are on loan, then finish play after settlement. |
 | [Penalty series](penalty-kick/series/series.json) | Link three [recurring roles](../realization/roles.md) and check a period of four kicks. |
 | [Gallery](../realization/discovery.md) | Keep the same guide as players arrive and leave. Derive [a handoff](gallery/handoff.json), [change the admission rule during play](../realization/discovery.md#can-publishers-follow-different-rules) and [derive one reply for several rooms](../realization/discovery.md#how-small-can-the-reply-be). [Run the native sessions](gallery/play.sh). |

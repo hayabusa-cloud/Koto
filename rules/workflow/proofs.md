@@ -11,6 +11,7 @@ The finite sequencing and branching fragments have executable checkers, composit
 | Path | Purpose |
 |------|---------|
 | [Retirement histories](../../Proof/PortReceiptReplay.lean), [joint demands](../../Proof/PortCapacity.lean), [region updates](../../Proof/PortRegions.lean), [online tables](../../Proof/PortMonitor.lean) and [repeated events](../../Proof/PortBatch.lean) | Exact survival after any admitted continuation, including ambiguous retirements |
+| [Finite protocol storage](../../Proof/PortStorage.lean) and [client rendering](../../Proof/PortTarget.lean) | Peak simultaneous input ranks, exact replay of direct replies and agreement of offer fields after moves, retries and commits |
 | [Recurring roles](../../Proof/Role.lean), [composition](../../Proof/RoleNetwork.lean), [replacement](../../Proof/RoleChange.lean) | Session shape, invariant restoration, offer preservation for every finite prefix, repeatable schedules and the exact set of safe resume addresses |
 | [Local changes](../../Proof/RoleLive.lean) during a [linked series](../../Proof/RoleNetwork.lean) | Every member can change between polls while retaining the original offers and the transfers of the projected schedule |
 | [Recurring queues](../../Proof/RoleFIFO.lean) and [capacity changes](../../Proof/RoleResize.lean) | Exact feasibility at every positive horizon, bit delivery, committed poll count and an exact test for a fixed resize with a full future turn |

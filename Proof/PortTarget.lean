@@ -1,4 +1,4 @@
-import Proof.PortDirect
+import Proof.PortStorage
 import Proof.WasmBinary
 
 /-! Callers inspect one offer and commit it once. The static program is
@@ -24,15 +24,118 @@ def fields (a : Op) : List Word :=
 
 def names := ["KotoOffer", "KotoSlot", "KotoSize", "KotoValue"]
 
-def reads : Op → Bool | .recv .. => true | _ => false
-
-def registers (xs : List Op) := (xs.filter reads).length
-
 abbrev Address := Op × Nat
 
 def offsets (p : Interface) := p.code.zipIdx
 
 def reg (p : Interface) (pc : Nat) := registers (p.code.take pc)
+
+/-- Number of initialized registers required to evaluate the word, even
+    when the target evaluates both arms of a choice. -/
+def required : Word → Nat
+  | .lit _ => 0
+  | .input i => i + 1
+  | .offset _ x | .field _ _ x | .payload _ _ x => required x
+  | .pair _ x y => max (required x) (required y)
+  | .choose _ x a b => max (required x) (max (required a) (required b))
+
+private theorem valid_reads {sizes : List Nat} {w : Word} (ok : w.valid sizes) :
+    required w ≤ sizes.length := by
+  induction w with
+  | lit => exact Nat.zero_le _
+  | input i =>
+    by_cases h : i < sizes.length
+    · exact h
+    · simp [Word.valid, Word.width, List.getElem?_eq_none (Nat.le_of_not_gt h)] at ok
+  | offset _ _ ih | payload _ _ _ ih =>
+    rw [Word.valid] at ok
+    exact ih (Bool.and_eq_true_iff.mp ok).2
+  | field _ _ _ ih =>
+    rw [Word.valid] at ok
+    exact ih (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).2).2
+  | pair _ _ _ left right =>
+    rw [Word.valid] at ok
+    simp only [Bool.and_eq_true] at ok
+    exact Nat.max_le.mpr ⟨left ok.2.1.2, right ok.2.2⟩
+  | choose _ _ _ _ test left right =>
+    rw [Word.valid] at ok
+    simp only [Bool.and_eq_true] at ok
+    exact Nat.max_le.mpr ⟨test ok.2.1.1, Nat.max_le.mpr ⟨left ok.2.1.2, right ok.2.2⟩⟩
+
+private theorem prefix_reads {c : Context} {before after : List Op} {a : Op}
+    (ok : checked c (before ++ a :: after)) :
+    ∀ w ∈ fields a, required w ≤ c.sizes.length + registers before := by
+  induction before generalizing c with
+  | nil =>
+    cases a <;> simp [fields, required, registers] <;>
+      simp only [List.nil_append, checked, Bool.and_eq_true] at ok
+    · exact valid_reads ok.1.1.2
+    · exact valid_reads ok.1.2
+  | cons op rest ih =>
+    cases op <;> simp only [List.cons_append, checked, Bool.and_eq_true] at ok
+    case ret => simp at ok
+    all_goals simpa [registers, List.filter_cons, reads, Nat.add_assoc, Nat.add_comm 1] using ih ok.2
+
+/-- Every offered field reads only earlier receives. A receive defines
+    the next logical register, independently of its physical cell. -/
+theorem register_bounds {p : Interface} {before after : List Op} {a : Op}
+    (valid : p.valid) (atOp : p.code = before ++ a :: after) :
+    (∀ w ∈ fields a, required w ≤ reg p before.length) ∧
+    reg p before.length + (if reads a then 1 else 0) ≤ registers p.code := by
+  have ok := (Bool.and_eq_true_iff.mp valid).2
+  rw [atOp] at ok
+  simp only [reg, atOp, List.take_left]
+  constructor
+  · simpa using prefix_reads (before := before) ok
+  · cases h : reads a <;> simp [registers, h]
+
+private theorem below_required {w : Word} {i : Nat} (h : i ∈ w.inputs) :
+    i < required w := by
+  induction w <;> simp [Word.inputs,required] at * <;> grind
+
+private theorem operand {a : Op} {w : Word} {i : Nat}
+    (field : w ∈ fields a) (h : i ∈ w.inputs) : i ∈ a.inputs := by
+  cases a <;> simp [fields] at field <;> rcases field with rfl | rfl | rfl | rfl <;>
+    simp [Op.inputs,Word.inputs] at * <;> assumption
+
+/-- At every accepted history, including moves and waits, the static address
+    selects the right store and all four offer fields read the same ranks. -/
+theorem compact {p : Interface} {l : Layout} {loans es d}
+    (valid : p.valid) (ok : l.valid p.code) (h : run loans (start p) es = some d) :
+    ∃ m before, l.play (l.initial p) (attempts es) = some m ∧
+      p.code = before ++ d.rest ∧ m.rest = d.rest ∧ m.n = reg p before.length ∧
+      m.bank.length = l.width ∧
+      ∀ a xs, d.rest = a :: xs → ∀ w ∈ fields a,
+        (∀ i ∈ w.inputs, l.addr i < l.width) ∧ (w.rename l.addr).eval m.bank = w.eval d.data := by
+  obtain ⟨m,ran,rep⟩ := Layout.replay ok h
+  obtain ⟨before,code,len⟩ := address (direct h)
+  change p.code = before ++ d.rest at code
+  change 0 + registers before = d.data.length at len
+  rw [Nat.zero_add] at len
+  have count : reg p before.length = d.data.length := by
+    rw [reg,code,List.take_left,len]
+  refine ⟨m,before,ran,code,rep.rest,rep.count.trans count.symm,rep.size,?_⟩
+  intro a xs pos w field
+  rw [pos] at code
+  have bound := (register_bounds valid code).1 w field
+  rw [count] at bound
+  have earlier (i) (hi : i ∈ w.inputs) := Nat.lt_of_lt_of_le (below_required hi) bound
+  have same (i) (hi : i ∈ w.inputs) : m.bank[l.addr i]? = d.data[i]? := by
+    apply rep.agree
+    · rw [rep.count]
+      exact earlier i hi
+    · rw [rep.rest]
+      change i ∈ d.rest.flatMap Op.inputs
+      rw [pos]
+      exact List.mem_append_left _ (operand field hi)
+  refine ⟨?_,Word.eval_rename same⟩
+  intro i hi
+  rw [← rep.size]
+  have eq := (same i hi).trans (List.getElem?_eq_getElem (earlier i hi))
+  exact (List.getElem?_eq_some_iff.mp eq).choose
+
+def Layout.field (l : Layout) (op : Op) (k : Nat) :=
+  ((fields op)[k]?.getD (.lit 0)).rename l.addr
 
 def invalid := 4294967295
 
@@ -47,7 +150,8 @@ def lit (t : String) (n : Nat) :=
   else if t == "ts" then toString n else toString n ++ "u"
 
 def word (t : String) : Word → String
-  | .input i => cell t i
+  -- compact covers reads in both arms. Stores use the bare cell.
+  | .input i => cell t i ++ (if t == "ts" then "!" else "")
   | .lit n => lit t n
   | .offset n x => "(" ++ lit t n ++ " + " ++ word t x ++ ")"
   | .pair n x y => "(" ++ word t x ++ " * " ++ lit t n ++ " + " ++ word t y ++ ")"
@@ -66,7 +170,7 @@ def fn (t name : String) (params : List String) (body : String) (helper := false
     | "go" => p ++ " uint32"
     | "ts" => p ++ ": number"
     | "cs" => "uint " ++ p
-    | _ => "std::uint32_t " ++ p
+    | _ => if p.isEmpty then "std::uint32_t" else "std::uint32_t " ++ p
   let method := name ++ "(" ++ args ++ ")"
   let head := match t with
     | "go" => (if helper then "func " else "func (s *Endpoint) ") ++ method ++ " uint32"
@@ -80,30 +184,42 @@ def dispatch (t : String) (p : Interface) (branch : Address → String) (fallbac
   String.join ((offsets p).map fun a => "    case " ++ toString a.2 ++ ": " ++ branch a ++ "\n") ++
   "    }\n    return " ++ toString fallback ++ ";\n"
 
-def commit (t : String) (p : Interface) (a : Address) :=
+def commit (t : String) (p : Interface) (l : Layout) (a : Address) :=
   let (op,i) := a
   let store := match op with
     | .recv _ n _ =>
       let bad := (if t == "ts" then "(reply >>> 0) !== reply || " else "") ++ "reply >= " ++ lit t n
+      let dest := l.addr (reg p i)
       "if (" ++ bad ++ ") { " ++ pc t ++ " = " ++ lit t invalid ++ "; return 0; }; " ++
-        cell t (reg p i) ++ " = reply; "
+        (if dest < l.width then cell t dest ++ " = reply; " else "")
     | _ => ""
   if calls op == 0 then "return 0;" else store ++ pc t ++ " = " ++ toString (i+1) ++ "; return 1;"
 
-def render (t : String) (p : Interface) : String :=
-  let count := toString (registers p.code)
+def render (t : String) (p : Interface) (l : Layout) : String :=
+  let count := l.width
+  let bank := if count == 0 then "" else
+    match t with
+    | "go" => s!"    data [{count}]uint32\n"
+    | "ts" => s!"private data = new Uint32Array({count});\n"
+    | "cs" => s!"private readonly uint[] data = new uint[{count}];\n"
+    | _ => s!"    std::array<std::uint32_t, {count}> data\{};\n"
+  -- Each translation unit can contain a different definition of Endpoint.
   let (first,last) := match t with
-    | "go" => ("package koto\n\ntype Endpoint struct {\n    pc uint32\n    data [" ++ count ++ "]uint32\n}\n\n","")
-    | "ts" => ("export class Endpoint {\nprivate pc = 0;\nprivate data = new Uint32Array(" ++ count ++ ");\n","}\n")
-    | "cs" => ("public sealed class Endpoint {\nprivate uint pc;\nprivate readonly uint[] data = new uint[" ++ count ++ "];\n","}\n")
-    | _ => ("#pragma once\n#include <array>\n#include <cstdint>\nnamespace koto {\nclass Endpoint {\n    std::uint32_t pc{};\n    std::array<std::uint32_t, " ++ count ++ "> data{};\npublic:\n","};\n}\n")
+    | "go" => ("package koto\n\ntype Endpoint struct {\n    pc uint32\n" ++ bank ++ "}\n\n","")
+    | "ts" => ("export class Endpoint {\nprivate pc = 0;\n" ++ bank,"}\n")
+    | "cs" => ("public sealed class Endpoint {\nprivate uint pc;\n" ++ bank,"}\n")
+    | _ => ("#pragma once\n#include <array>\n#include <cstdint>\nnamespace koto {\nnamespace {\nclass Endpoint {\n    std::uint32_t pc{};\n" ++ bank ++ "public:\n","};\n}\n}\n")
+  let reply := match t, registers p.code with
+    | "hpp", 0 => ""
+    | "ts", 0 => "_reply"
+    | _, _ => "reply"
   let helpers :=
     fn t "kotoSub" ["v","n","m"] "    if (v < n) { return 0; };\n    return (v - n) % m;\n" true ++
     fn t "kotoPick" ["v","n","x","y"] "    if (v < n) { return x; };\n    return y;\n" true
   first ++ helpers ++ fn t "KotoPosition" [] ("    return " ++ pc t ++ ";\n") ++
     String.join (names.zipIdx.map fun (name,k) => fn t name []
-      (dispatch t p (fun (op,_) => "return " ++ word t ((fields op)[k]?.getD (.lit 0)) ++ ";") invalid)) ++
-    fn t "KotoCommit" ["reply"] (dispatch t p (commit t p) 0) ++ last
+      (dispatch t p (fun (op,_) => "return " ++ word t (l.field op k) ++ ";") invalid)) ++
+    fn t "KotoCommit" [reply] (dispatch t p (commit t p l) 0) ++ last
 
 end Text
 
@@ -131,37 +247,41 @@ def dispatch (p : Interface) (branch : Address → List UInt8) (fallback : Nat) 
   body ((offsets p).flatMap (fun (op,i) =>
     [0x23,0] ++ const32 i ++ [0x46,0x04,0x40] ++ branch (op,i) ++ [0x0f,0x0b]) ++ const32 fallback)
 
-def commit (p : Interface) (a : Address) : List UInt8 :=
+def commit (p : Interface) (l : Layout) (a : Address) : List UInt8 :=
   let (op,i) := a
   let store := match op with
-    | .recv _ n _ => [0x20,0] ++ const32 n ++ [0x4f,0x04,0x40] ++ const32 invalid ++
-        [0x24,0,0x41,0,0x0f,0x0b,0x20,0,0x24] ++ uleb (reg p i+1)
+    | .recv _ n _ =>
+      let dest := l.addr (reg p i)
+      [0x20,0] ++ const32 n ++ [0x4f,0x04,0x40] ++ const32 invalid ++
+        [0x24,0,0x41,0,0x0f,0x0b] ++
+        (if dest < l.width then [0x20,0,0x24] ++ uleb (dest+1) else [])
     | _ => []
   if calls op == 0 then const32 0 else store ++ const32 (i+1) ++ [0x24,0,0x41,1]
 
-def render (p : Interface) : ByteArray :=
+def render (p : Interface) (l : Layout) : ByteArray :=
   let methods := ["KotoPosition"] ++ names ++ ["KotoCommit"]
   let entries := methods.zipIdx.flatMap fun (n,i) => name n ++ [0] ++ uleb i
-  let count := registers p.code + 1
+  let count := l.width + 1
   let globals : List UInt8 := (List.replicate count [0x7f,1,0x41,0,0x0b]).flatten
   let getters := names.zipIdx.flatMap fun (_,k) =>
-    dispatch p (fun (op,_) => word ((fields op)[k]?.getD (.lit 0))) invalid
+    dispatch p (fun (op,_) => word (l.field op k)) invalid
   let binary : List UInt8 := [0,97,115,109,1,0,0,0] ++
     sectionBytes 1 [2,0x60,0,1,0x7f,0x60,1,0x7f,1,0x7f] ++
     sectionBytes 3 [6,0,0,0,0,0,1] ++
     sectionBytes 6 (uleb count ++ globals) ++
     sectionBytes 7 (uleb methods.length ++ entries) ++
-    sectionBytes 10 ([6] ++ body [0x23,0] ++ getters ++ dispatch p (commit p) 0)
+    sectionBytes 10 ([6] ++ body [0x23,0] ++ getters ++ dispatch p (commit p l) 0)
   ⟨binary.toArray⟩
 end Wasm
 
-def write (p : Interface) (out : System.FilePath) : IO Unit := do
+def write (p : Interface) (l : Layout) (out : System.FilePath) : IO Unit := do
   unless p.valid do throw <| IO.userError "invalid protocol"
+  unless l.valid p.code do throw <| IO.userError "invalid protocol storage"
   match out.extension with
-  | some "wasm" => IO.FS.writeBinFile out (Wasm.render p)
+  | some "wasm" => IO.FS.writeBinFile out (Wasm.render p l)
   | some t =>
     unless ["go","hpp","cs","ts"].contains t do throw <| IO.userError "unknown target"
-    IO.FS.writeFile out (Text.render t p)
+    IO.FS.writeFile out (Text.render t p l)
   | none => throw <| IO.userError "missing target extension"
 
 end Koto.Port.Target

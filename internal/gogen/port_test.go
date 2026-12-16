@@ -36,11 +36,11 @@ func TestPortPair(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("go.mod", []byte("module example.org/ports\n\ngo 1.27\n\nrequire code.hybscloud.com/koto v0.0.0\nreplace code.hybscloud.com/koto => "+root+"\n"))
-	for _, file := range []string{"table.go", "table_test.go"} {
+	for _, file := range []string{"table.go", "table_test.go", "relay_host.go", "relay_test.go"} {
 		write(file, read("testdata/"+file))
 	}
 	write("calls.json", read("calls.json"))
-	for _, role := range []string{"player", "court"} {
+	for _, role := range []string{"player", "court", "relay"} {
 		p, err := lang.ReadProtocol(role+".koto", read(role+".koto"))
 		if err != nil {
 			t.Fatal(err)

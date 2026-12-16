@@ -104,7 +104,7 @@ func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindin
 		if err != nil {
 			return err
 		}
-		cert := p.Certificate(code)
+		cert := p.MachineCertificate(code)
 		files := []artifact{{dst, code}, {dst + ".proof.lean", []byte(cert)}}
 		typed, err := gogen.CheckPortHost(ctx, dir, dst, code, binding)
 		if err != nil {
@@ -112,7 +112,7 @@ func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindin
 		}
 		r := currentEvidence(data, raw, code, typed, lang.Residual{})
 		r.Format = "koto/protocol-go/1"
-		r.Guarantees = []string{"checked ordinal bounds and linear residual", "canonical direct Go bytes", "concrete host signatures", "one host call per attempted action"}
+		r.Guarantees = []string{"checked ordinal bounds and linear residual", "minimum whole-rank storage for live operands", "canonical direct Go bytes", "concrete host signatures", "one host call per attempted action"}
 		r.Assumptions = append(r.Assumptions, "source and schema elaboration, normalized encoding and direct Go emitter", "fresh acquisition, exclusive transfers, final loan settlement and in-range committed messages")
 		r.Proof, err = verify.CheckImageSource(ctx, cert, code, []byte(p.Source))
 		if err != nil {

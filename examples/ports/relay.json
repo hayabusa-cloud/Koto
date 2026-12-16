@@ -1,0 +1,10 @@
+{
+  "package": "ports",
+  "machine": "Relay",
+  "host": "RelayHost",
+  "methods": {
+    "recv.Bool": "Read",
+    "send.Pair": "Publish",
+    "close": "Close"
+  }
+}

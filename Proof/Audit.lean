@@ -10,6 +10,18 @@ private def required : List Name :=
   , ``Port.sum_right
   , ``Port.product
   , ``Port.Word.bounded
+  , ``Port.Word.eval_rename
+  , ``Port.Target.demand_iff
+  , ``Port.Target.live_iff
+  , ``Port.Target.Layout.enough
+  , ``Port.Target.Layout.lower_bound
+  , ``Port.Target.Layout.optimal
+  , ``Port.Target.Layout.step_exact
+  , ``Port.Target.Layout.play_exact
+  , ``Port.Target.Layout.replay
+  , ``Port.Target.address
+  , ``Port.Target.register_bounds
+  , ``Port.Target.compact
   , ``Port.Cut.Handoff.Receipts.earlier
   , ``Port.Cut.Handoff.Receipts.checked
   , ``Port.Cut.Handoff.Receipts.possible_iff

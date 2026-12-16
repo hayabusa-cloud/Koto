@@ -44,7 +44,7 @@ Declare initial slots with `resource buffer name;` or `resource fd name;` after 
 |---|---|
 | `acquire buffer frame;` | Obtain a fresh token from the provider. |
 | `send value using frame;` | Commit the message while retaining the token. |
-| `recv T as x;` | Append the accepted rank to the input registers. Both message forms allow an optional `using` slot. |
+| `recv T as x;` | Bind the accepted rank to `x`. Both message forms allow an optional `using` slot. |
 | `delegate frame;` | Give up the claim to the named peer. |
 | `accept buffer packet;` | Receive that claim under a fresh local name. |
 | `close;` | End communication. Only releases and the final return may follow. |
@@ -229,6 +229,25 @@ A move names the current worker and owner 0. It advances the worker generation a
 
 The [worker adapter](../custody/worker.go) keeps the host and generated machine together. An incoming worker must still be able to reach that owner. Keep the old worker active if the move is refused. The [framed test](../examples/framed/README.md) exercises a successor process while the final completion is outstanding. Permanent owner loss is outside this contract.
 
+### Which replies stay in memory?
+
+A running worker can continue as soon as a blocked release succeeds. Its machine therefore keeps the inputs needed beyond the release, too. Koto reads the remaining expressions backwards to find the last use of each input. A later receive can reuse the cell after that use commits.
+
+The [pair relay](../examples/ports/relay.koto) reads four turns and publishes two overlapping pairs. The practice turn never contributes to a pair. The machine still checks its rank and stops on an invalid reply.
+
+| After a successful call | Ranks needed later |
+|---|---|
+| Receive the first turn | First |
+| Receive the practice turn | First |
+| Receive the middle turn | First and middle |
+| Publish the first pair | Middle |
+| Receive the last turn | Middle and last |
+| Publish the second pair | Last, for the return |
+
+Two cells suffice. Both are necessary if each live operand occupies one whole cell, even if a worker could rearrange them between calls. Both arms of a match count because a target can evaluate them eagerly. Packing bits or rewriting the expressions would change the storage model. Resource slots, pending I/O and retry allowances stay with the host.
+
+Run `go test ./internal/gogen -run TestPortPair` to exercise the [Go binding](../examples/ports/relay.json). Its [test](../examples/ports/testdata/relay_test.go) changes workers before every poll and makes each call report partial progress before committing. The [client checks](../examples/ports/clients.sh) run the same sixteen turn sequences on all five targets.
+
 ### Replay one participant
 
 The player tries to delegate its frame while the transport still holds a loan. That poll returns `wouldBlock`. Worker 1 takes over, waits for the final completion and delegates the frame. After six polls the player returns `Scout` (rank 2).
@@ -264,5 +283,7 @@ koto target -o "$work/court.wasm" court.kir
 ```
 
 `koto target` also accepts `.go`, `.hpp`, `.cs` and `.ts`. Each instance starts at position zero. Inspect `KotoPosition()`, `KotoOffer()`, `KotoSlot()`, `KotoSize()` and `KotoValue()` without advancing. Offers 0 through 7 mean return, send, receive, close, release, acquire, delegate and accept. Slots are numbered from 1 in introduction order. Zero means no slot. Size is the message or result cardinality and value is the offered send or result rank. When the host commits an action call `KotoCommit(reply)` with the received rank or zero for other instructions. It returns 1 on advancement. A terminal or invalid machine returns 0. Position 4,294,967,295 signals failure. Use unsigned interpretations of WebAssembly i32 results.
+
+To link several C++ clients, include each generated header in its own `.cpp` file. Keep each `koto::Endpoint` in that translation unit and pass ranks between host functions. The [player](../examples/ports/testdata/clients/player.cpp) sends turn 6 to the [court](../examples/ports/testdata/clients/check.cpp) and receives move 2 in either link order.
 
 Run `sh examples/ports/clients.sh` with Go, Lean, C++17, a .NET SDK, Node.js, TypeScript and Koto on the path. [Proof scope and assumptions](../correspondence.md#finite-protocols)

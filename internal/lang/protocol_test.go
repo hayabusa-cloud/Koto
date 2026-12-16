@@ -7,11 +7,35 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"code.hybscloud.com/koto/internal/lang"
 )
+
+func TestPortStorage(t *testing.T) {
+	for _, tc := range []struct {
+		body  string
+		width int
+		cells []int
+	}{
+		{"recv Bool as a; close; return ();", 0, []int{0}},
+		{"recv Bool as a; send a; send a; recv Bool as b; close; return b;", 1, []int{0, 0}},
+		{"recv Bool as a; recv Bool as b; send b; close; return a;", 2, []int{0, 1}},
+		{"type T = A | B; recv Bool as a; recv Bool as b; recv T as c; close; return match(c, A: a, B: b);", 3, []int{1, 2, 0}},
+	} {
+		p, err := lang.ReadProtocol("-", []byte("protocol P {"+tc.body+"}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := p.Image()
+		l := p.Storage()
+		if l.Width != tc.width || !slices.Equal(l.Cells, tc.cells) || !bytes.Equal(before, p.Image()) {
+			t.Errorf("%s produced %+v", tc.body, l)
+		}
+	}
+}
 
 func TestPortOrdinals(t *testing.T) {
 	b, err := os.ReadFile("../../examples/ports/court.koto")

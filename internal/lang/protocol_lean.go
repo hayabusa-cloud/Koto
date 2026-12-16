@@ -5,6 +5,7 @@ package lang
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -96,16 +97,39 @@ const PortHeader = "import Proof\nopen Koto.Port\nset_option maxRecDepth 16384\n
 // interface. An image carries its original source and its normalized program.
 func (p *Protocol) TargetCertificate(input []byte) string {
 	var b strings.Builder
-	b.WriteString(p.Certificate(nil))
+	b.WriteString(p.MachineCertificate(nil))
 	b.WriteString("def inputBytes : ByteArray := ")
 	WriteSourceBytes(&b, string(input))
 	b.WriteString(`
 def main (args : List String) : IO Unit := do
   let [path,out] := args | throw <| IO.userError "expected input and target"
   unless (← IO.FS.readBinFile path) == inputBytes do throw <| IO.userError "input differs"
-  Target.write endpoint out
+  Target.write endpoint storage out
 `)
 	return b.String()
+}
+
+// MachineCertificate checks the proposed slots independently of the scan
+// that selected them. Images and source checks retain logical receive numbers.
+func (p *Protocol) MachineCertificate(artifact []byte) string {
+	return p.Certificate(artifact) + p.StorageCertificate()
+}
+
+// StorageCertificate relates the logical receives to their physical cells.
+func (p *Protocol) StorageCertificate() string {
+	layout := p.Storage()
+	cells := make([]string, len(layout.Cells))
+	for i, c := range layout.Cells {
+		cells[i] = strconv.Itoa(c)
+	}
+	return fmt.Sprintf(`
+def storage : Target.Layout := ⟨%d,[%s]⟩
+theorem allocation : storage.valid endpoint.code = true := by decide +kernel
+#print axioms allocation
+theorem minimum (width : Nat) (ok : Target.Layout.room width 0 endpoint.code) :
+    storage.width ≤ width := Target.Layout.optimal allocation ok
+#print axioms minimum
+`, layout.Width, strings.Join(cells, ","))
 }
 
 // The executable reader pins both byte sequences. As for the other frontend
