@@ -76,6 +76,10 @@ func TestBranchRejections(t *testing.T) {
 		{"session none; let unused = false && (); return ();", "requires Bool"},
 		{"session none; return () != false;", "requires Bool"},
 		{"session none; return true != ();", "requires Bool"},
+		{"session none; return () == false;", "requires Bool"},
+		{"session none; return true || false == ();", "requires Bool"},
+		{"resource fd f; session none; let held = f; let b = held == true; release held; return b;", "requires a move or release"},
+		{"resource fd f; session none; let held = f; let b = false && true == held; release held; return b;", "requires a move or release"},
 		{"resource fd f; session none; let held = f; let b = false != held; release held; return b;", "requires a move or release"},
 		{"session none; return false && (true != missing);", "unbound value"},
 		{"session none; return true ! = false;", "expected"},
@@ -132,7 +136,7 @@ send ready; return (!a || b) && c;`
 	}
 }
 
-func TestBooleanInequality(t *testing.T) {
+func TestBooleanComparisons(t *testing.T) {
 	for _, tc := range []struct {
 		expr string
 		want bool
@@ -142,6 +146,14 @@ func TestBooleanInequality(t *testing.T) {
 		{"(false && false) != true", true},
 		{"!false != true", false},
 		{"true != false != true", false},
+		{"true == true", true},
+		{"true == false", false},
+		{"false == true", false},
+		{"false == false", true},
+		{"false && true == false", false},
+		{"true || false == false && false", true},
+		{"!true == false != true", false},
+		{"false == (true && !true)", true},
 	} {
 		p, err := lang.Parse("policy.koto", strings.NewReader("session none; return "+tc.expr+";"))
 		if err != nil {
@@ -153,16 +165,17 @@ func TestBooleanInequality(t *testing.T) {
 		}
 	}
 
-	// With the larger operand as the condition each inequality adds two
-	// choices, even when the source nests the comparisons on the right.
+	// Each comparison adds two choices even when nested on the right.
 	const depth = 10
-	expr := strings.Repeat("true != (", depth) + "false" + strings.Repeat(")", depth)
-	p, err := lang.Parse("nested.koto", strings.NewReader("session none; return "+expr+";"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n := strings.Count(p.LeanSurface(), "(.choose "); n != 2*depth {
-		t.Fatalf("encoded %d choices for %d nested inequalities", n, depth)
+	for _, op := range []string{"!=", "=="} {
+		expr := strings.Repeat("true "+op+" (", depth) + "false" + strings.Repeat(")", depth)
+		p, err := lang.Parse("nested.koto", strings.NewReader("session none; return "+expr+";"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(p.LeanSurface(), "(.choose "); n != 2*depth {
+			t.Fatalf("encoded %d choices for %d nested %s comparisons", n, depth, op)
+		}
 	}
 }
 

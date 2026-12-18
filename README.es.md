@@ -10,11 +10,11 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **Español** | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Koto es un lenguaje de representación intermedia para protocolos de juegos multijugador. Cada participante tiene su propio programa, llamado *extremo del protocolo*. En él se describen los mensajes que envía y recibe y los recursos que tiene a su cargo.
+Koto es un lenguaje de representación intermedia para protocolos de juegos multijugador. El programa de cada participante, llamado *extremo del protocolo*, describe los mensajes que intercambia y los recursos que tiene a su cargo.
 
-Imagina que, en el mismo penalti, el delantero ve «gol» y el portero ve «parada». Ambos han recibido un booleano, tal como exige el protocolo. Con Koto puedes comprobar el programa del árbitro por separado y después enlazar los tres programas para ver qué recibió cada jugador.
+Imagina que en un mismo [penalti](#un-penalti-entre-dos-jugadores) el delantero ve «gol» y el portero ve «parada». Ambos han recibido un booleano, tal como estaba previsto. Para localizar la discrepancia, comprueba el programa del árbitro por separado y luego enlaza los tres programas y compara las respuestas.
 
-Koto genera el código de protocolo del servidor en Go y de los clientes a partir de esos mismos programas. Tú eliges el transporte. En el [ejemplo de envío de una trama](#de-un-mensaje-a-un-método-de-go), `send` se traduce en una llamada directa a un método de Go que usa el entorno de ejecución de E/S de [code.hybscloud.com](https://code.hybscloud.com/).
+Koto genera el código del protocolo para un servidor en Go y sus clientes a partir de esos mismos programas. Tú eliges el transporte. En el [ejemplo de envío de una trama por TCP](#de-un-mensaje-a-un-método-de-go), `send` se traduce en una llamada directa a un método de Go que envía la trama mediante `urex`, el entorno de ejecución de E/S de [code.hybscloud.com](https://code.hybscloud.com/).
 
 [Instalación](#instalación) · [Primera ronda](#un-penalti-entre-dos-jugadores) · [Generación de código](#generar-el-código-del-servidor-y-del-cliente) · [Agente de programación](#trabajar-con-un-agente-de-programación) · [Ejemplos multijugador](#ejemplos-multijugador) · [E/S en Go](#conectar-un-extremo-del-protocolo-con-su-anfitrión) · [Especificación](#leer-la-especificación)
 
@@ -53,7 +53,7 @@ koto link -timeout 30m examples/penalty-kick/round.json
 
 ## Un penalti entre dos jugadores
 
-El delantero y el portero eligen un lado cada uno. Para la dirección, `true` significa izquierda y `false`, derecha. El árbitro compara las dos elecciones. Si son distintas, es gol (`true`). Si coinciden, es parada (`false`). Los dos jugadores deben recibir el mismo veredicto.
+El delantero elige hacia dónde tirar y el portero, hacia dónde lanzarse. Ambos usan `true` para la izquierda y `false` para la derecha. Si eligen lados distintos, el árbitro envía `true` a ambos (gol). Si coinciden, les envía `false` (parada).
 
 ### Comprobar un participante
 
@@ -70,9 +70,7 @@ close;
 return goal;
 ```
 
-La primera línea es el contrato del árbitro. Cada `?Bool` significa «recibir un booleano» y cada `!Bool`, «enviar un booleano». Tras la segunda respuesta, `end` permite cerrar la sesión.
-
-Si vas a comprobar varias versiones de un programa, ejecuta `export LAKE_ARTIFACT_CACHE=true` en la terminal. Lake podrá reutilizar la biblioteca de pruebas ya compilada. Lean comprobará el certificado de cada versión.
+Lee la primera línea desde el punto de vista del árbitro. Recibe dos booleanos (`?Bool`), envía dos (`!Bool`) y al llegar a `end` puede cerrar la sesión. La regla de puntuación está en `let goal = shotLeft != diveLeft;`.
 
 Puedes comprobar el programa del árbitro antes de escribir el de los jugadores. El `-` final indica que se lea el programa de la entrada estándar. Usa `-json` para obtener un [informe estructurado](tooling.md#machine-readable-results).
 
@@ -81,6 +79,8 @@ koto check -timeout 30m -json - < referee.koto
 ```
 
 El árbitro devuelve un booleano (`result_type` es `Bool`) con la sesión cerrada (`residual.HasSession` es `false`). En `required_bindings` figuran las tres operaciones que debe proporcionar el anfitrión (`recv.bool`, `send.bool` y `close`).
+
+Si vas a comprobar varias versiones de un programa, ejecuta `export LAKE_ARTIFACT_CACHE=true` en la terminal. Lake podrá reutilizar la biblioteca de pruebas ya compilada. Lean comprobará el certificado de cada versión.
 
 ### Probar un gol y una parada
 
@@ -102,7 +102,7 @@ koto ir -o striker.kir left.koto
 sed 's/send true;/send false;/' left.koto > right.koto
 ```
 
-Para estos participantes, el archivo `.koto` contiene el código fuente que editas. El archivo `.kir` exportado incluye ese código y un grafo portátil de instrucciones. Guarda cada grafo junto con su certificado de Lean, por ejemplo, `referee.kir.proof.lean`.
+Edita el código fuente en el archivo `.koto`. El archivo `.kir` exportado incluye ese código y un grafo portátil de instrucciones. Guarda cada grafo junto con su certificado de Lean, por ejemplo, `referee.kir` y `referee.kir.proof.lean`.
 
 Guarda la siguiente alineación como `round.json`. Combina los dos grafos con el código fuente del portero.
 
@@ -117,7 +117,7 @@ Guarda la siguiente alineación como `round.json`. Combina los dos grafos con el
 }
 ```
 
-El árbitro recibe primero el tiro del delantero y le responde a él primero. Como cada jugador envía y recibe una sola vez, Koto deduce que las dos posiciones con `null` corresponden al portero. [Cómo se deducen las conexiones](realization/linking.md#which-peers-follow-from-the-declarations) · [Probar una alineación ambigua](examples/penalty-kick/README.md)
+Las cuatro posiciones de `peers` corresponden a las dos recepciones y los dos envíos del árbitro, en ese orden. El delantero ocupa las posiciones 1 y 3, así que el árbitro recibe primero su elección y le responde primero. Como cada jugador envía y recibe una vez, Koto [deduce que las dos posiciones con `null` corresponden al portero](realization/linking.md#which-peers-follow-from-the-declarations). [Probar una alineación ambigua](examples/penalty-kick/README.md)
 
 Enlaza dos veces a los mismos participantes. El delantero siempre tira a la izquierda. El portero se lanza a la derecha en el primer penalti y a la izquierda en el segundo.
 
@@ -146,20 +146,13 @@ Las dos últimas entradas de `messages` en cada informe de enlace muestran lo qu
 | `save.json` | Izquierda | `false` | `false` | `false` |
 | `split.json` | Izquierda | `true` | `false` | `false` |
 
-La última fila muestra cómo pueden discrepar los jugadores. Las tres rondas pasan las comprobaciones del protocolo porque los mensajes tienen el tipo y el orden correctos. El juego exige además que ambas respuestas sean iguales a `shotLeft != diveLeft`. La [prueba de puntuación](examples/penalty-kick/round_test.go) comprueba esa regla en las cuatro combinaciones de tiro y estirada.
+Incluso `split.json` pasa las comprobaciones del protocolo. La primera respuesta tiene el tipo y el destinatario correctos, pero su valor incumple la regla del juego. La [prueba de puntuación](examples/penalty-kick/round_test.go) compara las dos respuestas y los tres valores de retorno con `shotLeft != diveLeft` para las cuatro combinaciones de tiro y estirada.
 
 ## Generar el código del servidor y del cliente
 
-Para generar el código, usa el programa original del árbitro. Tanto `round.json` como `save.json` usan `referee.kir`. Si has modificado `referee.koto`, vuelve a generar el grafo y a enlazar las dos rondas.
+Genera el código del servidor a partir del grafo `referee.kir` que usaste en `round.json` y `save.json`. Solo `split.koto` contiene la respuesta errónea. Si modificas el programa original del árbitro, vuelve a exportar el grafo y a enlazar ambas rondas.
 
-```sh
-koto check referee.koto
-koto ir -o referee.kir referee.koto
-koto link round.json
-koto link save.json
-```
-
-Los grafos que acabas de enlazar sirven también para generar código. Primero, `koto ir -check` compara cada grafo y su certificado con el código fuente. Después, `koto target` elige el lenguaje o el formato de salida según la extensión del archivo.
+`koto ir -check` coteja cada grafo y su certificado con el código fuente. `koto target` elige el formato de salida según la extensión del archivo. Con `-check`, compara el módulo WebAssembly y el certificado guardados con los que vuelve a generar a partir del mismo grafo.
 
 ```sh
 koto ir -check -o referee.kir referee.koto
@@ -168,6 +161,7 @@ koto target -o referee.go referee.kir
 go build referee.go
 koto target -o striker.ts striker.kir
 koto target -o striker.wasm striker.kir
+koto target -check -o striker.wasm striker.kir
 ```
 
 | Destino | Uso del código generado |
@@ -178,7 +172,7 @@ koto target -o striker.wasm striker.kir
 
 Para este grafo, los cinco destinos ofrecen [las mismas dos funciones](realization/endpoint-ir.md#project-to-a-host-driven-target). El anfitrión empieza en la dirección 0. Consulta `KotoOffer(pc)` para conocer la siguiente operación o el valor de retorno. Tras cada intento de E/S, `KotoNext(pc, committed, received)` le da la siguiente dirección.
 
-El delantero espera en la dirección 1. El bit `committed` permite distinguir entre una respuesta pendiente y una parada, aunque en ambos casos se pase un cero en `received`.
+En la dirección 1, el delantero espera el resultado. Un cero en `received` puede significar que sigue esperando o que el portero ha parado el tiro. El anfitrión solo asigna el valor 1 a `committed` cuando termina la recepción.
 
 | Recepción | Llamada | Dirección siguiente | Paso siguiente |
 | --- | --- | ---: | --- |
@@ -186,35 +180,60 @@ El delantero espera en la dirección 1. El bit `committed` permite distinguir en
 | Gol | `KotoNext(1, 1, 1)` | 2 | Cerrar la sesión y devolver `true` |
 | Parada | `KotoNext(1, 1, 0)` | 4 | Cerrar la sesión y devolver `false` |
 
-El anfitrión lleva la cuenta de los bytes transferidos. En el servidor, `koto compile` permite vincular cada operación directamente a un método de Go. El [ejemplo de envío de una trama](#de-un-mensaje-a-un-método-de-go) muestra cómo funciona el método `Step` generado con `code.hybscloud.com/urex`. [Instalar el entorno de ejecución](AGENTS.md#install-the-host-runtime) · [Paquetes de E/S en Go](https://code.hybscloud.com/)
+Prueba las tres llamadas de la tabla con Node.js 24. El resultado es `1 2 4`.
+
+```sh
+node --input-type=module <<'JS'
+import { readFile } from 'node:fs/promises'
+const { instance } = await WebAssembly.instantiate(await readFile('striker.wasm'))
+const { KotoNext } = instance.exports
+console.log(KotoNext(1, 0, 0), KotoNext(1, 1, 1), KotoNext(1, 1, 0))
+JS
+```
+
+El anfitrión dirige cada mensaje al destinatario previsto en la ronda y lleva la cuenta de los bytes transferidos. En el servidor, `koto compile` permite vincular cada operación directamente a un método de Go. El [ejemplo de envío de una trama](#de-un-mensaje-a-un-método-de-go) muestra cómo funciona el método `Step` generado con `code.hybscloud.com/urex`. [Instalar el entorno de ejecución](AGENTS.md#install-the-host-runtime) · [Paquetes de E/S en Go](https://code.hybscloud.com/)
 
 ## Trabajar con un agente de programación
 
-La puerta de un acertijo puede seguir el mismo protocolo que el árbitro. Cada jugador envía su elección y espera una respuesta.
+Los mismos programas sirven para resolver el acertijo de una puerta. Cada jugador sigue enviando una elección y esperando una respuesta. Ahora `true` significa Sol y `false` significa Luna.
 
-Pide al agente que lea las instrucciones de tu proyecto y ejecute `koto guide`. Si empiezas en un directorio vacío, puedes guardar la [guía de Koto](AGENTS.md) como instrucciones del proyecto.
+En el directorio de [`left.koto`](examples/penalty-kick/left.koto) y [`right.koto`](examples/penalty-kick/right.koto), pide al agente que lea las instrucciones del proyecto y ejecute `koto guide`. Si todavía no tienes un archivo `AGENTS.md`, puedes guardar la [guía](AGENTS.md) con ese nombre.
 
 ```sh
 koto guide > AGENTS.md
 ```
 
-Indica al agente las reglas del juego y cómo comprobar el resultado.
+Indica al agente la regla y cómo comprobarla.
 
-> Crea un acertijo para dos jugadores. Cada uno elige el sol o la luna. Si los símbolos coinciden, la puerta se abre. Si son distintos, permanece cerrada. Los dos jugadores deben ver el mismo resultado.
+> Crea una puerta que se abra si los dos jugadores eligen el mismo símbolo y permanezca cerrada en caso contrario. Ambos deben ver el mismo resultado. Usa `left.koto` para Sol y `right.koto` para Luna.
 >
-> Escribe primero en Koto los programas de la puerta y de los jugadores. Comprueba cada uno por separado y luego enlázalos para las cuatro combinaciones de símbolos. Muéstrame en una tabla el resultado esperado y la respuesta que recibió cada jugador. Corrige cualquier discrepancia en Koto.
+> Escribe primero el programa de la puerta en Koto. Comprueba cada programa con `koto check -json -`. Enlaza las cuatro combinaciones y compara las dos respuestas con el resultado esperado. Corrige cualquier discrepancia en Koto.
 >
-> Cuando pasen las cuatro pruebas, compila los programas a `.kir` y verifica los grafos. Genera código Go para la puerta, TypeScript para un cliente y WebAssembly para el otro. Escribe un pequeño programa de prueba y repite los cuatro casos con el código generado.
+> Exporta y verifica los grafos `.kir`. Genera el código de la puerta en Go, el de un jugador en TypeScript y el del otro en WebAssembly. Genera las dos opciones para cada jugador y vuelve a probar los cuatro casos con el código generado.
 
-Ahora pide un solo cambio.
+Ahora cambia una sola regla.
 
-> Abre la puerta solo cuando los símbolos sean distintos. Repite las pruebas con los mismos clientes.
+> Abre la puerta solo si los símbolos son distintos. Conserva los dos clientes y repite las cuatro pruebas.
 
-Con la nueva regla, el sol y la luna juntos abren la puerta. Solo la puerta compara los símbolos. El agente puede cambiar una expresión en su programa Koto, volver a comprobar los cuatro casos y regenerar únicamente el código Go de la puerta.
+La decisión de la puerta cambia en una sola línea.
+
+```diff
+-let open = sunA == sunB;
++let open = sunA != sunB;
+```
+
+Ahora, si ambos jugadores eligen Sol, la puerta se queda cerrada. Como el protocolo de los jugadores sigue siendo el mismo, el agente puede enlazar los grafos existentes con la nueva puerta y volver a generar solo el código Go.
 
 ## Ejemplos multijugador
 
-Vuelve a la [raíz del repositorio](#desde-el-código-fuente) y usa la herramienta compilada con ese código fuente. Puedes jugar una tanda de penaltis, [cambiar el programa de un jugador durante la ronda](#cambiar-el-programa-de-un-jugador-durante-la-ronda) o [conectar una sala de 15 participantes](#conectar-una-sala-multijugador). [Guía de herramientas](tooling.md) · [Índice de ejemplos](examples/INDEX.md)
+Ejecuta los siguientes ejemplos desde la [raíz del repositorio](#desde-el-código-fuente) con la herramienta compilada a partir de ese código. [Guía de herramientas](tooling.md) · [Índice de ejemplos](examples/INDEX.md)
+
+| Tarea | Ejemplos |
+| --- | --- |
+| Continuar una partida | [Jugar una tanda de penaltis](#jugar-una-tanda-de-penaltis) · [Cambiar el programa del delantero](#cambiar-el-programa-de-un-jugador-durante-la-ronda) |
+| Gestionar una sala | [Enlazar a 15 participantes](#conectar-una-sala-multijugador) · [Planificar entradas y salidas](#cuando-entran-y-salen-jugadores) |
+| Decidir con información limitada | [Retomar una revisión del marcador](#estado-que-se-conserva-en-cada-traspaso) |
+| Seguir un mensaje | [Reproducir un turno](#reproducir-un-turno-desde-ambos-lados) · [Enviar por TCP](#ejecutar-el-emisor-con-urex) |
 
 ### Jugar una tanda de penaltis
 
@@ -262,9 +281,17 @@ cat "$out/resume.json"
 [null,null,2,3,null,null]
 ```
 
-Usa la dirección de la instrucción original como índice, empezando por cero. En la dirección 1 el delantero todavía espera. Puede recibir cualquiera de los dos veredictos, así que la entrada vale `null`. Tras un gol, la entrada 2 permite que la versión de práctica continúe en la dirección 2, cierre la sesión y devuelva `true`. Tras una parada, la entrada 4 vale `null` porque el delantero debe devolver `false`. [Ejecutar el cambio](examples/penalty-kick/README.md#change-a-player-during-a-round) · [Qué garantiza una entrada de la tabla](realization/endpoint-ir.md#resume-in-another-layout)
+Usa la [dirección de la instrucción del delantero original](#generar-el-código-del-servidor-y-del-cliente) como índice, empezando por cero. Un número indica dónde reanudar la ejecución en la versión de práctica. Si la entrada vale `null`, los dos programas por sí solos no bastan para justificar el cambio.
 
-El árbitro responde primero al delantero. Si el portero ya ha recibido el veredicto y el delantero sigue esperando, la respuesta de este último ya está en la cola. `koto link -replace` puede tenerlo en cuenta. Ejecuta los [tres participantes en WebAssembly](examples/penalty-kick/README.md#switch-with-a-queued-verdict) con Node.js.
+| Dirección original | Estado | ¿Basta la información local para cambiar de versión? |
+| --- | --- | --- |
+| 0 o 1 | Antes del tiro o a la espera del resultado | No. El portero aún podría parar el tiro. |
+| 2 o 3 | Gol | Sí. Ambas versiones devuelven `true`. Se reanuda en la misma dirección. |
+| 4 o 5 | Parada | No. El programa original debe devolver `false`. |
+
+[Ejecutar el cambio](examples/penalty-kick/README.md#change-a-player-during-a-round) · [Qué garantiza una entrada de la tabla](realization/endpoint-ir.md#resume-in-another-layout)
+
+En la dirección 1, la ronda enlazada aporta más información. El árbitro responde primero al delantero. Si el portero ya ha leído el resultado y el delantero sigue esperando, la respuesta del delantero ya está en la cola. Ejecuta los [tres participantes en WebAssembly](examples/penalty-kick/README.md#switch-with-a-queued-verdict) con Node.js para ver cómo aprovecha este dato `koto link -replace`.
 
 ```sh
 node examples/penalty-kick/queued-verdict.mjs
@@ -278,7 +305,7 @@ goal-without-report: kept original, returned true
 save: kept original, returned false
 ```
 
-Los dos primeros tiros acaban en gol. Lo que cambia es la información disponible en la dirección 1. Una vez que el portero ha recibido su respuesta, el informe del árbitro confirma que el delantero leerá `true` y el anfitrión puede hacer el cambio. Sin ese informe, o si hay una parada en la cola, conserva el programa original.
+Los dos primeros tiros acaban en gol. Como el portero ya ha leído su respuesta, el anfitrión sabe que la del delantero está en la cola. En la primera ejecución, el árbitro confirma además que su valor es `true`, lo que permite el cambio. Sin ese informe o ante una parada confirmada, el delantero original termina la jugada.
 
 ### Conectar una sala multijugador
 
@@ -333,7 +360,7 @@ Una respuesta enviada antes del traspaso puede llegar después. En el [ejemplo d
 
 ## Conectar un extremo del protocolo con su anfitrión
 
-El programa indica cuál es la siguiente operación. El anfitrión realiza la E/S y comunica el resultado. Por ejemplo, cuando el programa pide liberar un búfer, el anfitrión comprueba si alguna solicitud todavía puede usarlo.
+El anfitrión del delantero consulta `KotoOffer` para averiguar qué hacer a continuación. En un servidor Go también puedes indicar a `koto compile` qué método implementa cada operación. El método `Step` generado llama directamente al anfitrión e intenta una operación por llamada.
 
 Ejecuta los ejemplos desde la [raíz del repositorio](#desde-el-código-fuente). Puedes usar un [anfitrión en memoria](#comprobar-un-programa), reproducir un [intercambio grabado](#comprobar-una-traza-de-ejecución) o ejecutar el [emisor TCP con `urex`](#ejecutar-el-emisor-con-urex).
 
@@ -383,20 +410,22 @@ Con este anfitrión en memoria y la versión de Go usada en la prueba, el métod
 
 ### Comprobar una traza de ejecución
 
-El anfitrión en memoria responde de inmediato a cada operación. En un socket, una recepción puede necesitar varios sondeos. El ejemplo de eco incluye el código fuente `.koto`, un grafo de instrucciones portable `.kir` y un registro de las respuestas del anfitrión. Comprueba el grafo y reproduce esas respuestas para ver qué valor devuelve el eco. [Código del eco](examples/branching/echo.koto) · [IR portable](examples/branching/echo.kir) · [Eventos registrados](examples/branching/trace.json)
+El anfitrión en memoria responde de inmediato. Con un socket, una sola recepción puede requerir varios sondeos. Comprueba el [grafo portátil](examples/branching/echo.kir) del [programa de eco](examples/branching/echo.koto) y reproduce las [respuestas registradas](examples/branching/trace.json) para ver qué valor devuelve.
 
 ```sh
 koto check examples/branching/echo.kir
 koto trace -events examples/branching/trace.json examples/branching/echo.kir
 ```
 
-El primer intento de recepción indica `wouldBlock` y contiene `true` como valor provisional. El siguiente recibe `false` correctamente, de modo que el programa reenvía `false` y devuelve ese mismo valor. El búfer sigue prestado hasta que llega la notificación final de la solicitud correspondiente. En el informe JSON, `execution.source_done` indica si el programa ha terminado y `execution.requests_drained` si han concluido todas las solicitudes de E/S.
+El primer sondeo indica `wouldBlock`, así que el programa ignora el valor provisional `true`. El siguiente entrega `false`. El programa reenvía ese valor y lo devuelve como resultado.
 
-En una copia de la traza, cambia `"more": false` por `"more": true` en la última notificación. Koto rechaza `release payload` porque la solicitud sigue usando el búfer. [Formato de las trazas y comprobación de préstamos](realization/execution.md)
+El [informe](realization/execution.md#acceptance-and-output) distingue dos hechos. `execution.source_done` indica si el programa ha devuelto su resultado y `execution.requests_drained` si han terminado todas las solicitudes de E/S admitidas. En esta traza, ambos campos valen `true`.
+
+En una copia de la traza, cambia `"more": false` por `"more": true` en la última notificación y vuelve a reproducirla. Koto rechaza `release payload` porque la solicitud 7 todavía usa el búfer. [Formato de la traza y comprobación de préstamos](realization/execution.md)
 
 ### De un mensaje a un método de Go
 
-Al árbitro le basta un bit para comunicar el resultado de un penalti. Cuando el jugador lo recibe, el entorno de ejecución todavía puede estar usando el búfer de envío del servidor. Por ello, el [emisor](examples/framed/send.koto) trata el cierre de la salida y la liberación del búfer como dos operaciones distintas.
+Volvamos al bit con el que el árbitro comunica el resultado. En cuanto el anfitrión acepta la trama, el programa puede avanzar más allá de `send`. El jugador puede haber leído ya el resultado mientras el entorno de ejecución aún usa el búfer. Por eso el [emisor](examples/framed/send.koto) cierra la salida y libera el búfer en dos pasos distintos.
 
 ```text
 resource buffer payload;
@@ -422,7 +451,7 @@ En `["release",0,3]`, `0` identifica el primer recurso, `payload`, y `3` es la d
 
 ### Ejecutar el emisor con urex
 
-Para que se aprecie la demora, el [anfitrión de la prueba](examples/framed/send_test.go) codifica en 8193 bytes un veredicto de un solo bit, `true`. Los primeros 8192 llenan un bloque. El último byte ocupa un bloque aparte, lo que permite detener la prueba justo antes de que el entorno de ejecución procese la última notificación de finalización.
+Para mostrar ese intervalo, el [anfitrión de prueba](examples/framed/host.go) representa `true` con una carga útil de 8193 bytes, todos de valor `1`. Los primeros 8192 llenan un bloque. El último ocupa un segundo bloque, lo que permite [detener la prueba](examples/framed/send_test.go) justo antes de que el entorno de ejecución procese la última notificación de finalización.
 
 Ejecuta estos comandos desde la raíz del repositorio en Linux 6.18 o posterior con `io_uring` habilitado. Basta con Go estándar y un compilador de C para el detector de carreras de datos. Atomix Go es opcional.
 

@@ -50,15 +50,20 @@ func (p *parser) conjunction() Value {
 
 func (p *parser) comparison() Value {
 	v := p.unary()
-	for p.text == "!=" {
+	for p.text == "==" || p.text == "!=" {
+		equal := p.text == "=="
 		p.next()
 		w := p.unary()
-		// Inequality is symmetric on pure Booleans. Put the larger operand
+		// Both comparisons are symmetric on pure Booleans. Put the larger operand
 		// in the condition, which occurs only once in the certificate.
 		if v.exprSize() < w.exprSize() {
 			v, w = w, v
 		}
-		v = choose(v, negate(w), w)
+		if equal {
+			v = choose(v, w, negate(w))
+		} else {
+			v = choose(v, negate(w), w)
+		}
 	}
 	return v
 }

@@ -23,7 +23,7 @@ action   ::= "send" value ";" | "recv" type ("as" identifier)? ";"
 type     ::= "Unit" | "Bool"
 value    ::= conjunction ("||" conjunction)*
 conjunction ::= comparison ("&&" comparison)*
-comparison  ::= unary ("!=" unary)*
+comparison  ::= unary (("==" | "!=") unary)*
 unary    ::= "!" unary | "()" | "true" | "false" | identifier | "(" value ")"
 ```
 
@@ -43,11 +43,11 @@ return true;
 
 `send` and `recv` consume the matching session frontier. An unbound `recv` discards its value. `recv Bool as reply` gives the received value an immutable name for later sends, conditions and returns. Both arms of a conditional must return the same type and leave the same resource and session obligations, even when the condition is constant. `close` requires `end` and removes the session. `release` consumes one named resource. Returning leaves outstanding resource and session obligations in the residual state. The host still needs evidence that each physical loan has ended.
 
-Use `let` to name an immutable `Unit` or `Bool` value. Boolean operators take `Bool` operands. From tightest to loosest, they are `!`, `!=`, `&&` and `||`. Parentheses override precedence. The checker types both operands, including a branch that short-circuits. For Booleans, `a != b` has the value of `if a then !b else b`. The compiler resolves these expressions during specialization. The [penalty referee](examples/penalty-kick/referee.koto) uses one local decision for both replies and its return.
+Use `let` to name an immutable `Unit` or `Bool` value. Boolean operators take `Bool` operands. `!` binds most tightly, followed by `==` and `!=` at the same precedence, then `&&` and finally `||`. Binary operators associate to the left. Parentheses override precedence. The checker types both operands, including a branch that short-circuits. For Booleans, `a == b` has the value of `if a then b else !b`. Swapping the two branches gives `a != b`. The compiler resolves these expressions during specialization. The [penalty referee](examples/penalty-kick/referee.koto) uses one local decision for both replies and its return.
 
 Binding a resource moves ownership. After `let held = payload;`, only `held` can move or release that buffer. Each path must release the buffer before returning, either through `held` or through a name that takes ownership from it. `release held;` still uses the host method for `release.payload`. [Ownership and scope](realization/branching.md#source-contract) · [Working example](examples/execution/owned.koto)
 
-When expanding `a != b`, either Boolean can serve as the condition. The frontend puts the larger expression there so it appears only once. The [Lean model](examples/penalty-kick/inequality.lean) checks this rule against the surface type checker and evaluator. For a Boolean expression with `n` syntax nodes, the expanded expression has at most `3n² − 2` nodes.
+When expanding either comparison, either Boolean can serve as the condition. The frontend puts the larger expression there so it appears only once. The [Lean model](examples/penalty-kick/inequality.lean) checks this rule against the surface type checker and evaluator. For a Boolean expression with `n` syntax nodes, the expanded expression has at most `3n² − 2` nodes.
 
 The frontend rejects duplicate bindings in scope, missing authority, double release, session mismatches, premature close and use after close. The finite grammar has no loops or mutable variables. Use a [recurring role](realization/roles.md#source-forms) to carry data between turns. Neither grammar admits resource acquisition, delegation, parallel composition inside a participant or arbitrary effects. The [kernel](kernel.md) specifies the wider calculus.
 
