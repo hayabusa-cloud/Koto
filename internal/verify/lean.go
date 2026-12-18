@@ -133,6 +133,29 @@ func CheckPortLink(ctx context.Context, certificate, manifest, history string) (
 	return evidence, err
 }
 
+// RenderClient checks the linked sources before emitting the selected role.
+func RenderClient(ctx context.Context, certificate, manifest, ext string) ([]byte, error) {
+	if err := targetExtension(ext); err != nil {
+		return nil, err
+	}
+	code, _, err := replayLink(ctx, certificate, "endpoint"+ext, manifest)
+	return code, err
+}
+
+// CheckBackend checks the actual Go bytes and reopens every linked source.
+func CheckBackend(ctx context.Context, certificate, manifest string, code []byte) (Evidence, error) {
+	path, err := filepath.Abs(manifest)
+	if err != nil {
+		return Evidence{}, err
+	}
+	return replay(ctx, certificate, code, nil, &renderedTarget{externalInputs: []string{path}})
+}
+
+// RenderTransport returns the residual computed by Lean from the linked calls.
+func RenderTransport(ctx context.Context, certificate, manifest, history string) ([]byte, Evidence, error) {
+	return replayLink(ctx, certificate, "transport.json", manifest, history)
+}
+
 // RenderRoleChange reopens the two manifests and their named inputs in Lean.
 func RenderRoleChange(ctx context.Context, certificate, network, request string) ([]byte, Evidence, error) {
 	return replayLink(ctx, certificate, "change.json", network, request)
@@ -201,14 +224,20 @@ type renderedTarget struct {
 
 // RenderTarget checks the source or pair of sources in order before emission.
 func RenderTarget(ctx context.Context, certificate string, first, second []byte, ext string) ([]byte, error) {
-	switch ext {
-	case ".go", ".hpp", ".cs", ".ts", ".wasm":
-	default:
-		return nil, fmt.Errorf("target output requires .go, .hpp, .cs, .ts or .wasm")
+	if err := targetExtension(ext); err != nil {
+		return nil, err
 	}
 	target := renderedTarget{filename: "endpoint" + ext}
 	_, err := replay(ctx, certificate, first, second, &target)
 	return target.data, err
+}
+
+func targetExtension(ext string) error {
+	switch ext {
+	case ".go", ".hpp", ".cs", ".ts", ".wasm":
+		return nil
+	}
+	return fmt.Errorf("target output requires .go, .hpp, .cs, .ts or .wasm")
 }
 
 func replay(ctx context.Context, certificate string, image, secondInput []byte, target *renderedTarget) (Evidence, error) {

@@ -1,12 +1,12 @@
 # A four-action exchange in Go
 
-A worker sends `true`, waits for an acknowledgment, and closes the session. It still owns `payload`, so its fourth action is to release the buffer. Koto compiles all four actions into direct calls to Go methods.
+A worker sends `true`, waits for an acknowledgment and closes its session. Three actions have succeeded, but the worker still owns `payload`. Releasing the buffer is the fourth action. Koto compiles each action to a direct call to a Go method.
 
 [Endpoint](exchange.koto) · [Method bindings](host.json) · [In-memory host](exchange/host.go)
 
 ## Run
 
-Use Go 1.27+ and the pinned Lean toolchain. From the repository root, regenerate the example’s Go file, Lean certificate, and JSON record, then verify the generated code and run the tests.
+From the repository root, use Go 1.27 or newer and the pinned Lean toolchain to regenerate the Go file, Lean certificate and JSON record. Then verify the generated code and run the tests.
 
 ```bash
 GOWORK=off go run ./cmd/koto compile \
@@ -20,7 +20,9 @@ GOWORK=off go test -race -count=1 -timeout 120s ./examples/compiler/exchange
 
 The tests give the generated and handwritten endpoints the same sequence of polls and compare their results and host state after each one. [Generated Go](exchange/exchange_koto.go) · [Lean certificate](exchange/exchange_koto.go.proof.lean) · [Evidence record](exchange/exchange_koto.go.json) · [Runtime tests](exchange/exchange_test.go) · [Handwritten Go](exchange/direct.go)
 
-Each call to `Step` attempts one action. If the host returns an error, the caller receives that error and the host’s progress count. The next poll tries the same action again. Four successful polls record `[1 2 3 4]`, and the fourth returns `true`. A return preserves any remaining session or resource obligations. On a live socket the host must also establish when the kernel has finished with the buffer. [Framed TCP example](../framed/README.md)
+Each call to `Step` attempts one action. The host records `1` for send, `2` for receive, `3` for close and `4` for release. After four successful polls the log is `[1 2 3 4]` and the fourth call returns `true`.
+
+If the host reports an error, `Step` returns the error and the progress count. Polling again retries the same action. Any session or resource obligations still present at return remain with the caller. On a live socket, the host must also know when the kernel has finished using the buffer. The [framed TCP example](../framed/README.md) follows a release that has to wait.
 
 ## Reproduce cost checks
 

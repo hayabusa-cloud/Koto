@@ -34,6 +34,22 @@ func Classify(err error) Outcome {
 //go:embed control-shape.go.txt
 var controlBackend string
 
+const wordMask = `package protocol
+import ("math/bits"; "encoding/binary")
+func MaskPayload(data []byte, key [4]byte) { maskBytes(data, data, key, 0) }
+func maskBytes(dst, src []byte, key [4]byte, offset uint64) {
+ dst = dst[:len(src)]
+ i := 0
+ if len(src) >= 8 {
+  k := bits.RotateLeft32(binary.LittleEndian.Uint32(key[:]), -8*int(offset&3))
+  mask := uint64(k)<<32 | uint64(k)
+  for ; i <= len(src)-8; i += 8 {
+   binary.LittleEndian.PutUint64(dst[i:], binary.LittleEndian.Uint64(src[i:])^mask)
+  }
+ }
+ for ; i < len(src); i++ { dst[i] = src[i] ^ key[(offset+uint64(i))&3] }
+}`
+
 const quic = `package zqic
 import "encoding/binary"
 const MaxVarint = (1<<62)-1
@@ -248,6 +264,11 @@ func TestSourceRecognition(t *testing.T) {
 		{"http2", window, "w.size -= n", "w.size += n"},
 		{"http2", window, "int64(w.size) + int64(increment)", "int64(w.size + increment)"},
 		{"websocket", mask, "^=", "="},
+		{"websocket", wordMask, "key, 0)", "key, 1)"},
+		{"websocket", wordMask, "-8*int", "8*int"},
+		{"websocket", wordMask, "LittleEndian.Uint64", "BigEndian.Uint64"},
+		{"websocket", wordMask, "i += 8", "i += 9"},
+		{"websocket", wordMask, "(offset+uint64(i))", "uint64(i)"},
 		{"websocket-text", textReceiver, "s.left--", "s.left++"},
 		{"websocket-text", textReceiver, "c.messageBytes += x.length", "c.messageBytes = x.length"},
 		{"websocket-text", textReceiver, "x := &c.input", "OpContinuation := uint8(1); x := &c.input"},
@@ -473,6 +494,7 @@ example (b : List UInt8) (cap n m : Nat) (valid : b.length ≤ cap) (left right 
 		{"http2", []string{window}, 0, "0x7fffffff", "0x7ffffffe"},
 		{"http2", []string{window}, 0, "w.size < n && n != 0", "w.size < n"},
 		{"websocket", []string{mask}, 0, "i&3", "i&1"},
+		{"websocket", []string{wordMask}, 0, "offset&3", "offset&1"},
 		{"websocket-text", []string{textReceiver}, 0, "s.low = 0xa0", "s.low = 0xa1"},
 		{"websocket-text", []string{textReceiver}, 0, "c.messageBytes > uint64(cap", "c.messageBytes >= uint64(cap"},
 		{"websocket-text", []string{strings.Replace(textReceiver, "const OpContinuation = 0", "", 1),

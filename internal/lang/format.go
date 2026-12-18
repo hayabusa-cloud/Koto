@@ -75,7 +75,9 @@ func Format(name string, source []byte) ([]byte, error) {
 				space()
 			case statementEnd || previous == scanner.Comment && s.Line > endLine:
 				newline()
-			case infix || previousInfix || previous == ',' || previous == ':' || previous == ')' && text == "using":
+			case infix || previousInfix || previous == ',' || previous == ':':
+				space()
+			case (previous == ')' || previous == ']') && text == "using":
 				space()
 			case previous == scanner.Comment || previous == scanner.Ident && (tok == scanner.Ident || tok == '!' || tok == '?' || tok == '(' && (!role || reserved(prevText) || prevText == "invariant")):
 				space()

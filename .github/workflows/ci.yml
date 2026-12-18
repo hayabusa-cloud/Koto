@@ -93,6 +93,7 @@ jobs:
           PATH="$RUNNER_TEMP:$PATH" node examples/penalty-kick/series/play.mjs
           PATH="$RUNNER_TEMP:$PATH" node examples/relay/play.mjs
           PATH="$RUNNER_TEMP:$PATH" sh examples/ports/clients.sh
+          PATH="$RUNNER_TEMP:$PATH" sh examples/ports/capacity.sh
       - name: Vet and race-test the multiplayer host
         working-directory: examples/lobby
         run: |
@@ -202,6 +203,10 @@ jobs:
           mkdir "$RUNNER_TEMP/koto-bin"
           go build -o "$RUNNER_TEMP/koto-bin/koto" ./cmd/koto
           echo "$RUNNER_TEMP/koto-bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@v6
+        if: matrix.check == 'runtime'
+        with:
+          node-version: '24'
       - name: Exercise live TCP receipts
         if: matrix.check == 'runtime'
         run: |
@@ -215,6 +220,12 @@ jobs:
           go -C examples/framed test -race -count=1 -timeout 120s -v .
           go -C examples/framed mod vendor
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/port.sh
+          GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/award.sh
+          GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/native.sh
+          GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/transfer.sh
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_REF" == refs/tags/v* ]]; then
+            GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/tree.sh 64
+          fi
       - name: Replay a room over bounded session queues
         if: matrix.check == 'runtime'
         run: |

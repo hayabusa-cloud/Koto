@@ -1,0 +1,9 @@
+protocol Player {
+  type Member = Ada | Bo;
+  type Bid = Pass | Claim(Member);
+  type Award = Open | Won(Member);
+  send Claim(Bo);
+  recv Award as result;
+  close;
+  return result;
+}

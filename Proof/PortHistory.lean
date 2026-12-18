@@ -108,8 +108,11 @@ def replayLocal (inputBytes historyBytes : ByteArray) (p : Interface) (slots : L
     checkLog root slots loans log none
 
 def checkFile (data : ByteArray) (names : List String) (manifest : String)
-    (digests : List String) (slots : List (List String)) (rows : List Row) : Except String Unit := do
+    (digests : List String) (slots : List (List String)) (rows : List Row)
+    (transport : Option Json := none) : Except String Unit := do
   let root ← parseHistory data
+  unless (root.getObjVal? "transport").toOption == transport do
+    throw "transport observations differ"
   unless (← root.getObjValAs? String "format") = "koto/port-calls/1" ∧
       (← root.getObjValAs? String "manifest_sha256") = manifest do
     throw "protocol history or manifest digest differs"
@@ -122,12 +125,14 @@ def checkFile (data : ByteArray) (names : List String) (manifest : String)
       throw s!"program identity differs at {name}"
     checkLog o ss row.service.loans row.service.log (some (names, row.marks))
 
-def replay (manifestBytes : ByteArray) (files : List Manifest.Input) (declared : List (List Nat))
+def replayWith (transport : Option Json) (manifestBytes : ByteArray) (files : List Manifest.Input) (declared : List (List Nat))
     (callsBytes : ByteArray) (manifest : String) (digests : List String)
     (slots : List (List String)) (rows : List Row) (args : List String) : IO Unit := do
   let [network, history] := args | throw <| IO.userError "expected a manifest and a protocol history"
   Manifest.replay manifestBytes files declared [network]
   let actual ← readHistory history callsBytes
-  IO.ofExcept (checkFile actual (files.map Manifest.Input.name) manifest digests slots rows)
+  IO.ofExcept (checkFile actual (files.map Manifest.Input.name) manifest digests slots rows transport)
+
+def replay := replayWith none
 
 end Koto.Port.Cut

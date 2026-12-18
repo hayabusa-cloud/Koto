@@ -66,20 +66,70 @@ func TestPortReleaseBorrowers(t *testing.T) {
 	check()
 }
 
-func TestWorkerAndLoan(t *testing.T) {
-	read := func(file string) []byte {
-		b, err := os.ReadFile("../../examples/ports/" + file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return b
+func portExample(t *testing.T, file string) []byte {
+	t.Helper()
+	b, err := os.ReadFile("../../examples/ports/" + file)
+	if err != nil {
+		t.Fatal(err)
 	}
-	source := read("player.koto")
+	return b
+}
+
+func TestPortExit(t *testing.T) {
+	source := portExample(t, "exit.koto")
 	p, err := lang.ReadProtocol("-", source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	history := string(read("history.json"))
+	closed := portExample(t, "exit-closed.json")
+	var history struct {
+		trace.PortHistory
+		Limit uint32 `json:"max_noncommitting"`
+	}
+	if err := json.Unmarshal(closed, &history); err != nil {
+		t.Fatal(err)
+	}
+	withRanks := func(seen, pending, sent *uint32) []byte {
+		t.Helper()
+		history.Events[0].Value = seen
+		history.Events[1].Value = pending
+		history.Events[3].Value = sent
+		data, err := json.Marshal(history)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	zero, one, two := new(uint32(0)), new(uint32(1)), new(uint32(2))
+	// With east open, both the observation and the route have rank zero.
+	for want, data := range [][]byte{withRanks(zero, nil, zero), closed} {
+		r, err := trace.CheckPort(p, source, data)
+		if err != nil || r.Worker != 1 || r.Polls != 4 || r.Returned == nil || *r.Returned != uint32(want) {
+			t.Fatalf("expected route %d after handoff, worker=%d polls=%d result=%v err=%v", want, r.Worker, r.Polls, r.Returned, err)
+		}
+	}
+	for _, tc := range []struct {
+		data []byte
+		want string
+	}{
+		{withRanks(nil, nil, one), "event 0: recv Bool: missing rank"},
+		{withRanks(two, nil, one), "event 0: recv Bool: rank 2 outside [0, 2)"},
+		{withRanks(one, one, one), "event 1: send: wouldBlock cannot carry a rank"},
+		{withRanks(one, nil, two), "event 3: send Route: expected rank 1 (North), got rank 2 (West)"},
+	} {
+		if _, err := trace.CheckPort(p, source, tc.data); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("expected %q, got %v", tc.want, err)
+		}
+	}
+}
+
+func TestWorkerAndLoan(t *testing.T) {
+	source := portExample(t, "player.koto")
+	p, err := lang.ReadProtocol("-", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := string(portExample(t, "history.json"))
 	r, err := trace.CheckPort(p, source, []byte(history))
 	if err != nil || r.Worker != 1 || r.Position != 5 || *r.Returned != 2 || *r.Allowance != 10 || *r.Balance != 0 || r.Polls != 6 {
 		t.Fatal(err, r)

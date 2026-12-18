@@ -1,0 +1,13 @@
+{
+  "package": "framed",
+  "host": "Round",
+  "machine": "Award",
+  "methods": {
+    "recv.Bid": "Read",
+    "acquire.first": "Acquire",
+    "send.Award.first": "First",
+    "send.Award": "Second",
+    "close": "End",
+    "release.first": "Release"
+  }
+}

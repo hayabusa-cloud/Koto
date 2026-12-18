@@ -18,6 +18,9 @@ func masking(file *ast.File, constants *goConstants) (string, error) {
 	if len(body.List) != 1 {
 		return "", fmt.Errorf("expected a single payload loop")
 	}
+	if syntax(body.List[0]) == "maskBytes(data, data, key, 0)" {
+		return wordMask(file, constants)
+	}
 	loop, ok := body.List[0].(*ast.RangeStmt)
 	if !ok || loop.Tok != token.DEFINE || loop.Key == nil || syntax(loop.Key) != "i" || loop.Value != nil || syntax(loop.X) != "data" || len(loop.Body.List) != 1 {
 		return "", fmt.Errorf("expected a loop over the payload indices")

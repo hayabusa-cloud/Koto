@@ -1,10 +1,10 @@
 # A framed send with a pending release
 
-A TCP peer can read an entire frame while the sender’s buffer is still on loan. If the release blocks, the next poll retries the release without sending the frame again.
+A TCP peer can read an entire frame while the runtime still holds the sender’s buffer. If the sender has to wait, which operation should it retry? Here the worker retries the release, so the peer receives the verdict exactly once.
 
-[Koto endpoint](send.koto) · [Go host](host.go)
+[Koto endpoint](send.koto) · [Go host](host.go) · [Run the sender](#run) · [Generate a multiplayer table](#generate-the-table-and-both-players) · [Recover a lost reply](#retry-an-award-on-a-new-route) · [Check the proof](#check-the-receipt-proof)
 
-The endpoint sends `true`, closes the output, and releases `payload`. The send commits when `Framed.TrySend` accepts the frame and hands the host a receipt. Closing the output prevents further sends. At `release payload`, the host calls `Receipt.Return`. Once that call succeeds, the endpoint returns `true`.
+The endpoint sends `true`, closes its output and releases `payload`. The send commits when `Framed.TrySend` accepts the frame and gives the host a receipt. Closing the output prevents further sends. The host can return the receipt only after the runtime has finished with the buffer. Once `Receipt.Return` succeeds, the endpoint returns `true`.
 
 ## What to retry
 
@@ -17,13 +17,126 @@ When a poll returns `ErrWouldBlock`, the [generated sender](send_koto.go) stays 
 
 In `TestFramedReceiptReuse`, the host first sends `false`. Even after that frame settles, its receipt holds the only record slot. The generated sender tries to send `true` and blocks. Once the host returns the old receipt, the retry succeeds. The new frame uses the same slot with a different generation. The test waits until the new receipt can be returned, then checks that a copy of the old receipt can neither observe nor release the new frame.
 
-In `TestFramedSend`, the host encodes `true` as 8,193 identical bytes so the last byte occupies a block of its own. The peer reads the entire frame after the I/O owner has processed completions for the header and the first 8,192 payload bytes. Stopping the send at that point gives `Done=true`, `Released=false`, and `Written=8192`. A [successor process](owner_test.go) asks the original owner to poll the pending release. That owner keeps the machine, host, and bytes until the final completion. Once settled, the receipt records `Written=8193` and can be returned once. The test also runs the same schedule with the send allowed to drain.
+`TestFramedSend` encodes `true` as 8,193 identical bytes to put the final byte in a block of its own. The test pauses after the peer reads the whole frame. At that point the I/O owner has processed completions for the header and the first 8,192 payload bytes. Stopping the send gives `Done=true`, `Released=false` and `Written=8192`.
+
+A [successor process](owner_test.go) asks the original owner to poll the pending release. The owner keeps the machine, host and bytes until the final completion. The receipt then records `Written=8193` and can be returned once. The test also runs the same schedule with the send allowed to drain.
 
 ## Hand off a pending release
 
 A new worker can take over immediately if it keeps access to the original host. Moving to a fresh host requires two things. The send must settle, and the source must return its receipt. The test tries the move before each condition is met. Each refusal leaves the current worker able to continue. After both conditions hold, the finished machine can be polled on an empty host. [Handoff test](send_test.go)
 
 The [three-way verdict](testdata/port/verdict.koto) separates acquisition from publication. Its [host](testdata/port/payload.go) retains a sealed record on a refused send and uses the same native receipt for release. Run `sh examples/framed/port.sh` from the Koto root with the same runtime setup to exercise both handoff schedules. [Protocol semantics](../../realization/ports.md)
+
+## Generate the table and both players
+
+Ada and Bo each send a bid of the same type. The [table](testdata/award/table.koto) considers the north bid first. The [lineup](testdata/award/round.json) seats Ada in the north. Swapping the seats can change the winner. Reversing the order in which the bids arrive cannot.
+
+Use the [Linux setup](#run), Node.js 24 and a matching `koto` on your path. Run this command from the repository root.
+
+```sh
+sh examples/framed/native.sh
+```
+
+The [script](native.sh) compiles all three roles to Go commands. Each player listens on a separate address, and the table connects by name. The [test](testdata/native/owner_test.go) checks all three return values. The script also runs the same table with [TypeScript and WebAssembly clients](testdata/native/play.mjs) in both seat orders. It repeats the game with `urex.Framed` and `urex.ByteStream` without changing the game sources. [Compile one participant](../../realization/ports.md#compile-a-linked-role)
+
+To embed the table in a Go server, add `-package award` to the [linked role command](../../realization/ports.md#run-a-role-inside-a-go-service). The [service example](testdata/native/service_test.go) keeps a single I/O owner and replaces the worker after every attempt. The successor can recover the last answer, including a blocked receive or the final result. The old worker loses its grant immediately.
+
+In the loss test, the relay discards the first reply before either client sees it. The original owner still holds the receipt. A successor takes over, retries the recorded answer once and sends the other reply. The test also checks a direct Go implementation under the same schedule, including a blocked release, stale worker and a move that would abandon the original owner.
+
+The [interruption test](testdata/native/drive_test.go) kills a worker process on either side of the first send. On the later cut, both the award and the reply to the worker are lost. The new worker repeats the pending [poll number](../../realization/ports.md#what-remains-live) to recover the decision. Only the separate report of a lost award authorizes another physical copy. Both receipts stay at the same owner through settlement.
+
+This policy retains the replacement copy until final drain. The table can reserve four output records for two sends with one possible retry each. The test uses three. Given a known loss and a choice of schedules, the [route planner](#retry-an-award-on-a-new-route) can find a smaller reservation.
+
+To compare the table’s polling method with [direct Go](testdata/native/owner_test.go), run `KOTO_COMPARE_CODE=1 sh examples/framed/native.sh`. The script compares instruction bytes and call relocations in one build without race instrumentation. This check is specific to the two methods, compiler and architecture. It excludes worker records, transport setup and kernel work.
+
+## Follow a buffer across a handoff
+
+The [player](../ports/player.koto) sends a turn to the [court](../ports/court.koto), then gives the court the buffer. Both sides return `Scout`. Run this example from the Koto root with the CLI on your path.
+
+```sh
+sh examples/framed/transfer.sh
+```
+
+The player’s first attempt to delegate the buffer has to wait because the runtime has yet to process the send. The [test](testdata/physical/player_test.go) replaces the worker after every poll and asks for the last result again. The new worker sees the same result. Only a fresh poll after the send settles can transfer ownership.
+
+Two more runs stop the player before it can delegate. One stops just after admission, before the first submission. The other waits until the peer has read the word, then stops the owner before it processes the payload completion. The receipt first reports a cancellation with zero bytes written. The late completion raises that count to four. The cancellation stands, and the owner can now return the receipt.
+
+The script prints an evidence directory. Its `framed.lean` and `stream.lean` files contain the generated companions and the player's observed events. A [test-only Go overlay](testdata/physical/instrument.go) records the selected provider's reservations, submissions, target completions, terminal notices and debits. It maps tokens to local numbers and reads the receipt independently at the owner. The ordinary command and package contain no tracing hooks.
+
+[Lean](flow.lean) checks each record generation and reservation, matches submissions to completions and distinguishes successful delivery from a cancelled send. The [replay](testdata/physical/check.lean) derives the expected words and output indices from the linked player. It also tries corrupted histories. This checks the observed runs on one resident. It assumes faithful capture, the provider's connection identity and the kernel's reported results.
+
+## Regroup 64 players
+
+The table can accept a whole group in either seat. A [relay](testdata/award/relay.koto) forwards the first claim in its group, or passes if everyone passed. On the way back, it sends the same award to both children. A group looks like one player to its parent.
+
+Run this example with the same prerequisites as the three-command game. The optional argument sets the player count.
+
+```sh
+sh examples/framed/tree.sh 64
+```
+
+The [lineup](testdata/award/tree.json) has five roles. The script compiles each once per provider. The [launcher](testdata/award/tree.mjs) starts 64 players, 62 relays and one table on loopback. It passes addresses to the programs and checks all 127 return values. The generated programs exchange the bids and awards. Each relay connects to two children and listens for its parent.
+
+The first run splits each group in halves. The second splits it into a third and the remainder. The seat order stays fixed, so the same player wins. A third run checks that the item stays unclaimed when everyone passes.
+
+Now suppose the first player needs six service units to get ready. All other players are ready immediately. Each merge costs one unit after both children are ready. The [planner](testdata/award/Select.lean) rejects a deadline of six and seats the late player directly at the table to finish in seven. Once every command has drained, a new player takes the first seat. Everyone starts ready, so six units suffice. Both providers play all five rounds.
+
+Seat order matters even for timing. With three players, readiness bounds `[0, 1, 0]` need three units because the middle player must play in a subgroup. The same bounds in the order `[0, 0, 1]` need only two. The [placement proof](testdata/award/Schedule.lean) shows that the planner always finds a fastest ordered tree for a nonempty roster. The cost measures when the table can decide. Broadcasting the award and settling the loans take additional time.
+
+Changing the shape cannot reduce the total number of receipt slots reserved by these commands. Each of the 126 edges carries one bid and one award. Each send reserves a slot for the original and another for a possible retry. The launcher checks the generated limits and rejects a pool of 503 slots even when the deadline allows seven units. The 504 slots cover the sum of the reservations. Actual use depends on losses and completion order.
+
+The [proof](testdata/award/Tree.lean) checks the message types and the local rules against the linked programs. For every finite binary tree, the only complete vector of replies gives the first claim in seat order to every participant. The group bid captures exactly what an outside table can observe by placing other players before or after that group. This argument concerns completed exchanges. The deployment supplies the correct connections and sufficient service to finish them.
+
+## Retry an award on a new route
+
+Ada and Bo both claim one item. The [table](testdata/award/table.koto) gives the north seat first choice and announces the winner to both players. Swapping the seats changes who wins. A reply lost on the way to the first player must still name the original winner.
+
+The [driver](award.sh) builds the Go table, a [TypeScript player](testdata/award/player.koto) and a [WebAssembly player](testdata/award/guest.koto). Use Node.js 24 and the [Linux setup](#run) below. Put the matching `koto` on your path and run the driver from the repository root.
+
+```sh
+sh examples/framed/award.sh
+```
+
+Two HTTP/2 engines exchange bids in memory. The table sends its first reply through `urex` over loopback TCP. A relay reads the whole frame and discards it before the first player sees it. This way the relay can report a definite loss while the I/O owner still holds the frame.
+
+At that point the [host](testdata/award/award_test.go) gives `koto link` the calls and deliveries it has recorded so far. The [resulting schedule](../../realization/ports.md#plan-a-route-change) needs two slots. One holds the original frame. The other can serve both datagrams in turn.
+
+1. The new worker retains access to the original owner. It sends the second player's reply over QUIC, then retries the first reply using the saved award.
+2. The host polls the table and both clients in the proposed order. It compares each actual delivery, settlement and successful call with the plan.
+3. At positions `[6,3,3]` both clients have their verdicts and the table has closed. The first poll to release the frame still blocks. The original owner processes the final completion and the table can finish.
+
+The driver repeats both seat orders with a handwritten table. It compares the state sizes and complete histories. [Linked replay](../../realization/ports.md#change-routes-with-a-reply-in-flight) checks that four exchanges were consumed and five copies settled. The application test checks who won. The roster and item are fixed for the round.
+
+### Check the cost of the retry
+
+Can a different schedule use fewer copies? At the instant the relay drops the frame, Ada still needs her reply and Bo’s reply has yet to be sent. The two carry the same verdict, but each belongs to a different exchange. The [traffic bound](testdata/award/Traffic.lean) counts distinct packets that must reach a receiver and have no copy available at the cut. Each requires at least one new issue, even if an earlier loan ends.
+
+The [game proof](testdata/award/Contest.lean) checks both seat orders. The recorded continuation uses exactly two new copies and peaks at two simultaneous loans. The first minimum holds for every schedule reaching the same positions. The second compares schedules that keep the original loan until both verdicts arrive. The final two events settle that loan and let the table release the frame.
+
+To replay the proofs, pass a new directory to `--proof`. The script derives both certificates from the calls recorded during that run. Use the [independent checkers](../../validation.md#delivery-and-copy-capacity) with the matching Lean toolchain.
+
+```sh
+proof=$(mktemp -d)/award
+sh examples/framed/award.sh --proof "$proof"
+lake check --from-export "$proof/round.export" --paranoid
+lake check --from-export "$proof/reverse.export" --paranoid
+```
+
+### Try different transports
+
+The [web host](testdata/web/provider_test.go) exchanges the bids with WebSocket and returns the awards over a loopback WebTransport session. It splits each masked bid after seven payload bytes, resubmits the unconsumed suffix on `ErrMore` and waits for the next span on `ErrWouldBlock`. The remaining nine bytes exercise a [rotated key](../../refs/protocols.md#supported-go-operations) on a full word and the final byte.
+
+Supply two source directories, or specify exact versions available from your Go module proxy. The script works in a temporary module. With `--versions`, it verifies the downloads and rejects a replacement or a different selected version.
+
+```sh
+sh examples/framed/award.sh /path/to/zws /path/to/zh3
+```
+
+```sh
+sh examples/framed/award.sh --versions "$ZWS_VERSION" "$ZH3_VERSION"
+```
+
+Both options check selected HTTP/2, WebSocket and QUIC operations against the Go sources used by the build. The two pairs of providers must produce byte-identical histories for each seat order. The proof covers the reported events. The example exercises the concrete adapters and assumes that the original owner stays reachable.
 
 ## Run
 
@@ -80,5 +193,13 @@ If you already have a checkout or an extracted source archive for that tag, pass
 If the send is refused, the sender stays at the send instruction and keeps its previous receipt. On acceptance, the host stores the receipt for the sealed record it submitted. Lean follows that identity through close to the generated release instruction. A successful lookup at admission establishes the slot bounds for later polls. If the slot now holds a different generation, the poll returns closed and leaves the release instruction in place. If the matching record is done and its storage is released, returning its receipt consumes the source buffer claim. For a live reservation, the seven charged amounts are debited exactly once. [Sender proof](receipt.lean) · [urex receipt model](https://github.com/hayabusa-cloud/urex/blob/v0.2.5/proofs/Urex/Receipt.lean)
 
 A worker may hand off the sender after any finite number of unsuccessful polls. Each poll preserves the suspended machine and selects no receipt for reclamation. The first poll that finds the accepted generation done and released consumes the buffer claim and finishes the sender. A successor that promises the same replies must be able to tell when that last loan settles, even if the send already reports `Done` in both states. [Handoff and first-return proofs](receipt.lean)
+
+The same script generates the [award table](#generate-the-table-and-both-players) as a command and an importable package for both providers. A [source check](testdata/native_source_test.go) reads which receipt array each operation uses, extracts the wait condition and checks how the stream provider forwards borrowing and submission. The [table proof](table.lean) follows an original or replacement receipt across admissions to other slots. Even a terminal short write can free a receipt. The source step can commit only if the provider also reports four payload bytes and no error, and the logical loan ledger permits release.
+
+The [inventory proof](inventory.lean) covers every original and retry slot. An admitted handle occupies one slot until its matching generation is done and released. A drain finishes exactly when each outstanding handle gets a visit in that state. Those visits may occur on different passes. Given a fresh handle at each admission and a free destination slot, the owner returns every receipt exactly once on a complete drain. The proof makes no prediction about when a completion arrives.
+
+The `notification` theorem connects this inventory to the [observed events](#follow-a-buffer-across-a-handoff). At a terminal notice for a matching generation, a poll retires the handle exactly when every submitted target has a completion. The proof assumes the notice describes that record and the release flag agrees with its phase. A cancelled send can meet this retirement condition even though the output failed.
+
+What must survive a worker change? Hold the rest of the endpoint fixed, including drafts, sealed records and retry permissions. To answer numbered polls and identify the exact receipt each visit can return, the successor needs access to the last poll report and the live slots. The `replacement` theorem proves both directions, assuming each live receipt could eventually be returned. The service keeps both at the owner. Only the worker grant changes.
 
 The proof trusts the Go source recognizers. It assumes the same provisioned layout at admission and at each attempted poll, and one serialized owner of the machine and host across handoff. The TCP test observes the peer and the receipt under that ownership discipline. A worker on another host must retain access to the original I/O owner until settlement. Koto can check a proposed move that gives up that access against the terminal reports at the cut. [Worker grants](../../realization/execution.md#worker-retries-at-a-surviving-custodian)

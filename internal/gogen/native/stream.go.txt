@@ -1,0 +1,67 @@
+type provider = urex.ByteStream
+
+const inputBlocks = 1
+const messages = 0
+const headerBytes = 0
+const outputSpans = 1
+
+type input [len(lanes)]streamInput
+
+type streamInput struct {
+	data       []byte
+	next, used int
+	eof        bool
+}
+
+func (h *owner) install(opts *urex.RuntimeOptions) error {
+	for i, l := range lanes {
+		h.input[i].data = make([]byte, width*l.inputs)
+	}
+	s, err := urex.NewByteStream(urex.ByteStreamOptions{
+		Residents: residents, Records: records, Blocks: records, MaxRecord: width, InputBlocks: inputBlocks,
+		OnData: func(ep urex.Endpoint, chunk urex.StreamChunk) {
+			in := h.inbox(ep)
+			if in == nil {
+				return
+			}
+			data := chunk.Bytes()
+			if len(data) > len(in.data)-in.used {
+				h.fault = urex.ErrInvalidParam
+				return
+			}
+			in.used += copy(in.data[in.used:], data)
+		},
+		OnEnd: func(ep urex.Endpoint, d urex.Direction) {
+			if d == urex.Input {
+				if in := h.inbox(ep); in != nil {
+					in.eof = true
+				}
+			}
+		},
+	})
+	h.wire, opts.Stream = s, s
+	return err
+}
+
+func (h *owner) inbox(ep urex.Endpoint) *streamInput {
+	for peer, x := range h.peers {
+		if x == ep {
+			return &h.input[peer]
+		}
+	}
+	h.fault = urex.ErrClosed
+	return nil
+}
+
+func (h *owner) read(peer int) (uint32, uint64, error) {
+	in := &h.input[peer]
+	if in.used-in.next < width {
+		if in.eof {
+			return 0, 0, io.ErrUnexpectedEOF
+		}
+		return 0, 0, iox.ErrWouldBlock
+	}
+	v := binary.BigEndian.Uint32(in.data[in.next:])
+	in.next += width
+	return v, width, nil
+}

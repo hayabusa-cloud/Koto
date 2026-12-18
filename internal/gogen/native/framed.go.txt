@@ -1,0 +1,36 @@
+type provider = urex.Framed
+type input struct{}
+
+const inputBlocks = 2
+const messages = residents
+const headerBytes = 8
+const outputSpans = 2
+
+func (h *owner) install(opts *urex.RuntimeOptions) error {
+	f, err := urex.NewFramed(urex.FramedOptions{Residents: residents, Records: records, Blocks: records, MaxMessage: width, Messages: 1, InputBlocks: inputBlocks})
+	h.wire, opts.Framed = f, f
+	return err
+}
+
+func (h *owner) read(peer int) (uint32, uint64, error) {
+	inbox, err := h.wire.Inbox(h.peers[peer])
+	if err != nil {
+		return 0, 0, err
+	}
+	msg, err := inbox.Take()
+	if err != nil {
+		return 0, 0, err
+	}
+	var payload [width]byte
+	n := 0
+	for i := range msg.Segments() {
+		n += copy(payload[n:], msg.Bytes(i))
+	}
+	if err := msg.Return(); err != nil {
+		return 0, 0, err
+	}
+	if n != width {
+		return 0, 0, io.ErrUnexpectedEOF
+	}
+	return binary.BigEndian.Uint32(payload[:]), width, nil
+}

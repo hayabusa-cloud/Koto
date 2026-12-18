@@ -1,0 +1,8 @@
+protocol Exit {
+  type Route = East | North | West;
+  recv Bool as eastClosed;
+  let route = choose[eastClosed, false: East | West, false: North | East, true: West | North];
+  send route;
+  close;
+  return route;
+}

@@ -78,7 +78,9 @@ func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindin
 			if jsonReport {
 				return reportPortCheck(path, data, p, proof)
 			}
-			fmt.Printf("checked %s: %d calls; %d possible result codes; no remaining resources\n", path, len(p.Code)-1, p.Code[len(p.Code)-1].Size)
+			result := p.Code[len(p.Code)-1]
+			fmt.Printf("checked %s: actions=%d, result type %s with ranks [0, %d), no remaining resources\n",
+				path, len(p.Code)-1, result.Type, result.Size)
 			return nil
 		}
 		files := []artifact{{out, image}, {out + ".proof.lean", []byte(cert)}}
@@ -119,7 +121,11 @@ func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindin
 		if err != nil {
 			return err
 		}
-		cert := p.MachineCertificate(code, data)
+		recovered, err := gogen.RecognizePort(code, p, binding)
+		if err != nil {
+			return err
+		}
+		cert := p.MachineCertificate(code, data, recovered)
 		files := []artifact{{dst, code}, {dst + ".proof.lean", []byte(cert)}}
 		typed, err := gogen.CheckPortHost(ctx, dir, dst, code, binding)
 		if err != nil {
@@ -127,8 +133,11 @@ func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindin
 		}
 		r := currentEvidence(data, raw, code, typed, lang.Residual{})
 		r.Format = "koto/protocol-go/1"
-		r.Guarantees = []string{"checked ordinal bounds and linear residual", "minimum whole-rank storage for live operands", "canonical direct Go bytes", "concrete host signatures", "one host call per attempted action"}
-		r.Assumptions = append(r.Assumptions, "source and schema elaboration, normalized encoding and direct Go emitter", "fresh acquisition, exclusive transfers, final loan settlement and in-range committed messages")
+		r.Guarantees = []string{"checked ordinal bounds and linear residual", "minimum whole-rank storage for live operands", "canonical direct Go bytes", "concrete host signatures", "one host call per attempted action", "recovered Go send and return expressions evaluate to the protocol ranks with eager uint32 arithmetic"}
+		if p.HasChoices() {
+			r.Guarantees = append(r.Guarantees, "least jointly permitted answers at each use of a local decision")
+		}
+		r.Assumptions = append(r.Assumptions, "source and schema elaboration, normalized encoding and direct Go syntax recognition", "fresh acquisition, exclusive transfers, final loan settlement and in-range committed messages")
 		r.Proof, err = verify.CheckImageSource(ctx, cert, code, data)
 		if err != nil {
 			return err

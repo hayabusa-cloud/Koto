@@ -469,6 +469,7 @@ Usage:
   koto trace -events trace.json [flags] source.koto
   koto handoff [-proof path.lean] [-monitor path.go] [-timeout duration] handoff.json
   koto link [flags] network.json
+  koto link -protocol -role NAME -transport framed|stream -o main.go [-check] network.json
   koto infer 'expression'
   koto specialize [-check] [-prefix|-cycle|-growth [-from old.kir|-routes policy.json [-from-routes old.json]]|-profile] [-fuel steps] -o result.json program.kir | -
   koto guide

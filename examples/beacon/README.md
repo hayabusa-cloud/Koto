@@ -1,24 +1,26 @@
 # One beacon per round
 
-Two players race to claim a beacon. Either can join, leave, or rejoin while the round is open. The first claim from a player on the roster wins. The referee replies `Award` once. Until the round expires, it answers retries from the winner with `Receipt` and claims from the other player with `Refused`.
+Two players race to claim a beacon. What happens if the winner asks again? The referee awards the beacon once, then answers the winner’s next claim with `Receipt`. The other player gets `Refused` until the round expires.
 
 [Referee source](referee.koto) · [Recurring roles](../../realization/roles.md)
 
 ## Play
 
-From the Koto repository root, use Go 1.27+, the pinned Lean toolchain and Node.js with WebAssembly support.
+Run the example from the repository root with Go 1.27 or newer, the pinned Lean toolchain and a version of Node.js that supports WebAssembly.
 
 ```sh
 sh examples/beacon/play.sh
 ```
 
-The script prints the directory holding the generated files. It copies the [lobby's runtime dependencies](../lobby/go.mod) into a temporary module, exports a portable referee, compiles and verifies a Go machine, then projects the same graph to WebAssembly. No network service is required.
+The script builds a Go referee and a WebAssembly referee from the same Koto program. It copies the [lobby’s runtime dependencies](../lobby/go.mod) into a temporary module, verifies the generated Go code and prints the directory containing the artifacts. Both referees run locally without a network service.
 
 [The Go driver](testdata/room_test.go) plays 1,000 rounds with alternating winners. Each turn has three incoming bits and two outgoing bits. The host reports `iox.ErrWouldBlock` before committing each transfer, including both bits of the award. The [WebAssembly driver](compare.mjs) replays the 10,000 turns and checks every decision against the Go trace.
 
 ## What survives a retry
 
-`Open` keeps the roster. The first successful claim fixes both the reply (`Award`) and the winner the referee will remember in `Won`. If a send blocks, the referee retries just the pending bit. The host waits for both bits of the reply before admitting another event. The invariant on `Won` requires exactly one winner.
+In `Open`, either player can join, leave or rejoin. The first claim from a player on the roster earns `Award` and determines the winner stored in `Won`. The invariant on `Won` requires exactly one winner.
+
+A blocked send and a repeated claim have different consequences. If a send blocks, the referee retries just the pending bit of the current reply. The host admits the next event only after both bits arrive. A later claim from the winner is a new event, so it gets a new reply, `Receipt`.
 
 | Message | Bits |
 |---|---|

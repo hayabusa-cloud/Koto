@@ -275,15 +275,22 @@ func (r *PortResult) advancePort(p *lang.Protocol, slots map[string]lang.Resourc
 	}
 	a := p.Code[r.Position]
 	commit := *e.Control == "ok"
-	if (commit && (a.Op == "send" || a.Op == "recv")) != (e.Value != nil) {
-		return "", fmt.Errorf("only committed messages must carry a rank")
-	}
 	value := "none"
-	if e.Value != nil {
-		if *e.Value >= a.Size || a.Op == "send" && *e.Value != a.Value.Eval(r.Data) {
-			return "", fmt.Errorf("wrong rank for %s", a.Type)
+	if commit && (a.Op == "send" || a.Op == "recv") {
+		if e.Value == nil {
+			return "", fmt.Errorf("%s %s: missing rank", a.Op, a.Type)
+		}
+		if *e.Value >= a.Size {
+			return "", fmt.Errorf("%s %s: rank %d outside [0, %d)", a.Op, a.Type, *e.Value, a.Size)
+		}
+		if a.Op == "send" {
+			if want := a.Value.Eval(r.Data); *e.Value != want {
+				return "", fmt.Errorf("send %s: expected %s, got %s", a.Type, p.FormatRank(a.Type, want), p.FormatRank(a.Type, *e.Value))
+			}
 		}
 		value = fmt.Sprintf("(some %d)", *e.Value)
+	} else if e.Value != nil {
+		return "", fmt.Errorf("%s: %s cannot carry a rank", a.Op, *e.Control)
 	}
 	r.Polls++
 	if commit {

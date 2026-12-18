@@ -107,7 +107,7 @@ def peak (n : Nat) : List Op → Nat
 def valid (l : Layout) (xs : List Op) : Bool :=
   l.safe 0 xs && l.width == peak 0 xs
 
-private theorem fits_length {l : Layout} {indices : List Nat} (ok : l.fits indices) :
+theorem fits_length {l : Layout} {indices : List Nat} (ok : l.fits indices) :
     indices.length ≤ l.width := by
   simp only [fits,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at ok
   have sub : indices.map l.addr ⊆ List.range l.width :=

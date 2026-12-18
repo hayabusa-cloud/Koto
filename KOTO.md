@@ -56,14 +56,18 @@ The [property sheet](metatheory/properties.md) states the obligations for soundn
 
 The [compiler](compiler.md) checks finite sequencing and [received-value branching](realization/branching.md). Both fragments have proofs for composition, resource framing, execution correspondence and conditional polling bounds.
 
+[Finite protocols](realization/ports.md) keep the order of calls fixed while the data can vary. A player who sees only one part of a game may need a move that works in several possible situations. With [`choose`](realization/ports.md#choose-from-one-observation), the author lists the legal moves in each case. Koto derives one answer for each observation or identifies the cases that rule out every answer.
+
 Go is Koto’s default server target. The native `code.hybscloud.com` stack supplies asynchronous I/O through `urex`. Choose how the endpoint interacts with its host.
 
 | How the host runs the endpoint | Command | Example |
 | --- | --- | --- |
+| Koto runs one linked role on `urex` as a Go command or an importable package. | `koto link -protocol -role name -transport provider` | [A table and two players](examples/framed/README.md#generate-the-table-and-both-players) · [Worker replacement](realization/ports.md#run-a-role-inside-a-go-service) |
+| A host supplies transport and reports the peer for each completion. | `koto link -protocol -role name` | [Linked clients on five targets](realization/ports.md#portable-linked-endpoints) |
 | A Go host supplies concrete methods for the endpoint to call directly. | `koto compile` | [Framed sender on the `code.hybscloud.com/urex` runtime](examples/framed/README.md) |
 | A host asks for the next action and supplies its outcome. | `koto target` | [Go, C#, C++17, TypeScript and WebAssembly](realization/endpoint-ir.md#project-to-a-host-driven-target) |
 
-Both commands produce a Lean certificate. The [compiler contract](compiler.md#evidence-and-trust-boundary) explains which parts of the translation it covers.
+Each command produces a Lean certificate. The [compiler contract](compiler.md#evidence-and-trust-boundary) and the [native role proof](correspondence.md#finite-protocols) explain the scope of these checks.
 
 [Recurring roles](realization/roles.md) carry state across a repeated session. Each turn restores the next entry's invariant or closes and releases its resources. A finite graph can consequently support an unbounded sequence of interactions. The [Beacon referee](examples/beacon/README.md) remembers a winner through retries until the round expires.
 

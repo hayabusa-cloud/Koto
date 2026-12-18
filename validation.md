@@ -19,6 +19,10 @@ Static checks need no Lean installation. Full acceptance requires the [pinned Le
 | Finite sequencing (`F_seq`) | Typed send, receive, close and release, the exact residual and lowering, and an additive logical action cost. | Source parsing and encoding, the Go call recognizer, and the meaning of each host commitment. [Compiler contract](compiler.md#evidence-and-trust-boundary) |
 | Finite branching (`F_branch`) | All-arm source typing, Boolean specialization, runs under the same replies and exact branch returns. | The frontend encodes the source. The host supplies the observed replies and preserves uncommitted work. [Branch correspondence](realization/branching.md#control-graph-and-proofs) |
 | [Finite protocols](realization/ports.md#replay-the-peer-assignments) | Rank bounds, ordered peers on both sides of each exchange, token locations at each prefix and conditional poll bounds. Replay checks the manifest and endpoint files. | Source elaboration, schema fingerprints, stable inputs and faithful delivery to the designated peer. [Peer order test](internal/link/ports_test.go) |
+| [Local decisions](realization/ports.md#choose-from-one-observation) | The least common answer at every tag, its use at each send and return, and agreement with the linked plan and compact register layout. | The author supplies the possible cases. The frontend resolves names and groups the rows. [Substitution tests](internal/lang/protocol_choice_test.go) and [linked replay](internal/link/port_cut_test.go) |
+| [Conflicting rows](realization/ports.md#when-the-player-knows-too-little) | [For any finite answer type](examples/ports/Conflict.lean), the selected rows exclude every rank and each is necessary within the group. | The frontend maps positions and constructor names to the normalized rows. [The tests](internal/lang/protocol_choice_test.go) check all 343 triples of nonempty subsets of three answers. |
+| [Native buffer transfer](examples/framed/README.md#follow-a-buffer-across-a-handoff) | Static transfer and acceptance addresses, loan clearance and [physical accounting](examples/framed/flow.lean) for the captured player. | Run `sh examples/framed/transfer.sh` on Linux with io_uring and loopback. The host supplies serialized access, truthful completion records and ordered delivery. |
+| [Route changes](realization/ports.md#change-routes-with-a-reply-in-flight) | Erasure, reconstruction of the logical view, transfer of future calls, single consumption, persistent loan retirement and [exact copy capacity](Proof/TransportCapacity.lean). The [replay tests](internal/link/transport_test.go) check dropped and delayed replies at a partial cut. | The host authenticates the session, preserves retry data, retains the named owners and reports every attempt. Run [both seat orders](examples/framed/README.md#retry-an-award-on-a-new-route) with `sh examples/framed/award.sh`. |
 | [Local protocol histories](realization/ports.md#replay-one-participant) | Input bytes, classified events, loans and optional retry credit. The [replay test](cmd/koto/trace_test.go) changes both the history and its embedded copy to test agreement with the checked run. | The frontend supplies the normalized program and slot names. The host reports events faithfully. |
 | [Report updates](realization/ports.md#derive-a-handoff-table) | Alternate runs, exact tag and packet budgets, delivery after cell reuse and the [least repair](examples/ports/testdata/Repair.lean) after a transport change. The [replay test](cmd/koto/updates_test.go) changes the third input independently and together with its embedded bytes. | Complete population, surviving values, matching tables, truthful acknowledgments, intact repairs and owner custody. The [client script](examples/ports/clients.sh) tests the compiled offers, three bindings and a switch from TCP to a session queue. |
 | [Joint handoff](examples/ports/handoff.md) | Kernel checks of the [original two-port optimum](examples/ports/testdata/Triangle.lean) and the [decoder for fresh and delayed messages](examples/ports/testdata/InFlight.lean). [Generated clients](examples/ports/clients.sh) compare local saves, delivery, feasibility, minimum range and least information with exhaustive enumeration across 22 populations. The [CLI test](cmd/koto/handoff_test.go) changes a pending number and its embedded copy. | The host lists every fresh turn, supplies the possible delayed arrivals or their [ordered history](examples/ports/handoff.md#which-replies-can-still-arrive), preserves label meanings and agrees on the cut and tables. The Go test queues old bytes on TCP and sends fresh replies through a session queue. The allocation check covers local computation on the original population. |
@@ -32,6 +36,8 @@ Static checks need no Lean installation. Full acceptance requires the [pinned Le
 | Direct Go and five host-driven targets | Direct Go checks calls recovered from the emitted code against the source. Projection checks offered operations and next addresses and reproduces each selected artifact. | Go, C++17, C#, TypeScript and WebAssembly execute through their own compilers or engines. Native probes exercise their entry points. [Target contract](realization/endpoint-ir.md#project-to-a-host-driven-target) |
 
 For one framed sender, Lean follows the accepted receipt across worker handoffs and an arbitrary finite sequence of release polls. The first matching, settled record lets the sender return its buffer. The example supplies an independent proof export and a Linux execution. [Framed send](examples/framed/README.md) · [Broader calculus obligations](metatheory/properties.md)
+
+The [native table](examples/framed/README.md#generate-the-table-and-both-players) checks generated commands against direct Go and kills a worker before and after send admission. A successor recovers the unresolved poll at the original owner. The [service test](examples/framed/testdata/native/service_test.go) rotates grants after each poll. The [inventory test](examples/framed/testdata/native/owner_test.go) exercises every subset of the two retries and checks the live receipt charges before and after release. Tag and manual CI runs also [regroup 64 players](examples/framed/README.md#regroup-64-players) across generated processes. The tree proof covers all finite groupings with the same seat order and verifies optimal placement under the stated readiness and merge costs. Transport behavior and the assignment of addresses to roles remain deployment assumptions.
 
 ## Running acceptance
 
@@ -121,6 +127,10 @@ GOWORK=off KOTO_NATIVE_TARGETS=go,hpp,cs,ts,wasm go test -count=1 -timeout 90m .
 ```
 
 The [endpoint probes](examples/targets/target_test.go) visit every address in a Boolean branching endpoint, a Unit endpoint and a recurring keeper. They cover pending replies, both received bits, terminal values, resource indices and invalid addresses. When `tsc` is on `PATH`, the TypeScript probe also checks all three programs with `--strict` and `--noUncheckedIndexedAccess`.
+
+The [exit probes](examples/targets/choice_test.go) start from the [same protocol](examples/ports/exit.koto) on each target. With the east exit open, the two rules have only East in common. When it closes, both North and West are allowed. Each probe checks that the program sends North in that case and that the return agrees with the send in both cases.
+
+The [linked probes](examples/targets/choice_test.go) use one three-party lineup for all five targets. They try all nine bid pairs, wrong senders, local actions and malformed replies. The [Go pair](examples/ports/testdata/linked_test.go) also tests delegation and acceptance across a blocked loan and worker change. Run `go test -run 'TestNativeTargets/(linked|pair)' ./examples/targets` with the same environment to select these cases.
 
 The [utility probes](examples/targets/utility_test.go) exercise a closed identity function and a higher-order body that calls one callback twice and leaves a declaration unused. They check return identity, callback order, propagation of fresh answers and a host exit inside the second call. The C++ probe moves an exclusively owned pointer through the sequence.
 
@@ -232,6 +242,18 @@ lake env lean -DwarningAsError=true examples/exchange-support.lean
 lake env lean -DwarningAsError=true examples/replanning.lean
 ```
 
+### Delivery and copy capacity
+
+Run [the capacity check](examples/ports/capacity.sh) with the matching `koto` on your path. It checks the [saved history](examples/ports/routes.json) against the two roles, checks that the [generated script](realization/ports.md#plan-a-route-change) attains the [minimum peak](Proof/TransportCapacity.lean) for every legal ordering with the same target positions, and [calculates the two answers](examples/ports/testdata/Provision.lean) before and after a lost reply. The optional argument saves the proofs for independent replay.
+
+```sh
+proof=$(mktemp -d)/Transport.export
+sh examples/ports/capacity.sh "$proof"
+lake check --from-export "$proof" --paranoid
+```
+
+The exported theorems refer to the embedded calls. Run the script again to check the current input files. The [live game](examples/framed/README.md#check-the-cost-of-the-retry) can export a separate proof for each seating order. Its [traffic bound](examples/framed/testdata/award/Traffic.lean) counts new copies. Its [application proof](examples/framed/testdata/award/Contest.lean) checks the winner, replay, minimum traffic and minimum peak for the recorded continuation. The lower bound on traffic allows earlier loans to settle. The peak comparison retains the inherited loan.
+
 ## Continuous integration
 
 The [CI workflow](.github/workflows/ci.yml) runs on pushes and pull requests to `main`, tags beginning with `v` and manual requests. Both Go jobs vet and race-test the compiler and multiplayer host, check the pinned Lean proofs and run all four [shot and dive combinations](examples/penalty-kick/README.md) through the generated Go referee. They replay recorded calls against the inferred protocol after a lost acknowledgment and a worker handoff.
@@ -240,7 +262,7 @@ The [CI workflow](.github/workflows/ci.yml) runs on pushes and pull requests to 
 | --- | --- |
 | Go 1.27 | Runs 32 lobby rooms over pipes. |
 | Stable Go | Runs the same rooms over loopback TCP and executes all five targets. Checks TypeScript in strict mode, plays [400 kicks with live changes](realization/roles.md#changing-implementations-during-play) and changes relay capacity during play in WebAssembly. |
-| Native runtime | Uses the Atomix Go toolchain selected by the framed example’s urex release. Compares generated and handwritten senders on a Linux 6.18+ io_uring socket, replays 32 rooms over bounded session queues and runs the gallery and relay scripts. |
+| Native runtime | Uses the Atomix Go toolchain selected by the framed example’s urex release. Compares generated and handwritten senders on a Linux 6.18+ io_uring socket, replays a [lost award](examples/framed/README.md#retry-an-award-on-a-new-route) over QUIC, plays 32 rooms over bounded session queues and runs the gallery and relay scripts. |
 | Receipt proof | Checks the receipt proof against the same urex sources and publishes `framed-receipt-proof`. Tag and manual runs [replay the artifact](examples/framed/README.md#check-the-receipt-proof) with the pinned Lean kernels on a fresh runner. |
 
 On branch pushes and pull requests the proof audit checks that the library passes and that an unapproved axiom or missing theorem fails. Tags and manual runs exercise the same controls through full standalone acceptance, including the TCP lobby.

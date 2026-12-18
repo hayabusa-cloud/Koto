@@ -196,6 +196,11 @@ func TestNativeTargets(t *testing.T) {
 			}
 		})
 	}
+	t.Run("choice", func(t *testing.T) { testChoice(t, root, extensions) })
+	t.Run("linked", func(t *testing.T) { testLinked(t, root, extensions) })
+	if slices.Contains(extensions, "go") {
+		t.Run("pair", func(t *testing.T) { testLinkedPair(t, root) })
+	}
 	testUtilities(t, root, extensions)
 	t.Run("resume", func(t *testing.T) { testResume(t, root, extensions) })
 	if slices.Contains(extensions, "hpp") {

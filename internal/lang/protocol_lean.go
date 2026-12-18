@@ -4,13 +4,22 @@
 package lang
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 )
 
-func (w *Word) lean(b *strings.Builder) {
+func (w *Word) lean(b *strings.Builder, names map[*Word]string) {
+	if name, ok := names[w]; ok {
+		b.WriteString(name)
+		return
+	}
 	op := w.Op
+	if op == "decision" {
+		fmt.Fprintf(b, "rule%d", w.N)
+		return
+	}
 	if op == "case" {
 		op = "choose"
 	}
@@ -20,7 +29,7 @@ func (w *Word) lean(b *strings.Builder) {
 	}
 	for _, x := range w.Args {
 		b.WriteByte(' ')
-		x.lean(b)
+		x.lean(b, names)
 	}
 	b.WriteByte(')')
 }
@@ -55,11 +64,15 @@ func (p *Protocol) Resource(s Slot) Resource {
 }
 
 func (p *Protocol) LeanOp(a Port) string {
+	return p.leanOp(a, nil)
+}
+
+func (p *Protocol) leanOp(a Port, names map[*Word]string) string {
 	var b strings.Builder
 	switch a.Op {
 	case "return":
 		fmt.Fprintf(&b, "(.ret %d ", a.Size)
-		a.Value.lean(&b)
+		a.Value.lean(&b, names)
 	case "recv", "send":
 		fmt.Fprintf(&b, "(.%s %q %d ", a.Op, p.Schema(a.Type), a.Size)
 		if a.Slot.Name == "" {
@@ -69,7 +82,7 @@ func (p *Protocol) LeanOp(a Port) string {
 		}
 		if a.Op == "send" {
 			b.WriteByte(' ')
-			a.Value.lean(&b)
+			a.Value.lean(&b, names)
 		}
 	case "close":
 		return ".close"
@@ -80,13 +93,13 @@ func (p *Protocol) LeanOp(a Port) string {
 	return b.String()
 }
 
-func (p *Protocol) LeanInterface() string {
+func (p *Protocol) leanInterface(names map[*Word]string) string {
 	var inputs, code []string
 	for _, v := range p.Inputs {
 		inputs = append(inputs, LeanResource(p.Resource(v)))
 	}
 	for _, a := range p.Code {
-		code = append(code, p.LeanOp(a))
+		code = append(code, p.leanOp(a, names))
 	}
 	return "⟨[" + strings.Join(inputs, ",") + "],[" + strings.Join(code, ",\n") + "]⟩"
 }
@@ -131,9 +144,9 @@ def main (args : List String) : IO Unit := do
 	return b.String()
 }
 
-// MachineCertificate binds the Go artifact to the exact compilation input,
-// which can itself be an image. Check the physical slots independently.
-func (p *Protocol) MachineCertificate(code, input []byte) string {
+// MachineCertificate relates the physical operands read back from Go to the
+// logical expressions of the endpoint, including unused and reused cells.
+func (p *Protocol) MachineCertificate(code, input []byte, recovered []*Word) string {
 	var b strings.Builder
 	b.WriteString(p.Certificate())
 	b.WriteString("def artifact : ByteArray := ")
@@ -146,7 +159,40 @@ def main (args : List String) : IO Unit := do
   unless (← IO.FS.readBinFile a) == artifact && (← IO.FS.readBinFile s) == source do
     throw <| IO.userError "protocol artifact or source differs"
 `)
+	b.WriteString(p.OperandCertificate(recovered))
+	return b.String()
+}
+
+// OperandCertificate checks the expressions read back from the polling machine.
+func (p *Protocol) OperandCertificate(recovered []*Word) string {
+	var b strings.Builder
 	b.WriteString(p.StorageCertificate())
+	b.WriteString("def goValues : List (Option Word) := ")
+	leanOperands(&b, recovered)
+	b.WriteString(`
+theorem operands : Choice.operands storage.addr [] endpoint.code goValues := by decide +kernel
+#print axioms operands
+theorem goRank {l es d op ops w} (h : run l (start endpoint) es = some d)
+    (atOp : d.rest = op :: ops) (uses : Choice.output op = some w) :
+    ∃ m value z, storage.play (storage.initial endpoint) (attempts es) = some m ∧ m.rest = d.rest ∧
+      goValues[endpoint.code.length - d.rest.length]? = some (some value) ∧
+      value.eval32 m.bank = some z ∧ z.toNat = w.eval d.data :=
+  Choice.rank32 allocation operands h atOp uses
+#print axioms goRank
+`)
+	if p.HasChoices() {
+		b.WriteString(`theorem goMeaning {l es d op ops w} (h : run l (start endpoint) es = some d)
+    (atOp : d.rest = op :: ops) (uses : Choice.output op = some w) :
+    ∃ m term value z, storage.play (storage.initial endpoint) (attempts es) = some m ∧ m.rest = d.rest ∧
+      terms[endpoint.code.length - d.rest.length]? = some (some term) ∧
+      goValues[endpoint.code.length - d.rest.length]? = some (some value) ∧
+      value.eval32 m.bank = some z ∧ term.eval d.data = some z.toNat := by
+  obtain ⟨term,source,rank⟩ := meaning h atOp uses
+  obtain ⟨m,value,z,played,rest,atValue,runs,eq⟩ := goRank h atOp uses
+  exact ⟨m,term,value,z,played,rest,source,atValue,runs,by rw [rank,eq]⟩
+#print axioms goMeaning
+`)
+	}
 	return b.String()
 }
 
@@ -157,7 +203,7 @@ func (p *Protocol) StorageCertificate() string {
 	for i, c := range layout.Cells {
 		cells[i] = strconv.Itoa(c)
 	}
-	return fmt.Sprintf(`
+	proof := fmt.Sprintf(`
 def storage : Target.Layout := ⟨%d,[%s]⟩
 theorem allocation : storage.valid endpoint.code = true := by decide +kernel
 #print axioms allocation
@@ -165,6 +211,70 @@ theorem minimum (width : Nat) (ok : Target.Layout.room width 0 endpoint.code) :
     storage.width ≤ width := Target.Layout.optimal allocation ok
 #print axioms minimum
 `, layout.Width, strings.Join(cells, ","))
+	if p.HasChoices() {
+		proof += `theorem storedMeaning {l es d op ops w} (h : run l (start endpoint) es = some d)
+    (atOp : d.rest = op :: ops) (uses : Choice.output op = some w) :
+    ∃ m term, storage.play (storage.initial endpoint) (attempts es) = some m ∧ m.rest = d.rest ∧
+      terms[endpoint.code.length - d.rest.length]? = some (some term) ∧
+      term.eval d.data = some ((w.rename storage.addr).eval m.bank) :=
+  Choice.compact accepted lowering allocation h atOp uses
+#print axioms storedMeaning
+`
+	}
+	return proof
+}
+
+func (p *Protocol) HasChoices() bool { return len(p.choices) != 0 }
+
+// WriteLeanEndpoint defines the same endpoint for local checks, joint plans
+// and replay. An unused binding still has to satisfy its decision table.
+func (p *Protocol) WriteLeanEndpoint(b *strings.Builder) {
+	names := make(map[*Word]string, len(p.choices))
+	for i, c := range p.choices {
+		name := fmt.Sprintf("decision%d", i)
+		fmt.Fprintf(b, "def %s : Word := ", name)
+		c.word.lean(b, names)
+		fmt.Fprintf(b, "\ndef view%d : Choice.Term := ", i)
+		c.view.lean(b, nil)
+		table, _ := json.Marshal(c.table)
+		fmt.Fprintf(b, "\ndef rows%d : List Choice.Rows := %s\n", i, table)
+		fmt.Fprintf(b, "def rule%d : Choice.Term := .select view%d %d rows%d %s\n", i, i, c.size, i, name)
+		fmt.Fprintf(b, "theorem %s_ok : Choice.Correct view%d.lower %s %d rows%d := Choice.sound (by decide)\n", name, i, name, c.size, i)
+		fmt.Fprintf(b, "#print axioms %s_ok\n", name)
+		names[c.word] = name
+	}
+	fmt.Fprintf(b, "def endpoint : Interface := %s\n", p.leanInterface(names))
+	if !p.HasChoices() {
+		return
+	}
+	b.WriteString("def terms : List (Option Choice.Term) := ")
+	leanOperands(b, p.terms)
+	b.WriteString(`
+theorem lowering : Choice.aligned [] endpoint.code terms = true := by decide
+#print axioms lowering
+theorem meaning {l es d op ops w} (h : run l (start endpoint) es = some d)
+    (atOp : d.rest = op :: ops) (uses : Choice.output op = some w) :
+    ∃ term, terms[endpoint.code.length - d.rest.length]? = some (some term) ∧
+      term.eval d.data = some (w.eval d.data) :=
+  Choice.offered lowering h atOp uses
+#print axioms meaning
+`)
+}
+
+func leanOperands(b *strings.Builder, terms []*Word) {
+	b.WriteByte('[')
+	for i, term := range terms {
+		if i != 0 {
+			b.WriteByte(',')
+		}
+		if term == nil {
+			b.WriteString("none")
+		} else {
+			b.WriteString("some ")
+			term.lean(b, nil)
+		}
+	}
+	b.WriteByte(']')
 }
 
 // Certificate checks the normalized protocol shared by all readers.
@@ -172,7 +282,7 @@ theorem minimum (width : Nat) (ok : Target.Layout.room width 0 endpoint.code) :
 func (p *Protocol) Certificate() string {
 	var b strings.Builder
 	b.WriteString(PortHeader)
-	fmt.Fprintf(&b, "def endpoint : Interface := %s\n", p.LeanInterface())
+	p.WriteLeanEndpoint(&b)
 	b.WriteString("theorem accepted : endpoint.valid = true := by decide\n#print axioms accepted\n")
 	fmt.Fprintf(&b, "theorem host_calls (waits : Nat) : charge (List.replicate (endpoint.code.map Koto.Port.calls).sum waits) = %d * (waits+1) := direct_cost _ _\n", len(p.Code)-1)
 	b.WriteString("#print axioms host_calls\n")

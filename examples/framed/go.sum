@@ -32,3 +32,7 @@ code.hybscloud.com/uring v0.1.2 h1:PoxXt70TDiXj2adHc65tuBeNevkAbjQVSX/e7CPtHak=
 code.hybscloud.com/uring v0.1.2/go.mod h1:Soi+99SEoXdwZfWRDAukS1ZFVwwSl3Lt612KKqU0mOE=
 code.hybscloud.com/zcall v0.4.5 h1:rORYh82kTYw8qvcL1jTl0zgE6K+yzkfuX6rj1+iszH4=
 code.hybscloud.com/zcall v0.4.5/go.mod h1:SvHih/b7vbxYPtldF6HE7QVxX01CB3woFP7IGAPTfRE=
+code.hybscloud.com/zh2 v0.1.0 h1:Gt4LmoXyW1ayVrgfA9JAss52b+TscViCOJ3oBMlGwe0=
+code.hybscloud.com/zh2 v0.1.0/go.mod h1:Y9EX/4A9SQJifkW58R4/PAzXcBjw2FJSBnqYPsCQBQY=
+code.hybscloud.com/zqic v0.1.0 h1:8Va0br93I0C3W3l44+UuLs8SgwK4IRQM4M3x/zTpJJA=
+code.hybscloud.com/zqic v0.1.0/go.mod h1:zUC0BC8LUVirSsyWFGjXUvV2fXgAUXyRft2r5p+Ivfg=

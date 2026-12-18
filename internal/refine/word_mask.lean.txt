@@ -1,0 +1,88 @@
+open Koto.Protocol.WebSocket
+
+private abbrev Octet := BitVec 8
+
+private def phase (i : Nat) := i &&& PHASE_MASK
+
+private theorem phase_eq (i : Nat) : phase i = i % 4 := key_index i
+
+-- The low byte is first on the wire. A right rotation accounts for
+-- all bytes in earlier spans. Concatenation duplicates the rotated key.
+private def word (k : Key) (i : Nat) : BitVec 64 :=
+  let key := k 3 ++ k 2 ++ k 1 ++ k 0
+  let r := key.rotateRight (8 * phase i)
+  r ++ r
+
+private def block (w : BitVec 64) (a b c d e f g h : Octet) : List Octet :=
+  let v := (h ++ g ++ f ++ e ++ d ++ c ++ b ++ a) ^^^ w
+  [v.extractLsb' 0 8, v.extractLsb' 8 8, v.extractLsb' 16 8, v.extractLsb' 24 8,
+   v.extractLsb' 32 8, v.extractLsb' 40 8, v.extractLsb' 48 8, v.extractLsb' 56 8]
+
+private theorem periodic (k : Key) (p : List Octet) {i j : Nat} (eq : i % 4 = j % 4) :
+    mask k i p = mask k j p := by
+  induction p generalizing i j with
+  | nil => rfl
+  | cons a p ih =>
+    rw [mask_cons, mask_cons, ih (i := i+1) (j := j+1) (by omega)]
+    simp [eq]
+
+private theorem byte_eq {x y : Octet} (h : ∀ j, j < 8 → x.getLsbD j = y.getLsbD j) : x = y :=
+  BitVec.eq_of_getElem_eq h
+
+-- Check four rotations and all bit positions in the eight output bytes.
+set_option maxHeartbeats 1800000 in
+private theorem block_eq (k : Key) (i : Nat) (a b c d e f g h : Octet) :
+    block (word k i) a b c d e f g h = mask k i [a,b,c,d,e,f,g,h] := by
+  rw [periodic k _ (i:=i) (j:=i%4) (by omega)]
+  simp only [word, phase_eq]
+  have : i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 := by omega
+  rcases this with hx|hx|hx|hx <;> rw [hx] <;>
+    simp [block, mask_cons, show ∀ j, mask k j [] = [] from fun _ => rfl] <;>
+    repeat' first | apply And.intro | apply byte_eq; intro j hj
+  all_goals
+    simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_xor, hj, decide_true, Bool.true_and]
+    repeat' first
+      | rw [BitVec.getLsbD_append, ite_eq_left (by omega)]
+      | rw [BitVec.getLsbD_append, ite_eq_right (by omega)]
+      | rw [BitVec.getLsbD_rotateRight, ite_eq_left (by omega)]
+      | rw [BitVec.getLsbD_rotateRight, ite_eq_right (by omega), decide_eq_true (by omega), Bool.true_and]
+    congr 2 <;> omega
+
+private def tailBytes (k : Key) (i : Nat) : List Octet → List Octet
+  | [] => []
+  | b :: bs =>
+    let slot := (i % 2^64) &&& 3
+    (b ^^^ k ⟨slot, by unfold slot; rw [key_index]; omega⟩) :: tailBytes k (i+1) bs
+
+private theorem tail_eq (k : Key) (i : Nat) (p : List Octet) : tailBytes k i p = mask k i p := by
+  induction p generalizing i with
+  | nil => rfl
+  | cons b bs ih =>
+    simp [tailBytes, mask_cons, ih, key_index, show i % 2^64 % 4 = i % 4 by omega]
+
+private def loop (k : Key) (w : BitVec 64) (i : Nat) : List Octet → List Octet
+  | a::b::c::d::e::f::g::h::p => block w a b c d e f g h ++ loop k w (i+8) p
+  | p => tailBytes k i p
+
+private theorem loop_eq (k : Key) (w : BitVec 64) (i : Nat) (p : List Octet) (init : w = word k i) :
+    loop k w i p = mask k i p := by
+  fun_induction loop k w i p with
+  | case1 i a b c d e f g h p ih =>
+    have same : w = word k (i+8) := by
+      simp only [init, word, phase_eq, show (i + 8) % 4 = i % 4 by omega]
+    rw [ih same, init, block_eq]
+    exact (mask_append k i [a,b,c,d,e,f,g,h] p).symm
+  | case2 => exact tail_eq ..
+
+def extracted (k : Key) (i : Nat) (p : List (BitVec 8)) := loop k (word k i) i p
+
+theorem source_refines (k : Key) (p : List (BitVec 8)) (i : Nat) :
+    extracted k i p = mask k i p := loop_eq k _ i p rfl
+
+theorem split_mask (k : Key) (a b : List (BitVec 8)) (i : Nat) :
+    extracted k i (a ++ b) = extracted k i a ++ extracted k ((i + a.length) % 2^64) b := by
+  rw [source_refines, source_refines, source_refines, mask_append, periodic k b (i := i + a.length)
+    (j := (i + a.length) % 2^64) (by omega)]
+
+#koto_audit source_refines
+#koto_audit split_mask

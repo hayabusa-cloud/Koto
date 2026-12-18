@@ -1,17 +1,17 @@
 # One penalty kick
 
-Each player sends the referee a direction (`true` for left, `false` for right). The referee compares the two directions and sends both players the same verdict. Different directions mean a goal (`true`). Matching directions mean a save (`false`).
+The striker shoots left and the keeper dives right. Both players should see a goal. Follow the four messages that decide the kick, then try changing the striker’s program while the verdict is in flight.
 
 [Referee](referee.koto) · [Left player](left.koto) · [Right player](right.koto)
 
-From the repository root, check the referee’s session on its own. Then link the round to see which player receives each verdict.
+Both players send a direction (`true` for left, `false` for right). The referee replies to each with `true` for a goal if the directions differ or `false` for a save if they match. From the repository root, check the referee’s session on its own and then link the round.
 
 ```sh
 koto check -timeout 30m examples/penalty-kick/referee.koto
 koto link -timeout 30m examples/penalty-kick/round.json
 ```
 
-In this round the striker shoots left and the keeper dives right. The referee’s peer list, `["striker", null, "striker", null]`, names the striker for the first receive and the first reply. Each player sends and receives once, so the keeper takes the remaining two positions. In the link report, `inferred_actions` is `[2, 4]` for the referee and `[1, 2]` for each player. [Round definition](round.json)
+The [round](round.json) lists the referee’s peers in message order. In `["striker", null, "striker", null]`, the striker sends the first direction and receives the first reply. Each player sends and receives once, so the keeper fills the other two positions. In the report, `inferred_actions` is `[2, 4]` for the referee and `[1, 2]` for each player.
 
 | From | To | Value | Meaning |
 | --- | --- | --- | --- |
@@ -24,7 +24,7 @@ For a save, make a copy of `round.json` in the same directory, set the keeper’
 
 To play all four combinations, run `GOWORK=off go test -v ./examples/penalty-kick` from the repository root. The [conflicting verdicts example](../../README.md#compare-the-verdicts) shows why checking the message types alone can miss a scoring mistake.
 
-Try clearing one of the two named peers in a copy of the original round. With the first entry set to `null`, either player could supply the first choice. With only the third entry cleared, either player could receive the first reply. Koto names both candidates and identifies the ambiguous action as 1 or 3, respectively. [How Koto infers peers](../../realization/linking.md#which-peers-follow-from-the-declarations)
+To see which details matter, clear one named peer at a time in a copy of the original round. Replace the first entry with `null` and either player could send the first direction. Replace only the third and either could receive the first reply. Koto names both candidates and points to the ambiguous action, 1 or 3. [How Koto infers peers](../../realization/linking.md#which-peers-follow-from-the-declarations)
 
 ## Run the referee in Go
 
@@ -59,7 +59,7 @@ koto target -check -o "$out/striker.wasm" "$out/striker.kir"
 
 ## Change a player during a round
 
-The practice striker returns `true` after every kick. It sends the same shot and receives the same verdict as the original. Where can a player already on the field switch versions and still return the result it owes? Compare the two programs. [Original striker](left.koto) · [Practice striker](practice.koto)
+The practice striker takes the same shot and receives the same verdict as the original. It always returns `true`, even after a save. Compare the programs to find the points where switching preserves the result the player is owed. [Original striker](left.koto) · [Practice striker](practice.koto)
 
 ```sh
 out=$(mktemp -d)

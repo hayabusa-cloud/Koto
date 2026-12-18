@@ -1,4 +1,4 @@
-import Proof.PortStorage
+import Proof.PortNative
 import Proof.WasmBinary
 
 /-! Callers inspect one offer and commit it once. The static program is
@@ -139,6 +139,39 @@ def Layout.field (l : Layout) (op : Op) (k : Nat) :=
 
 def invalid := 4294967295
 
+/-- External role numbers start at one. Local operations have no peer. -/
+def peerCode : Option Nat → Nat
+  | none => 0
+  | some j => j+1
+
+def routing (i : Nat) (plan : List Beat) :=
+  (Native.rows i plan).map fun row => peerCode row.2
+
+theorem routeAt {p : Interface} {i : Nat} {plan : List Beat}
+    (proj : project i plan = p.code)
+    {l es d a rest} (h : run l (start p) es = some d) (next : d.rest = a :: rest) :
+    ∃ j, (Native.rows i plan)[p.code.length - d.rest.length]? = some (a,j) ∧
+      (routing i plan)[p.code.length - d.rest.length]? = some (peerCode j) := by
+  obtain ⟨j,atRow⟩ := Native.rowAt proj h next
+  exact ⟨j,atRow,by simp [routing,atRow]⟩
+
+/-- The peer guard precedes even the check for a malformed payload. -/
+def checked (expected supplied : Nat) (m : Direct) (r : Reply) : Option Direct :=
+  if supplied = expected then invoke m r else some m
+
+theorem specialize (expected supplied : Option Nat) (m : Direct) (r : Reply) :
+    checked (peerCode expected) (peerCode supplied) m r =
+      if supplied = expected then invoke m r else some m := by
+  cases expected <;> cases supplied <;> simp [checked,peerCode]
+
+def checkedAt (pc position expected supplied : Nat) (m : Direct) (r : Reply) : Option Direct :=
+  if position = pc then checked expected supplied m r else some m
+
+theorem position_guard (pc position : Nat) (expected supplied : Option Nat) (m : Direct) (r : Reply) :
+    checkedAt pc position (peerCode expected) (peerCode supplied) m r =
+      if (position,supplied) = (pc,expected) then invoke m r else some m := by
+  by_cases eq : position = pc <;> simp [checkedAt,specialize,eq]
+
 namespace Text
 
 def pc (t : String) := if t == "go" then "s.pc" else if t == "ts" then "this.pc" else "pc"
@@ -195,7 +228,7 @@ def commit (t : String) (p : Interface) (l : Layout) (a : Address) :=
     | _ => ""
   if calls op == 0 then "return 0;" else store ++ pc t ++ " = " ++ toString (i+1) ++ "; return 1;"
 
-def render (t : String) (p : Interface) (l : Layout) : String :=
+def render (t : String) (p : Interface) (l : Layout) (routes : Option (List Nat) := none) : String :=
   let count := l.width
   let bank := if count == 0 then "" else
     match t with
@@ -216,10 +249,25 @@ def render (t : String) (p : Interface) (l : Layout) : String :=
   let helpers :=
     fn t "kotoSub" ["v","n","m"] "    if (v < n) { return 0; };\n    return (v - n) % m;\n" true ++
     fn t "kotoPick" ["v","n","x","y"] "    if (v < n) { return x; };\n    return y;\n" true
+  let (peer,params,branch) := match routes with
+    | none => ("", [reply], commit t p l)
+    | some rs =>
+      let id := fun (a : Address) => lit t (rs[a.2]?.getD invalid)
+      let get := fn t "KotoPeer" [] (dispatch t p (fun a => "return " ++ id a ++ ";") invalid)
+      let ne := if t == "ts" then " !== " else " != "
+      (get, ["peer",reply], fun a =>
+        "if (peer" ++ ne ++ id a ++ ") { return 0; }; " ++ commit t p l a)
+  let atPosition := if routes.isSome then
+    let receiver := if t == "go" then "s." else if t == "ts" then "this." else ""
+    let ne := if t == "ts" then " !== " else " != "
+    fn t "KotoCommitAt" ["position","peer","reply"]
+      ("    if (position" ++ ne ++ pc t ++ ") { return 0; };\n    return " ++ receiver ++
+       "KotoCommit(peer, reply);\n")
+    else ""
   first ++ helpers ++ fn t "KotoPosition" [] ("    return " ++ pc t ++ ";\n") ++
     String.join (names.zipIdx.map fun (name,k) => fn t name []
       (dispatch t p (fun (op,_) => "return " ++ word t (l.field op k) ++ ";") invalid)) ++
-    fn t "KotoCommit" [reply] (dispatch t p (commit t p l) 0) ++ last
+    peer ++ fn t "KotoCommit" params (dispatch t p branch 0) ++ atPosition ++ last
 
 end Text
 
@@ -247,41 +295,60 @@ def dispatch (p : Interface) (branch : Address → List UInt8) (fallback : Nat) 
   body ((offsets p).flatMap (fun (op,i) =>
     [0x23,0] ++ const32 i ++ [0x46,0x04,0x40] ++ branch (op,i) ++ [0x0f,0x0b]) ++ const32 fallback)
 
-def commit (p : Interface) (l : Layout) (a : Address) : List UInt8 :=
+def commit (p : Interface) (l : Layout) (reply : UInt8) (a : Address) : List UInt8 :=
   let (op,i) := a
   let store := match op with
     | .recv _ n _ =>
       let dest := l.addr (reg p i)
-      [0x20,0] ++ const32 n ++ [0x4f,0x04,0x40] ++ const32 invalid ++
+      [0x20,reply] ++ const32 n ++ [0x4f,0x04,0x40] ++ const32 invalid ++
         [0x24,0,0x41,0,0x0f,0x0b] ++
-        (if dest < l.width then [0x20,0,0x24] ++ uleb (dest+1) else [])
+        (if dest < l.width then [0x20,reply,0x24] ++ uleb (dest+1) else [])
     | _ => []
   if calls op == 0 then const32 0 else store ++ const32 (i+1) ++ [0x24,0,0x41,1]
 
-def render (p : Interface) (l : Layout) : ByteArray :=
-  let methods := ["KotoPosition"] ++ names ++ ["KotoCommit"]
+def render (p : Interface) (l : Layout) (routes : Option (List Nat) := none) : ByteArray :=
+  let (extra,peer,branch) := match routes with
+    | none => ([], [], commit p l 0)
+    | some rs =>
+      let id := fun (a : Address) => const32 (rs[a.2]?.getD invalid)
+      (["KotoPeer"], dispatch p id invalid, fun a =>
+        [0x20,0] ++ id a ++ [0x47,0x04,0x40,0x41,0,0x0f,0x0b] ++ commit p l 1 a)
+  let gettersNames := ["KotoPosition"] ++ names ++ extra
+  let methods := gettersNames ++ ["KotoCommit"] ++ if routes.isSome then ["KotoCommitAt"] else []
+  let guardType := if routes.isSome then [0x60,3,0x7f,0x7f,0x7f,1,0x7f] else []
+  let guardBody := if routes.isSome then
+    body ([0x20,0,0x23,0,0x47,0x04,0x40,0x41,0,0x0f,0x0b,
+           0x20,1,0x20,2,0x10] ++ uleb gettersNames.length)
+    else []
+  let arity := if routes.isSome then 2 else 1
+  let n := uleb methods.length
   let entries := methods.zipIdx.flatMap fun (n,i) => name n ++ [0] ++ uleb i
   let count := l.width + 1
   let globals : List UInt8 := (List.replicate count [0x7f,1,0x41,0,0x0b]).flatten
   let getters := names.zipIdx.flatMap fun (_,k) =>
     dispatch p (fun (op,_) => word (l.field op k)) invalid
   let binary : List UInt8 := [0,97,115,109,1,0,0,0] ++
-    sectionBytes 1 [2,0x60,0,1,0x7f,0x60,1,0x7f,1,0x7f] ++
-    sectionBytes 3 [6,0,0,0,0,0,1] ++
+    sectionBytes 1 ([if routes.isSome then 3 else 2,0x60,0,1,0x7f,0x60] ++
+      uleb arity ++ List.replicate arity 0x7f ++ [1,0x7f] ++ guardType) ++
+    sectionBytes 3 (n ++ List.replicate gettersNames.length 0 ++ if routes.isSome then [1,2] else [1]) ++
     sectionBytes 6 (uleb count ++ globals) ++
-    sectionBytes 7 (uleb methods.length ++ entries) ++
-    sectionBytes 10 ([6] ++ body [0x23,0] ++ getters ++ dispatch p (commit p l) 0)
+    sectionBytes 7 (n ++ entries) ++
+    sectionBytes 10 (n ++ body [0x23,0] ++ getters ++ peer ++ dispatch p branch 0 ++ guardBody)
   ⟨binary.toArray⟩
 end Wasm
 
-def write (p : Interface) (l : Layout) (out : System.FilePath) : IO Unit := do
+def write (p : Interface) (l : Layout) (out : System.FilePath)
+    (routes : Option (List Nat) := none) : IO Unit := do
   unless p.valid do throw <| IO.userError "invalid protocol"
   unless l.valid p.code do throw <| IO.userError "invalid protocol storage"
+  if let some rs := routes then
+    unless rs.length == p.code.length && rs.all (· < invalid) do
+      throw <| IO.userError "invalid protocol routing"
   match out.extension with
-  | some "wasm" => IO.FS.writeBinFile out (Wasm.render p l)
+  | some "wasm" => IO.FS.writeBinFile out (Wasm.render p l routes)
   | some t =>
     unless ["go","hpp","cs","ts"].contains t do throw <| IO.userError "unknown target"
-    IO.FS.writeFile out (Text.render t p l)
+    IO.FS.writeFile out (Text.render t p l routes)
   | none => throw <| IO.userError "missing target extension"
 
 end Koto.Port.Target

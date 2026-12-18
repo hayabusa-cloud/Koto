@@ -14,6 +14,84 @@ import (
 	"code.hybscloud.com/koto/internal/lang"
 )
 
+func TestChoiceErasure(t *testing.T) {
+	source, err := os.ReadFile("../../examples/ports/exit.koto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	emit := func(src []byte) []byte {
+		t.Helper()
+		p, err := lang.ReadProtocol("exit.koto", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, err := gogen.GeneratePort(p, gogen.Binding{
+			Package: "ports", Machine: "Exit", Host: "Host",
+			Methods: map[string]string{"recv.Bool": "Read", "send.Route": "Send", "close": "Close"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code
+	}
+	direct := []byte(`protocol Exit {
+  type Route = East | North | West;
+  recv Bool as eastClosed;
+  let route = match(eastClosed, false: East, true: North);
+  send route;
+  close;
+  return route;
+}`)
+	if !bytes.Equal(emit(source), emit(direct)) {
+		t.Fatal("the choice and the direct match produced different Go machines")
+	}
+}
+
+func TestForwardRank(t *testing.T) {
+	// An identical rank coding at both ends can survive a type change.
+	// Changing either the default or the discriminant changes the result.
+	for _, tc := range []struct {
+		expr string
+		op   string
+	}{
+		{"match(x, Pass: Open, Claim(a): Won(a))", "input"},
+		{"match(x, Pass: Won(Ada), Claim(a): Won(a))", "case"},
+		{"match(x, Pass: Open, Claim(a): Won(Bo))", "case"},
+	} {
+		source := `protocol Bid {
+  type Member = Ada | Bo;
+  type Offer = Pass | Claim(Member);
+  type Result = Open | Won(Member);
+  recv Offer as x;
+  close;
+  return ` + tc.expr + `;
+}`
+		p, err := lang.ReadProtocol("bid.koto", []byte(source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := gogen.Binding{Package: "room", Machine: "Bid", Host: "Host",
+			Methods: map[string]string{"recv.Offer": "Read", "close": "Close"}}
+		code, err := gogen.GeneratePort(p, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read, err := gogen.RecognizePort(code, p, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, want := read[2], p.Code[2].Value
+		if got.Op != tc.op {
+			t.Errorf("%s: got %s, expected %s", tc.expr, got.Op, tc.op)
+		}
+		for v := range uint32(3) {
+			if got.Eval([]uint32{v}) != want.Eval([]uint32{v}) {
+				t.Errorf("%s: changed rank at %d", tc.expr, v)
+			}
+		}
+	}
+}
+
 func TestPortPair(t *testing.T) {
 	base := "../../examples/ports"
 	read := func(name string) []byte {
@@ -52,6 +130,9 @@ func TestPortPair(t *testing.T) {
 		code, err := gogen.GeneratePort(p, b)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if _, err := gogen.RecognizePort(code, p, b); err != nil {
+			t.Fatalf("recognize %s: %v", role, err)
 		}
 		name := role + ".go"
 		if _, err := gogen.CheckPortHost(t.Context(), dir, filepath.Join(dir, name), code, b); err != nil {

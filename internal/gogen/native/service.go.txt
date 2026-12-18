@@ -1,0 +1,103 @@
+// Session keeps the runtime, endpoint cursor and outstanding receipts on
+// the original owner goroutine. Serialize all methods there, including
+// Worker methods. Copies of these values refer to the same session.
+type Session struct{ h *owner }
+
+// Worker is a revocable grant. Replacing one invalidates all its copies.
+type Worker struct{ w *worker }
+
+// Report is the stable reply to a numbered attempt, including a refusal.
+type Report = pollReport
+
+// Open binds each named peer. A listen:// address invokes announce, if
+// provided, with the bound address before waiting for the other peers.
+// Keep ctx alive through Shutdown, independently of the worker lifetime.
+func Open(ctx context.Context, addresses map[string]string, announce func(string) error) (Session, Worker, error) {
+	h, err := openSession(ctx, addresses, announce)
+	if err != nil {
+		return Session{}, Worker{}, err
+	}
+	return Session{h}, Worker{h.current}, nil
+}
+
+// Replace keeps the same owner and last reply. It rejects stale and
+// foreign grants without disturbing the current worker.
+func (s Session) Replace(old Worker) (Worker, error) {
+	if old.w == nil {
+		return Worker{}, urex.ErrClosed
+	}
+	next, err := old.w.move(s.h)
+	return Worker{next}, err
+}
+
+// Drive starts at one. Repeat the last number to recover a lost report.
+// A stale grant, a gap or a new poll after termination returns false.
+func (w Worker) Drive(number uint64) (Report, bool) {
+	if w.w == nil {
+		return Report{}, false
+	}
+	return w.w.drive(number)
+}
+
+// Retry republishes a lost answer once on its bound FIFO. Peer is the
+// one-based manifest role. Index counts local outputs from zero, including
+// transfers. A transfer is never retryable. Finish a blocked retry before
+// advancing the cursor.
+func (w Worker) Retry(peer uint32, index uint32) error {
+	if w.w == nil || w.w.host.current != w.w || peer == 0 || w.w.last.Done {
+		return urex.ErrClosed
+	}
+	if err := w.w.host.fault; err != nil {
+		return err
+	}
+	return w.w.lost(int(peer)-1, int(index))
+}
+
+// Poll services the resident runtime once. It can return iox.ErrWouldBlock.
+// A worker failure remains observable here even after replacement.
+func (s Session) Poll() error {
+	h := s.h
+	if h == nil || h.current == nil {
+		return urex.ErrClosed
+	}
+	if h.fault != nil {
+		return h.fault
+	}
+	err := h.runtime.Poll()
+	if h.fault != nil {
+		return h.fault
+	}
+	if err != iox.ErrWouldBlock {
+		h.fault = err
+	}
+	return err
+}
+
+// Settle returns remaining receipts after Done. On iox.ErrWouldBlock,
+// keep polling the same owner. A failed write remains a failed settlement.
+func (s Session) Settle() error {
+	h := s.h
+	if h == nil || h.current == nil {
+		return urex.ErrClosed
+	}
+	if h.fault != nil {
+		return h.fault
+	}
+	if !h.current.last.Done {
+		return urex.ErrInvalidParam
+	}
+	err := h.settle()
+	if err != iox.ErrWouldBlock {
+		h.fault = err
+	}
+	return err
+}
+
+// Shutdown revokes the worker, drains physical work and releases the
+// runtime. Call once after successful Open, including on cancellation.
+func (s Session) Shutdown() error {
+	if s.h == nil || s.h.current == nil {
+		return urex.ErrClosed
+	}
+	return errors.Join(s.h.fault, s.h.shutdown())
+}

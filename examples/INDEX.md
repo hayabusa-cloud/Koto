@@ -5,6 +5,7 @@ Each example identifies its assumptions, the rules it uses and the result they e
 | File | Summary |
 |------|---------|
 | [Player and court](../realization/ports.md) | Commit a structured turn and move the frame after its last loan settles. |
+| [Choosing an exit](../realization/ports.md#choose-from-one-observation) | Derive a [safe route](ports/exit.koto) from one bit, replay a [blocked send](ports/exit-closed.json) on another worker and see why pairwise agreement can fail. |
 | [Overlapping pairs](../realization/ports.md#which-replies-stay-in-memory) | Receive four turns with two cells, discard a practice turn and change workers between polls. |
 | [Scoreboard](../realization/ports.md#what-must-the-next-worker-know) | Determine which parts of a turn a worker needs while buffers are on loan and [update the prediction](../realization/ports.md#updating-a-prediction) as requests finish. |
 | [Three lanes](../realization/ports.md#answering-after-a-cell-is-reused) | See why keeping one extra bit can reduce the number of possible messages from three to two. |
@@ -29,6 +30,8 @@ Each example identifies its assumptions, the rules it uses and the result they e
 | [Checked sequencing](checked-sequence.md) | Executable finite session, resource release, rejection cases, and exact proof scope. |
 | [Compiler example](compiler/README.md) | Textual source, concrete Go host, certificates, runnable tests, and direct baseline. |
 | [One native framed send](framed/README.md) | Follow a sealed record from admission to release in Lean, then run the generated and handwritten senders through handoff and late settlement. |
+| [Regroup 64 players](framed/README.md#regroup-64-players) | Compose the generated table, players and relays on two providers. Check which changes to the grouping preserve everyone's award. |
+| [Two players, one item](framed/README.md#retry-an-award-on-a-new-route) | Plan the remaining calls while the first award is on loan, follow the plan on a new route and replay both seat orders. |
 | [One penalty kick](penalty-kick/README.md) | Two players choose a side. A referee decides the outcome and reports it to both. |
 | [Multiplayer ready check](lobby/README.md) | Fifteen wired endpoints, two outcomes, typed streams and live table handoff. |
 | [Repeated ballot rounds](lobby/rounds.lean) | Two legal cuts in one conversation and a closing continuation that characterizes substitution at the recurrent ballot state. |

@@ -73,6 +73,8 @@ GOWORK=off /tmp/koto compile \
 | `koto check [-json] [flags] source.koto` | Source typing and fragment-specific Lean checks | Text summary or a JSON report with proof identity and either the finite residual or the role’s wire layout and retained resources |
 | `koto compile -binding host.json -host directory -o target.go [flags] source.koto` | Source typing, concrete host signatures, Go structure, and Lean certificate | Go, `.proof.lean`, and `.json` files; text summary |
 | `koto verify -binding host.json -host directory -target target.go [flags] source.koto` | Saved artifacts against current inputs, Go, and Lean | Text summary |
+| `koto link -protocol -role name -o endpoint.ts [-check] network.json` | The role, its peers and register allocation in the [linked protocol](realization/ports.md#portable-linked-endpoints) | Go, C++, C#, TypeScript or WebAssembly and a Lean companion |
+| `koto link -protocol -role name -transport provider [-package name] -o main.go [-check] network.json` | Linked actions, peer names, operands and record capacity for a [native role](realization/ports.md#compile-a-linked-role) | Go command or [importable service](realization/ports.md#run-a-role-inside-a-go-service) and a Lean companion. `-check` compares both files. |
 | `koto trace -events trace.json [flags] source.koto` | Reported execution prefix and exact source/loan residuals with Lean | JSON report |
 | `koto help [command]` | Command lookup | Usage and flags |
 
@@ -200,7 +202,7 @@ Execution contains a program counter and direct concrete method calls. There is 
 
 ## Evidence and Trust Boundary
 
-For output `plan.go`, the compiler writes:
+For output `plan.go`, `koto compile` writes the following files.
 
 | Artifact | Meaning |
 |----------|---------|
@@ -220,7 +222,7 @@ For `F_branch` source, evidence uses `koto/F_branch/3`. Its certificate checks a
 
 Compiling a [sequence or branching graph](realization/endpoint-ir.md#compile-trace-and-link) produces `koto/ir-go/1`, even for an image exported from a straight-line sequence. Koto also checks that the recovered Go graph matches the supplied addresses and that every instruction is reachable. Use the same image with `verify`. The source digest covers the entire input file.
 
-For a [finite protocol](realization/ports.md#go-and-client-execution), both source and image produce `koto/protocol-go/1`. The Lean reader compares the generated Go and the exact input bytes with the certificate. The proof checks the normalized protocol and its register allocation. Source elaboration, encoding and the direct Go emitter remain trusted.
+For a [finite protocol](realization/ports.md#go-and-client-execution), both source and image produce `koto/protocol-go/1`. The [Go reader](internal/gogen/port_recognize.go) checks the control flow of `Step` and recovers the expressions passed to the host and returned to the caller. Lean checks those expressions against the normalized program under the certified register allocation. It also compares the exact Go and input bytes with the certificate. This relies on source elaboration, the Go syntax reader and their encodings.
 
 For a [recurring role](realization/roles.md), evidence uses `koto/role-go/1`. Each graph entry identifies a state and its data. The certificate checks the normalized body against the recovered graph, including both replies and the invariant at each reachable entry. The report's terminal residual is empty because exit requires close and release. During recurrence the resources remain with the running role. Inspect `koto check -json` for those bindings and the public wire schema.
 

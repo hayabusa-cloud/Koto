@@ -1,0 +1,14 @@
+protocol Relay {
+  type Member = Ada | Bo;
+  type Bid = Pass | Claim(Member);
+  type Award = Open | Won(Member);
+  recv Bid as first;
+  recv Bid as second;
+  let bid = match(first, Pass: second, Claim(a): Claim(a));
+  send bid;
+  recv Award as result;
+  send result;
+  send result;
+  close;
+  return result;
+}

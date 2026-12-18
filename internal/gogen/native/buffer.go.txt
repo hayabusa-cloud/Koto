@@ -1,0 +1,77 @@
+// A buffer holds one protocol word. The static cursor determines who can
+// use it. An accepted output keeps its physical receipt at this owner.
+type buffer struct {
+	word uint32
+	loan *output
+}
+
+func (b *buffer) wait() error {
+	if b.loan != nil {
+		if err := b.loan.settle(); err != nil {
+			return err
+		}
+		b.loan = nil
+	}
+	return nil
+}
+
+func (h *owner) create(cell int) (uint64, error) {
+	h.frames[cell] = buffer{}
+	return 0, nil
+}
+
+func (h *owner) readInto(peer, cell int) (uint32, uint64, error) {
+	b := &h.frames[cell]
+	if err := b.wait(); err != nil {
+		return 0, 0, err
+	}
+	v, n, err := h.read(peer)
+	if err == nil {
+		b.word = v
+	}
+	return v, n, err
+}
+
+func (h *owner) sendFrom(peer, index, cell int, rank uint32) (uint64, error) {
+	b := &h.frames[cell]
+	if err := b.wait(); err != nil {
+		return 0, err
+	}
+	n, err := h.send(peer, index, rank)
+	if err == nil {
+		b.word, b.loan = rank, &h.original[index]
+	}
+	return n, err
+}
+
+// The ordered exchange identifies the ticket. Only the contents cross
+// the wire. The new owner cannot accept before admission. A transfer
+// consumes its FIFO position and never authorizes a second copy.
+func (h *owner) give(peer, index, cell int) (uint64, error) {
+	b := &h.frames[cell]
+	if err := b.wait(); err != nil {
+		return 0, err
+	}
+	err := h.publish(peer, &h.original[index], publication{index: index, rank: b.word, noRetry: true})
+	if err == nil {
+		*b = buffer{}
+	}
+	return 0, err
+}
+
+func (h *owner) take(peer, cell int) (uint64, error) {
+	word, n, err := h.read(peer)
+	if err == nil {
+		h.frames[cell] = buffer{word: word}
+	}
+	return n, err
+}
+
+func (h *owner) dropCell(cell int) (uint64, error) {
+	b := &h.frames[cell]
+	if err := b.wait(); err != nil {
+		return 0, err
+	}
+	*b = buffer{}
+	return 0, nil
+}

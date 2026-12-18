@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"code.hybscloud.com/koto/internal/link"
@@ -21,6 +23,11 @@ func linkEndpoints(args []string) error {
 	flags := flag.NewFlagSet("link", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	ports := flags.Bool("protocol", false, "compose protocol roles using the declared peers for data and ownership")
+	role := flags.String("role", "", "with -protocol, compile a linked endpoint or native Go backend")
+	provider := flags.String("transport", "", "native urex provider for -role (framed or stream)")
+	pkg := flags.String("package", "", "with -transport, emit an importable Go package")
+	out := flags.String("o", "", "file to write for -role (.go, .hpp, .cs, .ts, .wasm)")
+	check := flags.Bool("check", false, "compare the target and its proof with fresh -role output")
 	limit := flags.Uint64("max-noncommitting", 0, "per-action retry allowance for -protocol")
 	proof := flags.Bool("emit-lean", false, "print the checked Lean certificate instead of the JSON result")
 	discover := flags.String("discover", "", "check peer discovery under arrivals and departures for one communicating pair")
@@ -46,6 +53,10 @@ Link one round by default. Use -repeat for recurring roles.
 For either, -fifo finds the minimum uniform queue capacity and
 -placements lists all minimal allocations by route. Run them separately.
 
+Compile a linked endpoint with -protocol -role NAME -o endpoint.ts.
+For a Go backend add -transport framed|stream -o main.go.
+Select -package NAME to expose the worker and its owner to a service.
+
 Flags:`)
 		flags.SetOutput(os.Stdout)
 		flags.PrintDefaults()
@@ -56,6 +67,53 @@ Flags:`)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
+	var compile, native, library, extra bool
+	flags.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "role", "o", "check":
+			compile = true
+		case "transport":
+			compile, native = true, true
+		case "package":
+			compile, library = true, true
+		case "protocol", "timeout":
+		default:
+			extra = true
+		}
+	})
+	if compile {
+		if extra || !*ports || *role == "" || *out == "" || strings.HasSuffix(*out, "_test.go") {
+			return fmt.Errorf("expected -protocol -role NAME -o target with optional -check")
+		}
+		path, ext := flags.Arg(0), filepath.Ext(*out)
+		var b link.Backend
+		var err error
+		if native {
+			if *provider == "" || ext != ".go" || library && *pkg == "" {
+				return fmt.Errorf("expected -transport framed|stream -o file.go with optional -package NAME")
+			}
+			b, err = link.PrepareService(path, *role, *provider, *pkg)
+			if err == nil {
+				_, err = verify.CheckBackend(ctx, b.Proof, path, b.Code)
+			}
+		} else {
+			if library {
+				return fmt.Errorf("-package requires -transport")
+			}
+			b, err = link.PrepareClient(path, *role)
+			if err == nil {
+				b.Code, err = verify.RenderClient(ctx, b.Proof, path, ext)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		files := []artifact{{*out, b.Code}, {*out + ".proof.lean", []byte(b.Proof)}}
+		if *check {
+			return checkArtifacts(files)
+		}
+		return writeArtifacts(files, b.Inputs...)
+	}
 	if *ports {
 		allowed := true
 		flags.Visit(func(f *flag.Flag) {
@@ -74,7 +132,11 @@ Flags:`)
 		if err != nil {
 			return err
 		}
-		result.Proof, err = verify.CheckPortLink(ctx, cert, flags.Arg(0), *calls)
+		if cut := result.Execution; cut != nil && cut.HasTransport {
+			cut.Transport, result.Proof, err = verify.RenderTransport(ctx, cert, flags.Arg(0), *calls)
+		} else {
+			result.Proof, err = verify.CheckPortLink(ctx, cert, flags.Arg(0), *calls)
+		}
 		if err != nil {
 			return err
 		}

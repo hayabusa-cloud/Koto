@@ -142,6 +142,7 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 		{"run", "./cmd/koto", "check", "-json", "examples/ports/court.koto"},
 		{"run", "./cmd/koto", "link", "-protocol", "-max-noncommitting", "2", "examples/ports/pair.json"},
 		{"run", "./cmd/koto", "link", "-protocol", "-max-noncommitting", "2", "-calls", "examples/ports/calls.json", "examples/ports/pair.json"},
+		{"run", "./cmd/koto", "link", "-protocol", "-max-noncommitting", "2", "-calls", "examples/ports/routes.json", "examples/ports/pair.json"},
 		{"run", "./cmd/koto", "trace", "-events", "examples/ports/history.json", "examples/ports/player.koto"},
 		{"run", "./cmd/koto", "check", "-json", "examples/compiler/exchange.koto"},
 		{"run", "./cmd/koto", "verify", "-binding", "examples/compiler/host.json", "-host", "examples/compiler/exchange", "-target", "examples/compiler/exchange/exchange_koto.go", "examples/compiler/exchange.koto"},
@@ -320,6 +321,7 @@ func validateExamples(ctx context.Context, root string, env []string, lobby stri
 	for _, example := range []string{
 		"suspension", "environment", "indices", "utility-costs",
 		"gallery/Admission", "gallery/Placement", "gallery/Observers",
+		"ports/Conflict",
 		"port-support", "optional-reports", "participation", "penalty-kick/series/Memory",
 		"lobby/testdata/views/Order", "lobby/testdata/views/Precedence", "lobby/testdata/views/Switch",
 		"lobby/testdata/views/SignalCut",

@@ -1,0 +1,10 @@
+{
+  "format": "koto/link/1",
+  "roles": [
+    {"name":"table","source":"table.koto","peers":["north","south","north","south"]},
+    {"name":"north","source":"relay.koto","peers":["ada","bo","table","table","ada","bo"]},
+    {"name":"south","source":"pass.koto","peers":["table","table"]},
+    {"name":"ada","source":"player.koto","peers":["north","north"]},
+    {"name":"bo","source":"guest.koto","peers":["north","north"]}
+  ]
+}

@@ -49,12 +49,16 @@ func checkRole(ctx context.Context, path string, data []byte, role *lang.Role, i
 }
 
 func reportPortCheck(path string, input []byte, p *lang.Protocol, proof verify.Evidence) error {
+	checked := []string{"normalized ordinal bounds and linear residual", "direct execution and conditional polling bound in the checked model"}
+	if p.HasChoices() {
+		checked = append(checked, "least jointly permitted answers at each use of a local decision")
+	}
 	return writeJSON(map[string]any{
 		"format": "koto/protocol/1", "source": path, "source_sha256": verify.Digest(input),
 		"interface": p, "actions": len(p.Code) - 1, "result_type": p.Code[len(p.Code)-1].Type,
 		"required_bindings": slices.Sorted(maps.Keys(p.RequiredBindings())),
 		"residual":          lang.Residual{}, "proof": proof,
-		"checked":     []string{"normalized ordinal bounds and linear residual", "direct execution and conditional polling bound in the checked model"},
+		"checked":     checked,
 		"assumptions": []string{"source and schema elaboration, normalized encoding", "host owns scheduling, custody and settlement"},
 	})
 }

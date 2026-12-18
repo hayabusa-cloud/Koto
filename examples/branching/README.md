@@ -1,6 +1,6 @@
 # Echo a Boolean
 
-A receive takes two polls. On the first poll the host returns `wouldBlock` with `true` in the value field. That value is a placeholder. The next poll completes the receive with `false`, so the endpoint echoes `false`, closes the session, releases its buffer, and returns `false`.
+The host reports `true` on the first poll and `false` on the second. Which value should the endpoint echo? The first poll returns `wouldBlock`, so `true` is only a placeholder. The second poll completes the receive. The endpoint echoes `false`, closes the session, releases its buffer and returns `false`.
 
 [Echo source](echo.koto) · [Go host](host.go) · [Trace](trace.json)
 
@@ -19,11 +19,11 @@ GOWORK=off go run ./cmd/koto trace \
   -events examples/branching/trace.json examples/branching/echo.koto
 ```
 
-The generated Go machine remembers the chosen branch in its program counter. Its Lean certificate checks that specializing the parsed source yields a graph with the same actions and return for either Boolean reply. The evidence record identifies the inputs and assumptions. [Generated Go](echo_koto.go) · [Certificate](echo_koto.go.proof.lean) · [Evidence record](echo_koto.go.json)
+The generated Go machine records the branch in its program counter. For either Boolean reply, the Lean certificate checks that the graph produced from the source offers the same actions and returns the same value. The evidence record lists the inputs and assumptions. [Generated Go](echo_koto.go) · [Certificate](echo_koto.go.proof.lean) · [Evidence record](echo_koto.go.json)
 
 The tests compare each poll with a handwritten implementation. They cover a completed receive of each Boolean, a pending receive with nonzero progress and an invalid placeholder, and another poll after return. The allocation test measures zero heap allocations for both paths. The four-action exchange has a separate test that compares compiled instructions. [Handwritten echo](direct.go) · [Object-code comparison](../compiler/README.md#reproduce-cost-checks)
 
-The buffer stays on loan through the reported result, the cancellation request and a nonterminal completion. The host supplies the values and identifies the terminal completion that permits release. The `koto/execution/2` report records the graph position, return value, live requests and conditional polling budget. Specialization allows up to 4,096 distinct residual nodes. [Trace](trace.json) · [Semantics and proof scope](../../realization/branching.md)
+In the [trace](trace.json), request 7 still holds the buffer after it reports a result, after the host requests cancellation and after the first completion. Only the final completion permits release. The `koto/execution/2` report shows the instruction address, return value, live requests and conditional polling budget. Specialization allows up to 4,096 distinct residual nodes. [Semantics and proof scope](../../realization/branching.md)
 
 ## Portable image
 
@@ -31,7 +31,7 @@ The [echo graph](echo.kir) and its [Lean companion](echo.kir.proof.lean) can be 
 
 The [second layout](echo-relocated.kir) reverses the eight nonentry addresses. An endpoint waiting for close at address 2 can resume at address 7 while its host keeps the outstanding request. [Check the change](../../realization/endpoint-ir.md#resume-in-another-layout)
 
-The [loopback example](relocate.mjs) runs both Wasm images. The peer withholds its FIN until after the checked layout switch. The same socket then receives the FIN and the endpoint commits close, releases its buffer authority and returns the original Boolean. From the product root, with Node available:
+The [loopback example](relocate.mjs) runs both WebAssembly modules on the same connection. The peer waits until the layout switch to send its TCP FIN. The endpoint then finishes closing the connection, releases its buffer and returns the Boolean it received before the switch. Run these commands from the repository root with Node.js installed.
 
 ```sh
 koto target -o /tmp/old.wasm examples/branching/echo.kir
@@ -41,7 +41,7 @@ koto relocate -pc 6 -o /tmp/when-false.lean examples/branching/echo.kir examples
 node examples/branching/relocate.mjs /tmp/old.wasm /tmp/new.wasm 7 3
 ```
 
-The [revised echo](echo-revised.kir) returns true after either vote. A client that already received true can install this revision on its open socket. A client at the false close still requires the original false return. To exercise the certified true branch on loopback, reuse the old Wasm module above.
+The [revised echo](echo-revised.kir) always returns `true`. A client that received `true` can switch to this revision on its open socket. A client that received `false` must still return `false`. Reuse the original WebAssembly module to try the switch on the `true` branch.
 
 ```sh
 koto target -o /tmp/revised.wasm examples/branching/echo-revised.kir

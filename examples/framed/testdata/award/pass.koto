@@ -1,0 +1,9 @@
+protocol Passer {
+  type Member = Ada | Bo;
+  type Bid = Pass | Claim(Member);
+  type Award = Open | Won(Member);
+  send Pass;
+  recv Award as result;
+  close;
+  return result;
+}

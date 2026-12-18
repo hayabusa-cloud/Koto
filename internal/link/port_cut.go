@@ -4,6 +4,7 @@
 package link
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -20,16 +21,18 @@ type portLog struct {
 
 // PortCut records the observed prefix separately from the complete plan.
 type PortCut struct {
-	Digest     string                      `json:"calls_sha256"`
-	Roles      map[string]trace.PortResult `json:"roles"`
-	Held       []Holding                   `json:"held"`
-	InFlight   []Delivery                  `json:"in_flight"`
-	Next       []NextCommit                `json:"next"`
-	Rounds     [][]string                  `json:"rounds"`
-	LoanLimits []LoanLimit                 `json:"loan_limits"`
-	Polls      int                         `json:"polls"`
-	Remaining  uint64                      `json:"remaining_bound"`
-	Complete   bool                        `json:"complete"`
+	Digest       string                      `json:"calls_sha256"`
+	Roles        map[string]trace.PortResult `json:"roles"`
+	Held         []Holding                   `json:"held"`
+	InFlight     []Delivery                  `json:"in_flight"`
+	Next         []NextCommit                `json:"next"`
+	Rounds       [][]string                  `json:"rounds"`
+	LoanLimits   []LoanLimit                 `json:"loan_limits"`
+	Polls        int                         `json:"polls"`
+	Remaining    uint64                      `json:"remaining_bound"`
+	Complete     bool                        `json:"complete"`
+	HasTransport bool                        `json:"-"`
+	Transport    json.RawMessage             `json:"transport,omitempty"`
 }
 
 type Holding struct {
@@ -80,9 +83,10 @@ type NextCommit struct {
 
 func checkPortCut(b *strings.Builder, path string, roles []portRole, ids map[string]int, report PortReport) (*PortCut, error) {
 	var in struct {
-		Format   string    `json:"format"`
-		Manifest string    `json:"manifest_sha256"`
-		Roles    []portLog `json:"roles"`
+		Format    string          `json:"format"`
+		Manifest  string          `json:"manifest_sha256"`
+		Roles     []portLog       `json:"roles"`
+		Transport json.RawMessage `json:"transport"`
 	}
 	raw, err := readJSON(path, &in)
 	if err != nil {
@@ -108,11 +112,11 @@ func checkPortCut(b *strings.Builder, path string, roles []portRole, ids map[str
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", log.Name, err)
 		}
-		marks, err := log.match(words[i], ids)
+		marks, err := log.match(r.Protocol, words[i], ids)
 		if err != nil {
 			return nil, err
 		}
-		fmt.Fprintf(b, "namespace Role%d\ndef endpoint : Interface := %s\n", i, r.LeanInterface())
+		fmt.Fprintf(b, "namespace Role%d\n", i)
 		b.WriteString(local.Certificate)
 		fmt.Fprintf(b, "def row : Cut.Row := ⟨observed,[%s]⟩\nend Role%d\n", strings.Join(marks, ","), i)
 		rows = append(rows, fmt.Sprintf("Role%d.row", i))
@@ -189,7 +193,16 @@ func checkPortCut(b *strings.Builder, path string, roles []portRole, ids map[str
 	c.planRounds(b, roles, ids, report.Steps)
 	b.WriteString("def callsBytes : ByteArray := ")
 	lang.WriteSourceBytes(b, string(raw))
-	fmt.Fprintf(b, "\ndef main := Cut.replay manifestBytes files declared callsBytes %q [%s] [%s] rows\n", report.ManifestSHA256, strings.Join(digests, ","), strings.Join(slots, ","))
+	args := fmt.Sprintf("manifestBytes files declared callsBytes %q [%s] [%s] rows", report.ManifestSHA256, strings.Join(digests, ","), strings.Join(slots, ","))
+	if in.Transport == nil {
+		fmt.Fprintf(b, "\ndef main := Cut.replay %s\n", args)
+	} else {
+		c.HasTransport = true
+		if err := writeTransport(b, in.Transport); err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(b, "def main := Transport.exportReport routing rows wire rounds.flatten (fun obs => Cut.replayWith obs %s)\n", args)
+	}
 	return c, nil
 }
 
@@ -220,7 +233,7 @@ func (a NextCommit) lean(ids map[string]int) string {
 
 // Local replay has already checked the current worker, operation, credit,
 // rank range and lifetime ledger. Here the reference is the paired word.
-func (log portLog) match(word []PortStep, ids map[string]int) ([]string, error) {
+func (log portLog) match(p *lang.Protocol, word []PortStep, ids map[string]int) ([]string, error) {
 	pos := 0
 	var marks []string
 	for i, e := range log.Events {
@@ -229,12 +242,14 @@ func (log portLog) match(word []PortStep, ids map[string]int) ([]string, error) 
 		}
 		want := word[pos]
 		if e.Peer != want.Peer {
-			return nil, fmt.Errorf("%s event %d: expected peer %q", log.Name, i, want.Peer)
+			return nil, fmt.Errorf("%s event %d: expected peer %q, got %q", log.Name, i, want.Peer, e.Peer)
 		}
 		ticket := 0
 		if *e.Control == "ok" {
 			if want.Value != nil && *want.Value != *e.Value {
-				return nil, fmt.Errorf("%s event %d: expected rank %d from %s", log.Name, i, *want.Value, e.Peer)
+				typ := p.Code[want.Position].Type
+				return nil, fmt.Errorf("%s event %d: expected %s from %s, got %s", log.Name, i,
+					p.FormatRank(typ, *want.Value), e.Peer, p.FormatRank(typ, *e.Value))
 			}
 			ticket = want.Token
 			pos++

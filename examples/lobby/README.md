@@ -1,20 +1,20 @@
 # Multiplayer ready check
 
-Eight players vote on whether to start a game. Six tables combine votes in pairs and pass the results up to a referee. The decision travels back down the same tree. One `false` vote makes all 15 participants return `false`. Every round takes 14 messages up the tree and 14 replies back down.
+Eight players vote on whether to start a game. A single `false` vote should make all 15 participants return `false`. Six tables combine votes in pairs and pass the results up to a referee. The decision travels back down the same tree. Each round takes 14 messages up and 14 replies down.
 
 [Unanimous room](unanimous.json) · [One player away](split.json) · [Room with inferred peers](inferred.json)
 
-Koto compiles four endpoint programs into Go. A ready player votes `true` and an away player votes `false`. Each table sends `left && right` to its parent and waits for the final decision. The referee computes `ready = left && right` once, sends `ready` to both children, and returns it.
+Koto compiles four programs to Go for the 15 participants. A ready player votes `true` and an away player votes `false`. Each table sends `left && right` to its parent and waits for the final decision. The referee computes `ready = left && right`, sends `ready` to both children and returns it.
 
 [Ready player](ready/role.koto) · [Away player](away/role.koto) · [Table](table/role.koto) · [Referee](referee/role.koto)
 
-The default host runs the participants concurrently over one `net.Pipe` per edge and sends one byte per Boolean. Each participant closes its session before releasing its ballot buffer. The host uses `tempo.Both` to track session progress and ballot lifetime, and `cove` to check both before exchanging a ballot or releasing the buffer. The application vendors its runtime packages and their licenses. [Host](wire/port.go) · [Module versions](go.mod)
+The default host runs the participants concurrently, with one `net.Pipe` per edge and one byte per Boolean. Each participant closes its session before releasing its ballot buffer. The host uses `tempo.Both` to track session progress and buffer lifetime, then `cove` to check both before exchanging a ballot or releasing the buffer. The example includes its runtime packages and their licenses. [Host](wire/port.go) · [Module versions](go.mod)
 
 [Run a vote](#run) · [Change the referee](#revise-the-referee-during-a-round) · [Move a queue slot](#moving-a-queue-slot) · [Review a ballot](#reviewing-a-pending-ballot) · [Repeat a review](#recurring-reviews) · [Run all checks](#reproduce-acceptance)
 
 ## Run
 
-With Go 1.27 or newer and the pinned Lean toolchain installed, run both commands from the Koto repository root.
+From the Koto repository root, use Go 1.27 or newer and the pinned Lean toolchain. The first command predicts one round. The second runs 32 rooms and compares each one with that prediction.
 
 ```bash
 GOWORK=off go run ./cmd/koto link examples/lobby/inferred.json > /tmp/koto-lobby-split.json
@@ -108,7 +108,14 @@ The native check installs each referee from entry in a temporary copy. It runs 3
 
 ## Revise the referee during a round
 
-The original referee requires both table votes. The revision lets the left table decide. It still receives the right vote and discards its value. The driver consults its certified resume table after the first vote. A false vote permits the switch across the two receive instructions. Both referees must receive once more, send false twice, close, release the ballot and return false. A true vote keeps the original referee because a negative right vote would change the result. The driver gets its destination from the table. [Revised image](testdata/revision/referee.kir) · [Checked case split](../execution/referee-cut.lean) · [How relocation is checked](../../realization/endpoint-ir.md#resume-in-another-layout)
+The original referee requires both tables to vote `true`. The revision lets the left table decide. It still receives the right vote, then discards its value. After the first vote, the driver looks up the destination in the certified resume table.
+
+| Left vote | Can the referee switch? | What the right vote can change |
+| --- | --- | --- |
+| `false` | Yes | Both versions must receive the right vote, send `false` twice, close, release the ballot and return `false`. |
+| `true` | No | A `false` vote on the right would stop the original referee from starting the game. The revision would start it. |
+
+[Revised image](testdata/revision/referee.kir) · [Checked case split](../execution/referee-cut.lean) · [How relocation is checked](../../realization/endpoint-ir.md#resume-in-another-layout)
 
 ```sh
 sh examples/lobby/revision.sh tcp

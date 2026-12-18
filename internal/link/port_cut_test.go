@@ -19,6 +19,59 @@ import (
 
 const portPair = "../../examples/ports/pair.json"
 
+// The observed turn only sees Scout. A local rule must also be right when
+// the player chooses Red or Blue, including after a transfer of the worker.
+func TestPortChoiceReplay(t *testing.T) {
+	requireLinkLean(t)
+	dir := t.TempDir()
+	copyInput := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("../../examples/ports", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	path := filepath.Join(dir, "pair.json")
+	calls := filepath.Join(dir, "calls.json")
+	writeLog(t, path, copyInput("pair.json"))
+	player := copyInput("player.koto")
+	court := copyInput("court.koto")
+	// The player's choice compiles to a constant. The court observes the
+	// payload of Play and uses both its tag and a nested decision.
+	send := strings.Replace(player, "Turn(Scout, true)", "Turn(choose[(), (): Scout], true)", 1)
+	view := "choose[turn.move, Red: Blue, Blue: Red, Scout: Red | Scout, Scout: Blue | Scout]"
+	receive := strings.Replace(court, "turn.move", "choose["+view+", Red: Scout, Blue: Red, Scout: Scout]", 1)
+	writeLog(t, filepath.Join(dir, "player.koto"), send)
+	writeLog(t, filepath.Join(dir, "court.koto"), receive)
+	log := strings.NewReplacer(
+		verify.Digest([]byte(player)), verify.Digest([]byte(send)),
+		verify.Digest([]byte(court)), verify.Digest([]byte(receive)),
+		`"worker":1`, `"worker":2`,
+		`{"kind":"move","worker":0,"owner":0}`, `{"kind":"move","worker":0,"owner":0},{"kind":"move","worker":1,"owner":0}`,
+	).Replace(portLog(t))
+	writeLog(t, calls, log)
+	report, cert, err := link.PreparePortCut(path, calls, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.Execution.Complete || report.Returns["court"] != 2 || report.Returns["player"] != 2 {
+		t.Fatal(report)
+	}
+	if strings.Count(cert, "theorem projectedMeaning") != 2 {
+		t.Fatal("expected the decision of each participant to be checked against the joint plan")
+	}
+	if _, err := verify.CheckPortLink(t.Context(), cert, path, calls); err != nil {
+		t.Fatal(err)
+	}
+	// Requiring Blue instead of Red at the second tag does not change
+	// the observed play. The certificate must still reject the old tree.
+	changed := strings.Replace(cert, "rows1 : List Choice.Rows := [[[2]],[[0]],[[2]]]", "rows1 : List Choice.Rows := [[[2]],[[1]],[[2]]]", 1)
+	if _, err := verify.CheckPortLink(t.Context(), changed, path, calls); err == nil || !strings.Contains(err.Error(), "Choice.checked") {
+		t.Fatalf("expected rejection at the unobserved tag, got %v", err)
+	}
+}
+
 func portLog(t *testing.T) string {
 	t.Helper()
 	data, err := os.ReadFile("../../examples/ports/calls.json")
@@ -216,8 +269,9 @@ func TestPortHistoryMismatch(t *testing.T) {
 	for _, tc := range []struct{ old, replacement, want string }{
 		// Rank 5 has the same returned move as rank 6. Both local logs
 		// and even a comparison of their final results would pass.
-		{`"control":"ok","value":6`, `"control":"ok","value":5`, "expected rank 6"},
-		{`"peer":"player"`, `"peer":"court"`, "expected peer"},
+		{`"control":"ok","value":6`, `"control":"ok","value":5`, "court event 0: expected rank 6 from player, got rank 5"},
+		{`"value":2`, `"value":1`, "player event 8: expected rank 2 (Scout) from court, got rank 1 (Blue)"},
+		{`"peer":"player"`, `"peer":"court"`, `court event 0: expected peer "player", got "court"`},
 		{`"ticket":1`, `"ticket":2`, "ownership ticket"},
 		{`"control":"wouldBlock"`, `"control":"wouldBlock","ticket":1`, "ownership ticket"},
 		{`"op":"accept"`, `"op":"recv"`, "expected poll"},

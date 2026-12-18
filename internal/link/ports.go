@@ -76,6 +76,10 @@ func PreparePorts(path string, limit uint32) (PortReport, string, error) {
 // PreparePortCut keeps the linked schedule and the optional observed prefix
 // separate. A partial history cannot change the predicted final results.
 func PreparePortCut(path, history string, limit uint32) (PortReport, string, error) {
+	return preparePortCut(path, history, limit, nil)
+}
+
+func preparePortCut(path, history string, limit uint32, backend *Backend) (PortReport, string, error) {
 	m, manifest, err := readManifest(path)
 	report := PortReport{Format: "koto/ports/1", Sources: map[string]string{}, Returns: map[string]uint32{}, Limit: limit}
 	if err != nil {
@@ -202,7 +206,11 @@ func PreparePortCut(path, history string, limit uint32) (PortReport, string, err
 	report.Bound = uint64(report.Calls) * (uint64(limit) + 1)
 	var proof strings.Builder
 	portCertificate(&proof, manifest, rs, plan, messages, tickets, report)
-	if history == "" {
+	if backend != nil {
+		if err := backend.emit(&proof, rs, path); err != nil {
+			return report, "", err
+		}
+	} else if history == "" {
 		proof.WriteString("def main := Manifest.replay manifestBytes files declared\n")
 	} else {
 		report.Execution, err = checkPortCut(&proof, history, rs, ids, report)
@@ -221,7 +229,10 @@ func portCertificate(b *strings.Builder, manifest []byte, rs []portRole, plan, m
 	var ports, declared, files []string
 	sources := make(map[string]string)
 	for i, r := range rs {
-		ports = append(ports, r.LeanInterface())
+		fmt.Fprintf(b, "namespace Role%d\n", i)
+		r.WriteLeanEndpoint(b)
+		fmt.Fprintf(b, "end Role%d\n", i)
+		ports = append(ports, fmt.Sprintf("Role%d.endpoint", i))
 		declared = append(declared, natList(r.partners))
 		// One byte witness suffices when several roles share a program.
 		source, known := sources[string(r.raw)]
@@ -243,6 +254,19 @@ func portCertificate(b *strings.Builder, manifest []byte, rs []portRole, plan, m
 	fmt.Fprintf(b, "def files : List Manifest.Input := [%s]\ndef declared : List (List Nat) := [%s]\n", strings.Join(files, ",\n"), strings.Join(declared, ","))
 	fmt.Fprintf(b, "def ports : List Interface := [%s]\ndef plan : List Beat := [%s]\ndef messages : List (Option Nat) := [%s]\n", strings.Join(ports, ",\n"), strings.Join(plan, ",\n"), strings.Join(messages, ","))
 	b.WriteString("theorem compatible : linked ports plan = true := by decide\n#print axioms compatible\n")
+	for i, r := range rs {
+		if r.HasChoices() {
+			fmt.Fprintf(b, `namespace Role%[1]d
+theorem projectedMeaning {l es d op ops w} (h : run l (start endpoint) es = some d)
+    (atOp : d.rest = op :: ops) (uses : Choice.output op = some w) :
+    ∃ past term, project %[1]d plan = past ++ op :: ops ∧
+      terms[past.length]? = some (some term) ∧ term.eval d.data = some (w.eval d.data) :=
+  Choice.projected compatible (by decide) lowering h atOp uses
+#print axioms projectedMeaning
+end Role%[1]d
+`, i)
+		}
+	}
 	b.WriteString(`theorem wired : routes ports.length plan = declared := by decide
 #print axioms wired
 theorem partners {past rest : List Beat} {i j : Nat} {a b : Op}

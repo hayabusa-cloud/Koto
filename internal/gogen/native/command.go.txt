@@ -1,0 +1,60 @@
+func open(ctx context.Context, addresses map[string]string) (*owner, error) {
+	return openSession(ctx, addresses, func(bound string) error {
+		_, err := fmt.Println(bound)
+		return err
+	})
+}
+
+func run(ctx context.Context, addresses map[string]string) (rank uint32, err error) {
+	h, err := open(ctx, addresses)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { err = errors.Join(err, h.shutdown()) }()
+	var backoff iox.Backoff
+	for {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		_, value, done, err := h.current.step()
+		if done {
+			for {
+				err = h.settle()
+				if err != iox.ErrWouldBlock {
+					return value, err
+				}
+				if err = h.poll(ctx, &backoff); err != nil {
+					return 0, err
+				}
+			}
+		}
+		if err == nil {
+			continue
+		}
+		if err != iox.ErrWouldBlock {
+			return 0, err
+		}
+		if err = h.poll(ctx, &backoff); err != nil {
+			return 0, err
+		}
+	}
+}
+
+func main() {
+	args := os.Args[1:]
+	if len(args) != 2*residents {
+		fmt.Fprintln(os.Stderr, "expected a name and TCP address for each peer")
+		os.Exit(2)
+	}
+	addresses := make(map[string]string, residents)
+	for len(args) > 0 {
+		addresses[args[0]] = args[1]
+		args = args[2:]
+	}
+	rank, err := run(context.Background(), addresses)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Println(rank)
+}

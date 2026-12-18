@@ -10,6 +10,60 @@ private def required : List Name :=
   , ``Port.sum_right
   , ``Port.product
   , ``Port.Word.bounded
+  , ``Port.Word.exact32
+  , ``Port.Native.compose
+  , ``Port.Native.localCode
+  , ``Port.Native.partners
+  , ``Port.Native.Frames.separate
+  , ``Port.Native.Frames.minimum
+  , ``Port.Native.atPC
+  , ``Port.Native.samePeer
+  , ``Port.Native.rowAt
+  , ``Port.Native.dispatch
+  , ``Port.Native.transfer
+  , ``Port.Native.delegate_clear
+  , ``Port.Native.Service.form
+  , ``Port.Native.Service.append
+  , ``Port.Native.Service.allBy
+  , ``Port.Native.Service.exact
+  , ``Port.Native.Service.atCut
+  , ``Port.Native.Capacity.upper
+  , ``Port.Native.Capacity.attained
+  , ``Port.Native.Capacity.minimum
+  , ``Port.Native.Capacity.bound
+  , ``Port.Native.Capacity.allLosses
+  , ``Port.Native.Capacity.append
+  , ``Port.Native.Capacity.context
+  , ``Port.Native.interchangeable
+  , ``Port.Native.Drive.fresh
+  , ``Port.Native.Drive.replay_iff
+  , ``Port.Native.Drive.recover
+  , ``Port.Native.Drive.exact
+  , ``Port.Native.Drive.transfer
+  , ``Port.Native.Drive.stale
+  , ``Port.Native.Drive.noRepeat
+  , ``Port.Native.Drive.charge
+  , ``Port.Native.Drive.projection
+  , ``Port.Native.Drive.eraseLookup
+  , ``Port.Native.Drive.cost
+  , ``Port.Native.Drive.lowered
+  , ``Port.Native.Drive.retired
+  , ``Port.Choice.eval
+  , ``Port.Choice.sound
+  , ``Port.Choice.obstruction
+  , ``Port.Choice.answer_iff
+  , ``Port.Choice.answer_none
+  , ``Port.Choice.synth_sound
+  , ``Port.Choice.synth_iff
+  , ``Port.Choice.complete
+  , ``Port.Choice.Term.correct
+  , ``Port.Choice.forward_eval
+  , ``Port.Choice.forward_reads
+  , ``Port.Choice.forward_cost
+  , ``Port.Choice.offered
+  , ``Port.Choice.rank32
+  , ``Port.Choice.compact
+  , ``Port.Choice.projected
   , ``Port.Word.eval_rename
   , ``Port.Target.demand_iff
   , ``Port.Target.live_iff
@@ -22,6 +76,50 @@ private def required : List Name :=
   , ``Port.Target.address
   , ``Port.Target.register_bounds
   , ``Port.Target.compact
+  , ``Port.Target.routeAt
+  , ``Port.Target.specialize
+  , ``Port.Target.position_guard
+  , ``Port.Transport.append
+  , ``Port.Transport.keep_iff
+  , ``Port.Transport.switch_iff
+  , ``Port.Transport.least
+  , ``Port.Transport.independent
+  , ``Port.Transport.arrival
+  , ``Port.Transport.once
+  , ``Port.Transport.duplicate
+  , ``Port.Transport.recover
+  , ``Port.Transport.issue_valid
+  , ``Port.Transport.safe_step
+  , ``Port.Transport.safe_prefix
+  , ``Port.Transport.unique
+  , ``Port.Transport.no_reuse
+  , ``Port.Transport.single
+  , ``Port.Transport.simulation
+  , ``Port.Transport.receive
+  , ``Port.Transport.custody
+  , ``Port.Transport.exact
+  , ``Port.Transport.call_cost
+  , ``Port.Transport.substitution
+  , ``Port.Transport.erase_step
+  , ``Port.Transport.erase_run
+  , ``Port.Transport.implement_step
+  , ``Port.Transport.implement
+  , ``Port.Transport.eliminate
+  , ``Port.Transport.replace
+  , ``Port.Transport.replay_direct
+  , ``Port.Transport.prior_step
+  , ``Port.Transport.determine
+  , ``Port.Transport.determined
+  , ``Port.Transport.frontier
+  , ``Port.Transport.same_view
+  , ``Port.Transport.transfer
+  , ``Port.Transport.Capacity.capacity_iff
+  , ``Port.Transport.Capacity.optimal
+  , ``Port.Transport.Capacity.minimum_iff
+  , ``Port.Transport.Capacity.total
+  , ``Port.Transport.Capacity.resume_optimal
+  , ``Port.Transport.Capacity.pending_or_lost
+  , ``Port.Transport.proposal_exact
   , ``Port.Cut.loan_iff
   , ``Port.Cut.admission_iff
   , ``Port.Cut.first_round

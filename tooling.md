@@ -12,6 +12,8 @@ For [finite protocols](realization/ports.md), use `koto link -protocol` with exp
 
 Add `-calls histories.json` to [check a running game](realization/ports.md#check-a-running-game). Participants may report different stopping points. The `execution` object lists their positions, results so far, outstanding requests, held resources, messages and tickets in flight, and remaining poll budget. Inspect [`execution.next`](realization/ports.md#which-call-can-commit-next) to see which calls can commit and which still need a peer or a final completion.
 
+To [compile a linked role](realization/ports.md#compile-a-linked-role), select a provider with `-transport framed` or `-transport stream` and name the output with `-o`. This mode emits a Go command and a Lean certificate. Supply `-check` to compare saved files. Run history replay and poll budgeting separately.
+
 ### Infer a value type
 
 `koto infer 'inl ()'` prints `∀ a0. (Unit + a0)`. The constructor grammar accepts `()`, Booleans, pairs, `inl` and `inr`. Each unchosen alternative gets a fresh type variable. Lean checks that the scheme's ground instances are exactly the declaratively valid types of the supplied expression.
@@ -82,6 +84,8 @@ Choose another output directory as needed. These builds use the standard library
 | Find the minimal starting queue allocations that let a room finish | `koto link -placements network.json` |
 | Check recorded host polls and returns against linked sources | `koto link -calls calls.json network.json` |
 | Derive the [parallel calls possible with outstanding loans](realization/ports.md#how-far-can-play-continue) | `koto link -protocol -max-noncommitting 2 -calls examples/ports/calls.json examples/ports/pair.json` |
+| Plan a new route at a running cut | Include `transport` in the history and read [`execution.transport.continuation`](realization/ports.md#plan-a-route-change) for the proposed events and their minimum peak loan count. |
+| Check [delivery, retries and old owners](realization/ports.md#change-routes-with-a-reply-in-flight) | `koto link -protocol -max-noncommitting 2 -calls examples/ports/routes.json examples/ports/pair.json` |
 | Find every queue size that preserves behavior from a running cut | `koto link -resize cut.json network.json` |
 | Check disclosed inputs or derive [clauses](realization/role-guards.md) or [branches](realization/role-branches.md) for a role change | `koto link -replace change.json network.json` |
 | Export a portable graph and its Lean proof | `koto ir -o endpoint.kir source.koto` |
@@ -173,11 +177,15 @@ koto check -json - < "$out/exchange.kir"
 
 Finite endpoints report outstanding obligations in `residual`. Each entry in `Resources` has a `Kind`, `Name` and declaration-order `ID`. Each entry in `Session` has a `Send` direction and a `Type`. An empty list may encode as `null`. If no messages remain, `HasSession` distinguishes an owned `end` endpoint from a closed or absent session. A finite protocol must close and account for every slot before returning, so its terminal residual is empty.
 
+If `choose` reports a missing view, add a row for that tag. If it reports [incompatible cases](realization/ports.md#when-the-player-knows-too-little), each listed location names an answer the other listed rows allow. Check whether the participant needs another observation to tell those cases apart.
+
 ### Reading a trace
 
 For `koto/execution/1` and `koto/execution/2`, read `execution.source_done` to see whether the endpoint returned and `execution.requests_drained` to see whether all admitted requests finished.
 
 For `koto/protocol-trace/1`, read the top-level fields. The presence of `returned` means the endpoint returned, even when the rank is zero. Check `live_requests` separately for outstanding I/O. An empty list or `null` means no requests remain. With [`-updates`](realization/ports.md#derive-a-handoff-table), the same report also includes `updates` and `updates_sha256`.
+
+Read each rank in the type of its message or result. In the [exit example](realization/ports.md#choose-from-one-observation), rank 1 means `true` on receive and `North` on send. If a committed value disagrees with the program, replay reports the expected and recorded ranks. For Booleans and enumerations it also names the values. A [linked replay](realization/ports.md#check-a-running-game) checks the peer and the complete message, including any payload.
 
 The [trace checker](realization/execution.md#acceptance-and-output) checks only the reported prefix, its loans and any supplied polling budget. The host supplies the events and remains responsible for future I/O.
 

@@ -23,6 +23,7 @@ Koto resolves the HTTP/2 window limit, WebSocket mask and continuation opcode, a
 |---|---|---|
 | [HTTP/2 window example](../examples/protocol/window.go) | `(*FlowWindow).Consume` and `Update` under exclusive access. A zero-byte debit succeeds at every signed window size. Positive debits require enough credit. Updates use a signed 64-bit intermediate before narrowing. | `c2f44e3409ea3361bf2055acdc193d8a701312787a3eeef42034b8c8a9a0fbe9` |
 | [WebSocket masking example](../examples/protocol/mask.go) | `MaskPayload` walks a whole frame payload with a four-byte key copied by value. A new call restarts its offset at zero. | `d6ab89030402a8743532e8c1ef3cfa536688efe3d9e29a4f935325102ebbda78` |
+| `code.hybscloud.com/zws`, `mask.go` | [Word masking](../internal/refine/word_mask.lean.txt) on identical or disjoint spans. The destination covers the source. The caller supplies the number of earlier payload bytes in this frame. | `8a57e21ca64e8ce5c0e78424f744660210d37d2f81859e94509ffdb1e4bf89bc` |
 | [WebSocket text example](../examples/protocol/text.go) | `websocket-text` reads `(*utf8State).feed` and the data/control suffix of `(*Conn).parseHeader` after header decoding. The checked projection follows an open text message through its continuations and admitted Ping/Pong frames. | `bc9ff6d99299b8e4d359c08b62e28d2b24b139e5172d2157a09bd5233d3732a5` |
 | `code.hybscloud.com/zqic`, `varint.go` | `VarintLen` returns the smallest legal width or `-1` if the value exceeds 62 bits. On a stable slice, `ConsumeVarint` reads the value and declared width. `consumeVarintBytes` borrows the payload and advances past the entire field. Both consume zero bytes on incomplete input. | `13d26e500dd3a83d16446d0dc025d4961a44c48666583c3c63934cf6b4ce77b0` |
 | `code.hybscloud.com/iox`, `semantics.go` | `Classify`, `IsWouldBlock` and `IsMore` assume each queried `errors.Is` returns. The caller supplies the count and retains the error for the failure payload. | `7f7a93be8167cff518fe0e46672ebf412e4e78969dc09d92e239248ee91fe2ca` |
@@ -38,6 +39,8 @@ koto refine -o /tmp/text.lean websocket-text examples/protocol/text.go
 lake build Proof.Audit
 lake env lean -DwarningAsError=true /tmp/mask.lean
 ```
+
+For the word loop, run `koto refine -timeout 15m -o /tmp/word.lean websocket /path/to/zws/mask.go`. The [reader](../internal/refine/word_mask.go) checks the little-endian loads and stores, rotation, loop bounds and tail indexing. Lean checks the extracted phase against the four-byte key. Each eight-byte word leaves the phase unchanged. The `split_mask` theorem covers every split, including a change of span where the 64-bit offset wraps. A new frame starts at zero.
 
 For a text receiver, the checker resolves the continuation opcode at the Go comparison. Lean checks that the comparison selects exactly wire opcode zero and uses that decision when admitting data for an open message. If the opcode is declared in another file, pass that file from the same package build after the receiver, as in `koto refine -o text.lean websocket-text receiver.go opcodes.go`. [RFC 6455 §5.2](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.2)
 

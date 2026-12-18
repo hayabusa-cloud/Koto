@@ -1,0 +1,15 @@
+protocol Table {
+  type Member = Ada | Bo;
+  type Bid = Pass | Claim(Member);
+  type Award = Open | Won(Member);
+  recv Bid as north;
+  recv Bid as south;
+  let fallback = match(south, Pass: Open, Claim(b): Won(b));
+  let result = match(north, Pass: fallback, Claim(a): Won(a));
+  acquire buffer first;
+  send result using first;
+  send result;
+  close;
+  release first;
+  return result;
+}

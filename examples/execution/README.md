@@ -1,8 +1,8 @@
 # When a buffer can be released
 
-The endpoint owns `payload`, and request 7 borrows it. The host issues request 8 to cancel request 7. Even after the cancellation completes, request 7 can still use the buffer. Its final completion tells the host when the buffer is safe to release.
+Request 7 borrows the endpoint’s `payload` buffer. The host submits request 8 to cancel it. If request 8 finishes first, can the endpoint release `payload`? The buffer stays on loan until the final completion of request 7.
 
-[Endpoint](release.koto) · [Input events](release.json)
+[Endpoint](release.koto) · [Input events](release.json) · [Worker retries](#handing-off-the-last-retry) · [Buffer ownership](#moving-an-owned-buffer) · [Lost replies](#losing-a-worker-reply)
 
 With Go 1.27 or newer and the pinned Lean toolchain installed, run the trace from the repository root.
 
@@ -10,11 +10,17 @@ With Go 1.27 or newer and the pinned Lean toolchain installed, run the trace fro
 GOWORK=off go run ./cmd/koto trace -events examples/execution/release.json examples/execution/release.koto
 ```
 
-Follow the `cqe` events by token. Request 8 finishes first. The next completion belongs to request 7 and carries `"more": true`, so the first release attempt reports `wouldBlock`. When request 7 completes with `"more": false`, the next attempt succeeds. Remove that final completion from a copy of the trace and Koto rejects the release because the borrower is still active.
+Follow the `cqe` events by token. Request 8 finishes first. The next completion belongs to request 7 and carries `"more": true`, so the first release attempt reports `wouldBlock`. When request 7 completes with `"more": false`, the next attempt succeeds.
 
-In the report’s `execution` object, `position` is `1`, both `source_done` and `requests_drained` are `true`, and `retired_resources` contains only `payload`. There are no live requests, residual resources or open sessions. With `max_noncommitting` set to `1`, Lean checks that two polls occurred, one of them noncommitting. Under `execution.poll_budget`, `attempt_bound` is `"2"`, `remaining_credit` is `1` and `remaining_attempt_bound` is `"0"`. Setting the limit to zero rules out the first, waiting poll. A host completion adds no retry credit. [Polling contract](../../realization/progress.md)
+The `execution` report separates the endpoint’s return from completion of the host’s requests. Try removing one completion at a time from a copy of the [trace](release.json) and replaying it.
 
-To leave the cancellation pending, copy [the trace](release.json) and remove only the `cqe` event for token 8. Replay the copy with the same endpoint. Request 7 still reaches its terminal completion, so the endpoint releases `payload` and returns. Now `source_done` is `true` and `requests_drained` is `false`. The only remaining request, 8, has an empty `loans` list.
+| Completion removed | Effect on the release | Result |
+| --- | --- | --- |
+| None | The second attempt succeeds. | `source_done` and `requests_drained` are both `true`. |
+| Final `cqe` for token 7 | Request 7 still borrows `payload`. | Koto rejects the successful release in the trace. |
+| Only `cqe` for token 8 | Request 7 still finishes. The cancellation holds no loans. | `source_done` is `true` and `requests_drained` is `false`. |
+
+In the original trace, `position` is `1` and `retired_resources` contains only `payload`. No live requests, resources or open sessions remain. With `max_noncommitting` set to `1`, Lean checks two polls, one of which had to wait. Under `execution.poll_budget`, `attempt_bound` is `"2"`, `remaining_credit` is `1` and `remaining_attempt_bound` is `"0"`. Setting the limit to zero rules out the first poll. A host completion adds no retry credit. [Polling contract](../../realization/progress.md)
 
 Now consider two successive reads that use token 7. The I/O owner changes workers after admitting the second read. A completion for the first read was already in the polling slab. When the new worker processes it, the second read still holds the buffer until its own terminal completion. Replay that sequence against the same endpoint. [Copied completion trace](copied.json)
 

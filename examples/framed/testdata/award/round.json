@@ -1,0 +1,8 @@
+{
+  "format": "koto/link/1",
+  "roles": [
+    {"name":"table","source":"table.koto","peers":["north","south","north","south"]},
+    {"name":"north","source":"player.koto","peers":["table","table"]},
+    {"name":"south","source":"guest.koto","peers":["table","table"]}
+  ]
+}

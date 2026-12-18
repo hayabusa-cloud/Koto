@@ -119,7 +119,7 @@ theorem compiled_release (shape : Shaped l w) (issued : Issued l h) :
 
 /-- A successful lookup has already passed both Go array bounds. The layout
     lets us use those bounds at a later owner cut, even after slot reuse. -/
-private theorem issued_of_read (shape : Shaped l w) (read : lookupGo w h = .ok (some row)) :
+theorem issued_of_read (shape : Shaped l w) (read : lookupGo w h = .ok (some row)) :
     Issued l h := by
   intro f owner
   cases policy : (w.providers f).policy with

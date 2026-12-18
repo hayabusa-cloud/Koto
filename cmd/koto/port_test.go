@@ -121,3 +121,33 @@ func (*Host) Close() (uint64, error) { return 0, nil }
 		t.Fatalf("changed Go: %v", err)
 	}
 }
+
+func TestLinkedTargets(t *testing.T) {
+	bin := cliBinary(t)
+	dir := t.TempDir()
+	path := "../../examples/framed/testdata/award/round.json"
+	for _, tc := range []struct {
+		name string
+		mode []string
+	}{
+		{"table.wasm", nil},
+		{"table.go", []string{"-transport", "stream", "-package", "award"}},
+	} {
+		out := filepath.Join(dir, tc.name)
+		args := append([]string{"link", "-protocol", "-role", "table", "-o", out}, tc.mode...)
+		run := func(success bool, want string, flags ...string) {
+			t.Helper()
+			cmd := append(slices.Clone(args), flags...)
+			got, err := proofCommand(t, bin, append(cmd, path)...).CombinedOutput()
+			if success != (err == nil) || !bytes.Contains(got, []byte(want)) {
+				t.Fatalf("%s: %v %s", tc.name, err, got)
+			}
+		}
+		run(true, "")
+		run(true, "verified", "-check")
+		if err := os.WriteFile(out+".proof.lean", []byte("unrelated"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		run(false, ".proof.lean differs", "-check")
+	}
+}

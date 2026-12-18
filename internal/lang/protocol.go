@@ -19,11 +19,13 @@ import (
 // Protocol uses one host commitment per value, independently of its encoding.
 // Registers are numbered by receive order. Resource numbers never enter them.
 type Protocol struct {
-	Name   string
-	Types  []Data
-	Inputs []Slot
-	Code   []Port
-	Source string `json:"-"`
+	Name    string
+	Types   []Data
+	Inputs  []Slot
+	Code    []Port
+	Source  string `json:"-"`
+	choices []portChoice
+	terms   []*Word // normalized outputs before substituting decision trees
 }
 
 type Slot struct{ Kind, Name string }
@@ -71,6 +73,24 @@ func (p *Protocol) RequiredBindings() map[string]bool {
 		keys[op.Key()] = true
 	}
 	return keys
+}
+
+// FormatRank names Boolean and enumeration values in replay diagnostics.
+// For products and sums with payloads a rank is not a constructor index.
+func (p *Protocol) FormatRank(typ string, rank uint32) string {
+	if typ == "Bool" && rank < 2 {
+		return fmt.Sprintf("rank %d (%t)", rank, rank == 1)
+	}
+	for _, d := range p.Types {
+		if d.Name != typ {
+			continue
+		}
+		if tags := d.tags(); rank < uint32(len(tags)) {
+			return fmt.Sprintf("rank %d (%s)", rank, tags[rank].Name)
+		}
+		break
+	}
+	return fmt.Sprintf("rank %d", rank)
 }
 
 // Schema includes only the transitive dependencies of the named message.
@@ -145,13 +165,15 @@ type portConstructor struct {
 }
 
 type protocolChecker struct {
-	pos   scanner.Position
-	err   error
-	types map[string]Data
-	ctors map[string]portConstructor
-	vars  map[string]typedWord
-	slots map[string]Slot
-	names map[string]bool
+	pos     scanner.Position
+	err     error
+	types   map[string]Data
+	ctors   map[string]portConstructor
+	vars    map[string]typedWord
+	slots   map[string]Slot
+	names   map[string]bool
+	choices []portChoice
+	lowered map[*Word]*Word
 }
 
 func (p *protocolChecker) fail(format string, args ...any) {
@@ -197,8 +219,11 @@ func (s *protocolSyntax) elaborate() (*Protocol, error) {
 				out.Inputs = append(out.Inputs, a.Slot)
 			}
 		case "let":
+			// Payload bindings in the initializer end before this name enters scope.
+			value := p.expr(stmt.value)
+			p.pos = stmt.pos
 			p.freshName(stmt.name)
-			p.vars[stmt.name] = p.expr(stmt.value)
+			p.vars[stmt.name] = value
 		case "recv":
 			d := p.typeRef(stmt.kind)
 			a.Type, a.Size = d.Name, d.Size
@@ -233,6 +258,16 @@ func (s *protocolSyntax) elaborate() (*Protocol, error) {
 			if len(out.Code) > MaxBranchNodes {
 				p.fail("protocol exceeds %d instructions", MaxBranchNodes)
 				return nil, p.err
+			}
+		}
+	}
+	if len(p.choices) != 0 {
+		out.choices = p.choices
+		out.terms = make([]*Word, len(out.Code))
+		for i, op := range out.Code {
+			if op.Value != nil {
+				out.terms[i] = op.Value
+				out.Code[i].Value = p.lower(op.Value)
 			}
 		}
 	}
@@ -337,6 +372,9 @@ func (p *protocolChecker) expr(e *portExpr) typedWord {
 }
 
 func (p *protocolChecker) atomWord(e *portExpr) typedWord {
+	if len(e.rows) != 0 {
+		return p.choose(e)
+	}
 	name := e.name
 	switch name {
 	case "()":

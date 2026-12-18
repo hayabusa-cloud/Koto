@@ -21,7 +21,9 @@ protocol Court {
 
 ## One decision per message
 
-`type` declares a nonempty sum of named alternatives or a nonempty ordered product. Payloads and fields use earlier declarations, `Unit` or `Bool`. Types and constructors have distinct names within the endpoint. A constructor takes zero or one value. A product takes one argument per field, in declaration order. Use `let` for a local expression and `.field` for projection. A `match` lists all alternatives in declaration order. Each arm returns the same type. Its payload name is local to that arm.
+`type` declares a nonempty sum of named alternatives or a nonempty ordered product. Payloads and fields use earlier declarations, `Unit` or `Bool`. Types and constructors have distinct names within the endpoint. A constructor takes zero or one value. A product takes one argument per field, in declaration order. Use `.field` to read a field.
+
+A `match` lists all alternatives in declaration order. Each arm returns the same type. In the court above, `turn` is visible only inside the `Play` arm. The `let` binding introduces `selected` after the match. The two bindings can use the same name because their scopes are disjoint.
 
 Products use mixed radix with the first field most significant. A sum concatenates its alternatives in order. Every declared type has between 1 and 4,294,967,295 inhabitants. A rank is a zero-based index below this count. At the host boundary it fits in a `uint32`. The transport chooses the wire representation.
 
@@ -35,6 +37,74 @@ Products use mixed radix with the first field most significant. A sum concatenat
 A receive commits one whole value. In this example a transport can carry the rank in three bits. Rank 7 has no meaning. The host should reject invalid frames before reporting success. A machine that receives an invalid committed rank stops at an invalid position so it cannot consume another frame in its place.
 
 Use a finite protocol when the sequence of calls is fixed and decisions determine data. The [branching fragment](branching.md) supports conditional control. [Recurring roles](roles.md) support stateful repetition and exchange bits.
+
+### Choose from one observation
+
+One exit is closed. A player can see whether east is closed and must leave through an open exit. When east is open, the player still cannot tell which of the other two exits is closed. Write one row for each possibility in the [exit protocol](../examples/ports/exit.koto).
+
+```koto
+protocol Exit {
+  type Route = East | North | West;
+  recv Bool as eastClosed;
+  let route = choose[eastClosed, false: East | West, false: North | East, true: West | North];
+  send route;
+  close;
+  return route;
+}
+```
+
+When the player sees `false`, both rows for that observation must hold. East is the only exit they share. When the player sees `true`, either north or west works. Koto picks north because it comes first in the declaration of `Route`. Reordering the rows or the alternatives within a row leaves the result unchanged.
+
+From the repository root, check the rule and replay a [turn with the east exit closed](../examples/ports/exit-closed.json).
+
+```sh
+koto check examples/ports/exit.koto
+koto trace -events examples/ports/exit-closed.json examples/ports/exit.koto
+```
+
+The check reports three actions and a result type of `Route` with ranks `[0, 3)`. The type admits all three exits. This program can return only `East` or `North`. The [certificate](../Proof/PortMeaning.lean) checks the send and the return for both observations.
+
+The trace follows one turn. Worker 0 receives `true` and tries to send. The poll returns `wouldBlock`, so it carries no value. Worker 1 retries the send and closes the session. The three actions took four polls because of the retry. The move itself costs no poll.
+
+The report shows `"registers": [1]` and `"returned": 1`. The first 1 means `true` in `Bool`. The second means `North` in `Route`. To try the other open exit, copy the history, change only worker 1’s `"value"` to `2` and replay the copy. Koto numbers events from zero and reports the first disagreement.
+
+```text
+event 3: send Route: expected rank 1 (North), got rank 2 (West)
+```
+
+`West` is open, but the program has already settled the tie. A handoff preserves that decision. If the player has already been promised a route, pass the saved route through unchanged. Choosing again from a new observation could send the player to a different open exit.
+
+Use `choose[view, tag: answer | answer, …]` for a pure expression. The view and answer types may each be `Bool`, `Unit` or a sum of constructors without payloads. Each view tag needs at least one row, and all answers must have the same type. Koto lowers the choice to rank tests and literals. When every tag gives the same answer, the worker can omit the register for that decision. The receive still validates the incoming rank.
+
+### When the player knows too little
+
+Could the player leave safely without looking east? Use `()` as the view and the tag to give the player the same information in all three cases. The following check should fail.
+
+```sh
+koto check - <<'EOF'
+protocol Exit {
+  type Route = East | North | West;
+  let route = choose[(),
+    (): East | West,
+    (): North | East,
+    (): West | North];
+  send route;
+  close;
+  return route;
+}
+EOF
+```
+
+```text
+koto: -:3:15: no common answer for view ()
+  4:5 excludes North
+  5:5 excludes West
+  6:5 excludes East
+```
+
+Any two rows share an exit. All three together rule out every exit. For instance, lines 5 and 6 both allow north. Line 4 is the only one that rules it out. The [one-bit observation](#choose-from-one-observation) separates line 6 from the other two. The player can take north in that case and east in either of the others.
+
+Koto reports one group of conflicting rows. Each named answer works for every other row in that group. Removing any listed row therefore resolves that particular conflict. Other rows in the program may still rule out the answer. The author supplies the possible cases and must account for every situation the player can encounter. [Why every reported row matters](../examples/ports/Conflict.lean)
 
 ## Ownership and composition
 
@@ -231,6 +301,66 @@ lake env lean -DwarningAsError=true --run "$proof" examples/ports/pair.json exam
 
 The checker preserves local order and requires a matching send before each committed receive and a matching delegation before each successful acceptance. Those conditions characterize the possible stopping points for the linked word. No synchronized clock is required. The proof establishes that a logical continuation exists. Actually finishing it depends on the host servicing the remaining calls and settling outstanding loans. Queue capacity, elapsed time and the authenticity of observations require separate evidence.
 
+### Change routes with a reply in flight
+
+Suppose the court has sent its reply and the player is waiting. If the first copy was lost, the provider can send another copy of the same reply. Asking the court to repeat its last instruction would advance the wrong program.
+
+The [route history](../examples/ports/routes.json) adds an optional `transport` array to the [same calls](../examples/ports/calls.json). Try both reports with the same manifest.
+
+```sh
+for history in calls routes; do
+    koto link -protocol -max-noncommitting 2 -calls "examples/ports/$history.json" examples/ports/pair.json
+done
+```
+
+In both runs the player and court return `Scout` (rank 2) after 13 polls. With `transport`, Lean also checks how each message and the ownership ticket reached its destination. Three exchanges used four copies. Two copies were on loan at once. The last arrival repeats a reply the player has already received.
+
+Each event is a JSON array. Role numbers follow manifest order. Number the paired exchanges from zero in the linked schedule, counting each send or delegation once. This number identifies the directed exchange within this session. The first route is 0. Number copies from zero in issue order across all routes.
+
+| Event | Meaning |
+| --- | --- |
+| `["call",r]` | Commit the next successful call of role `r`. A send or delegation issues a copy on the active route. A receive or acceptance requires a matching arrival and consumes the exchange once. |
+| `["retry",a]` | Issue a new copy of copy `a` on the active route. Its exchange and value stay fixed. |
+| `["arrive",a,e,v]` | Receive copy `a` for exchange `e` with payload rank or ticket `v`. Duplicate arrivals grant no additional receive. |
+| `["drop",a]` | Declare a still pending copy lost. A later arrival of that copy is invalid. A timeout alone cannot establish loss. |
+| `["settle",a]` | End the provider's loan for this copy. Settlement may precede or follow delivery. Each copy settles at most once. |
+| `["switch",0,1]` | Advance to the next route, retaining access to owners 0 and 1. The list must cover every unsettled copy. Use `["switch"]` when no owner is needed. |
+
+Record one `call` for each successful endpoint poll, including local calls. Keep stalls, worker moves and host completions in the role logs. The last successful call can precede the last physical settlement. Read `execution.complete` for application completion and `execution.transport.loans` for outstanding provider debts. Each debt identifies the copy and owner. `required_owners` gives the smallest set the next switch must retain. `in_transit` lists pending copies, and `ready` lists arrived exchanges awaiting consumption. A true `can_commit` still concerns the linked order and endpoint loans. Check delivery separately before servicing a receive. The checker reports the latest route, total `copies`, `peak_loans` and number of exchanges `consumed`.
+
+For a fixed linked program, the committed positions determine the set of issued packets and consumed exchanges. The [transfer theorem](../Proof/TransportCut.lean) uses this fact to reproduce a finite sequence of future calls after a switch. It keeps the original loans and settles all new copies. This requires the host to retain authoritative values, to report each event faithfully and to be able to deliver a retry. The checker does not infer delivery from elapsed time or prove that a provider will eventually respond.
+
+### Plan a route change
+
+If a history includes `transport` and at least one [round](#how-far-can-play-continue) remains executable, `execution.transport.continuation` gives one way to run those rounds on a new route. It stops before a call that requires a change to the endpoint's outstanding loans. A stalled endpoint may still need a completion from its original owner.
+
+Try two cuts of the [same history](../examples/ports/routes.json) using `jq`. Event 11 sends the reply. Event 12 reports that the copy was lost. Neither role moves between the two cuts.
+
+```sh
+work=$(mktemp -d)
+for n in 11 12; do
+  jq --argjson n "$n" '
+    .roles[0].events |= .[:8] |
+    .roles[1].events |= .[:5] |
+    .transport |= .[:$n]
+  ' examples/ports/routes.json > "$work/cut.json"
+  koto link -protocol -max-noncommitting 2 -calls "$work/cut.json" \
+    examples/ports/pair.json > "$work/plan-$n.json"
+  jq -c '.execution.transport.continuation' "$work/plan-$n.json"
+done
+```
+
+| After event | First steps of the continuation | `minimum_peak_loans` |
+| --- | --- | ---: |
+| 11 | Retain owner 1 and wait for copy 2 to arrive. | 1 |
+| 12 | Retain owner 1, retry copy 2, deliver copy 3 and settle it. | 2 |
+
+In both cases, `positions` is `[5,5]`. The `events` list starts with a switch and follows `execution.rounds` in manifest order within each round. It describes a possible future. Record an arrival or settlement only when the provider actually reports it. If the observations diverge, run the linker again with the updated history.
+
+The [planner](../Proof/TransportElimination.lean) reuses a matching delivery, waits for a copy that can arrive, or retries a retained packet. Each new copy settles before the next one borrows a slot. All earlier loans remain with their original owners. The [minimum](../Proof/TransportCapacity.lean) includes the peak already observed. A new send or a receive with no available copy requires one slot above the current loan count, unless the earlier peak already covers it. Every legal ordering that reaches these positions with the original loans intact has the same lower bound. This counts simultaneous loans. Bytes, retry storage and latency have separate costs.
+
+[Replay the proof](../validation.md#delivery-and-copy-capacity) or [run the two-player game](../examples/framed/README.md#retry-an-award-on-a-new-route) that follows the plan on a Go host with two generated clients.
+
 ## Live changes
 
 In the [player history](../examples/ports/history.json), the frame is on loan to request `(7, 1)`. Both `koto trace` and `koto link` identify a request by its `token` and `generation`. Declare both as nonzero unsigned 64-bit integers. A token can be reused with a different generation. The pair must be unique within the owner's history.
@@ -397,6 +527,118 @@ The [`koto/protocol-trace/1` report](../tooling.md#reading-a-trace) shows `retur
 
 A poll that reports progress with `errMore` can leave the player at the same instruction as `wouldBlock`. The two histories still need separate certificates. Lean compares both files byte for byte, then checks the recorded polls, moves, loans and optional retry allowance against the run. To check the other participant’s receipt of the frame, [replay the linked calls](#record-and-replay-calls).
 
+## Compile a linked role
+
+Suppose two players each submit a bid. The table must read the north seat first, even when the south bid is already available. Both messages have type `Bid`. The [manifest](../examples/framed/testdata/award/round.json) assigns the first receive to north and the second to south. The [table](../examples/framed/testdata/award/table.koto) decides what to do with those bids.
+
+From the Koto root, use a fresh directory for the generated command and the example's runtime dependencies.
+
+```sh
+work=$(mktemp -d)
+cp examples/framed/go.mod examples/framed/go.sum "$work/"
+round=examples/framed/testdata/award/round.json
+koto link -protocol -role table -transport framed -o "$work/main.go" "$round"
+koto link -protocol -role table -transport framed -check -o "$work/main.go" "$round"
+go -C "$work" build -o table main.go
+```
+
+The command accepts a name and a TCP/IPv4 address for each peer. Given the two listening addresses, run `"$work/table" north "$north" south "$south"`. Their order on the command line is immaterial. One address may use `listen://`. For example, a player started with `table listen://127.0.0.1:0` prints its bound address, accepts one connection and prints its return rank on completion. A [relay](../examples/framed/README.md#regroup-64-players) can listen for its parent while connecting to its children. The deployment must establish which participant owns each connection. [Run all three commands](../examples/framed/README.md#generate-the-table-and-both-players)
+
+Look at the table’s first send. The source turns `Claim(Ada)` into `Won(Ada)` and `Claim(Bo)` into `Won(Bo)`. Each pair has the same rank. When north passes, the result has exactly the rank of the south bid, including zero when both pass. The generated code can therefore start with the north rank and substitute the south rank only at zero. Koto still checks the two bid types, the award type and the range of each input. [Rank preservation](../Proof/PortMeaning.lean)
+
+The table reads consecutive seats into distinct registers and uses the same decision for both replies and the return value. The [Go emitter](../internal/gogen/shared.go) can share the read cases and compute that selection once per poll. Reading the allocated cells is safe even during the input phase. The result is unused until all bids arrive. The checker expands the shared cases and verifies each peer, register, rank and control transfer against the ordinary plan.
+
+Each message carries its finite rank in four big-endian bytes. Choose `framed` on both ends for one `urex.Framed` message per rank or `stream` for consecutive ranks on `urex.ByteStream`. Partial input leaves the action pending. The machine checks the rank against the declared type before storing it.
+
+The built-in providers support finite protocols with at least one peer, including local and transferred buffers. Initial resources and file descriptors require an explicit host binding.
+
+### Transfer a buffer
+
+The [player](../examples/ports/player.koto) sends a turn, then delegates its frame to the [court](../examples/ports/court.koto). The turn and the frame can contain the same four bytes. The checked FIFO order tells the court which receive grants ownership. Run the [complete example](../examples/framed/README.md#follow-a-buffer-across-a-handoff) with `sh examples/framed/transfer.sh`.
+
+Each buffer holds one word, initially zero. A successful send or receive using the buffer sets its word. Reuse, release and delegation wait for its last original send receipt. Until the provider accepts the transfer, the sender retains the claim. After acceptance the next matching FIFO entry carries the word to the receiver, which takes the claim under its own local name. The sender retains the transfer's physical receipt through settlement. No descriptor, Go pointer or kernel loan travels with the word.
+
+The connection must deliver each admitted transfer once and in order. A transfer cannot be retried as an ordinary message. For a buffer used by just one send before release, the compiler uses the provider draft directly and omits the separate word.
+
+For the remaining buffers, the generated role reserves one cell per buffer it can hold at the same time. Once a release or delegation succeeds, a later buffer can use that cell even while the provider tracks the transfer receipt. A blocked attempt keeps the same address. The [certificate](../Proof/PortNative.lean) checks the addresses in the generated calls against every prefix of the role and shows that some prefix uses the entire array.
+
+### Portable linked endpoints
+
+Use the same lineup to compile a role for a host that supplies its own transport. Omit `-transport` and choose `.go`, `.hpp`, `.cs`, `.ts` or `.wasm`. For example, compile both players and check the WebAssembly artifact.
+
+```sh
+koto link -protocol -role north -o "$work/north.ts" "$round"
+koto link -protocol -role south -o "$work/south.wasm" "$round"
+koto link -protocol -role south -check -o "$work/south.wasm" "$round"
+```
+
+The [five inspection methods](#go-and-client-execution) describe the local instruction. A linked endpoint also exposes `KotoPeer()` and takes both the observed peer and the rank in `KotoCommit(peer, rank)`. Each peer is the one-based position of a role in the manifest. Zero denotes a local action, including close. For the table, the two bids come from roles 2 and 3. The players both receive the award from role 1.
+
+```ts
+import { Endpoint } from "./north"
+
+const north = new Endpoint()
+const bid = north.KotoValue()       // Claim(Ada)
+const table = north.KotoPeer()      // 1
+// After the transport accepts the bid on the table connection
+north.KotoCommit(table, 0)
+// At the receive, use the identity of the connection that delivered the rank.
+const request = north.KotoPosition()
+north.KotoCommitAt(0, 1, 1)        // 0, old request on the right connection
+north.KotoCommitAt(request, 3, 1)  // 0, still waiting for the table
+north.KotoCommitAt(request, 1, 1)  // 1, now ready to close
+```
+
+Use `KotoCommitAt(position, peer, rank)` when a completion can arrive late. Save the position when issuing the request and take the peer from the actual connection. A mismatch returns zero before inspecting the rank or changing the cursor. The shorter `KotoCommit(peer, rank)` assumes the current position. On a matching receive, an invalid rank poisons the endpoint just as it does for a standalone [protocol target](#go-and-client-execution). A return has no commit. The host must associate each completion with this session, authenticate the route and manage physical loans.
+
+Each companion replays the original manifest and all named inputs. It renders the selected target by extension. To reproduce the module separately, run `lake env lean --run "$work/south.wasm.proof.lean" "$round" "$work/replay.wasm"` after `lake build Proof`, then compare the two modules with `cmp`.
+
+For a Go transport, [`custody.Bind`](../custody/protocol.go) adapts a linked endpoint to the existing worker interface. Start it with `w := custody.Bind[client.Endpoint](&host)`, poll with `w.Step()` and transfer the grant with `next, ok := w.Move(&host)`. The [two-role test](../examples/ports/testdata/linked_test.go) supplies a connection per role, keeps a buffer on loan during replacement and delegates it once the transport settles. Each `Poll` returns the request position, observed peer, rank, progress count and error. A non-nil transport error propagates with its progress count and leaves the position unchanged. The owner decides whether to retry or stop. A late or misrouted completion returns `custody.ErrCompletion`. The transport still owns that completion. Reserve one connection binding per session and retain its partial state across polls.
+
+For workers on a fallible control channel, call `driver, ok := w.Numbered(retryable)` once. It revokes all copies of `w`. The [driver](../custody/driver.go) keeps one report, including progress and the error. Classify temporary errors with a function such as `func(err error) bool { return err == iox.ErrWouldBlock }`. The owner serializes calls. After `driver.Move(&host)`, repeat the outstanding number with the new grant's `Drive` method. A saved refusal remains a refusal even if the resource has become available. Use the next number to try again.
+
+### Run a role inside a Go service
+
+Generate a package when a supervisor needs to replace a worker during a round. Use the same module as the [command](#compile-a-linked-role) above.
+
+```sh
+mkdir -p "$work/award"
+koto link -protocol -role table -transport stream -package award -o "$work/award/table.go" "$round"
+go -C "$work" build ./award
+```
+
+The owner goroutine calls `session, worker, err := award.Open(ctx, addresses, announce)`. The optional `announce` callback receives the listener address before outbound connections start. The context covers the owner's lifetime. After a successful open, serialize all calls on that goroutine and call `session.Shutdown()` once, including on cancellation. [Complete Go example](../examples/framed/testdata/native/service_test.go)
+
+| Operation | Obligation |
+| --- | --- |
+| `worker.Drive(n)` | Start with 1. Keep at most one unanswered request. A false second result means the request was refused. |
+| `session.Poll()` | Service the runtime once. `iox.ErrWouldBlock` means no progress. A failed worker report leaves its error here. |
+| `session.Replace(worker)` | Bind the successor at this owner. All copies of the old grant expire together. Reissue any unanswered number. |
+| `worker.Retry(peer, index)` | After confirmed loss, name the peer by its one-based role and the latest send by its zero-based local output index. Delegations count as outputs and cannot be retried. Finish a blocked retry before continuing. |
+| `session.Settle()` | After `Done`, return outstanding receipts. On `iox.ErrWouldBlock`, poll the runtime and repeat. A failed write remains an error. |
+| `session.Shutdown()` | Revoke the worker, return unsent storage, drain accepted sends and stop the runtime. |
+
+### What remains live
+
+The program counter selects the peer directly. Acquiring a record advances the program without consuming a peer. On a refused publication, the owner keeps the sealed record. On acceptance, it keeps the receipt until both `Done` and `Released` hold. A worker replacement retains access to this same owner. It cannot move the kernel loan into a fresh runtime.
+
+The standalone command polls locally. The [service](#run-a-role-inside-a-go-service) exposes numbered polls through `worker.Drive(n)`. Bind one connection to the current worker, start at 1 and wait for each reply before issuing the next number. Keep this mode for the entire session. A blocked poll consumes a number. Repeating the last number returns its recorded reply, even after a completion arrives. Zero, gaps, expired requests and fresh polls after a terminal reply are refused. Numbers never wrap.
+
+If a worker disconnects with one reply outstanding, the supervisor can bind a successor through `session.Replace(worker)` at the original owner. Have the successor repeat the outstanding number. Only a request that never ran can issue a new poll. A retired worker cannot issue one. The supervisor supplies the connection binding and owner reachability. A poll number alone confers no authority. [Recovery proof](../Proof/PortDrive.lean) · [Interrupted worker test](../examples/framed/testdata/native/drive_test.go)
+
+The generated owner accepts one trusted loss report for the latest committed send to each peer before close. The replacement copy carries the retained rank and has its own receipt. The command assumes reliable delivery by default. It never infers loss from elapsed time or from a local completion. The [handoff test](../examples/framed/testdata/native/owner_test.go) supplies the loss observation explicitly.
+
+For admission, charge a direct draft at acquisition and credit it at release. Charge other originals when sending, including one record per delegation. Allow one extra record per ordinary send. Retain these reservations through final drain even if a reusable buffer settles sooner. The largest prefix sum gives the shared output reservation under this policy. Applying that calculation per peer and taking the maximum gives the uniform provider table size, with a minimum of one slot. Provider input storage and control reservations have separate charges.
+
+The [Lean companion](../Proof/PortNative.lean) checks the projected calls, the compact operands and these capacities. The compiler reads the peer names, receive counts and pool sizes back from the generated Go declarations. The [cost proof](../Proof/PortDrive.lean) compares the exact call trace with the statically resolved actions and bounds the register bank. This cost excludes transport, scheduling, retries inside the provider and the optional portable binding. To replay a companion you generated, run the following commands from the repository root.
+
+```sh
+lake build Proof
+lake env lean -DwarningAsError=true --run "$work/main.go.proof.lean" "$work/main.go" "$round"
+```
+
+Replay reopens the manifest, the declared source or image files and the Go command. Use `-check` for a fresh translation and comparison of both artifacts. The proof assumes the connection mapping is truthful and the runtime implements the stated ownership transitions. [Proof scope](../correspondence.md#finite-protocols)
+
 ## Go and client execution
 
 `koto compile` binds messages to concrete Go methods. A send takes a `uint32`. A receive returns a `uint32` before the progress count and error. Other operations take no arguments. All calls end in `(uint64, error)`. A nil error commits the action. Otherwise the host retains its partial work for the next poll. A permanent failure requires caller handling. The machine returns the progress count separately from the rank and terminal flag.
@@ -415,6 +657,10 @@ koto target -o "$work/court.wasm" court.kir
 ```
 
 The Go certificate takes two files. Supply the generated Go and the exact input to `koto compile`. In this example the input is `court.kir`. Compiling `examples/ports/court.koto` directly yields the same Go, but its certificate requires that source file instead.
+
+Two players can send values of the same type. A Go type check alone would allow the referee to read either player's register. The [regression test](../internal/gogen/port_recognize_test.go) makes the second player's Boolean control a decision assigned to the first. The modified method still type-checks, but the proof fails.
+
+Koto reads the generated method back, including the cell numbers in the send and return expressions. The `operands` theorem checks those expressions against the mapping from receives to registers. Go computes both arms of a decision before it selects a rank. The [arithmetic proof](../Proof/PortArithmetic.lean) accounts for those reads and divisions too. For every accepted execution prefix, `goRank` shows that the recovered expression runs on the compact bank and gives the protocol rank in `uint32` arithmetic. For protocols with `choose`, `goMeaning` relates that result to the source rule at the same instruction.
 
 ```sh
 lake build Proof

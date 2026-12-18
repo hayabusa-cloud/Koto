@@ -69,6 +69,38 @@ func TestPortOrdinals(t *testing.T) {
 	}
 }
 
+func TestPortLetScope(t *testing.T) {
+	// The payload is a Bool in the Pick arm. Only the result is a Signal.
+	const source = `protocol Vote {
+  type Action = Pick(Bool) | Pass;
+  type Signal = Wait | Go;
+  recv Action as action;
+  let signal = match(action, Pick(%[1]s): choose[%[1]s, false: Wait, true: Go], Pass: Wait);
+  send signal;
+  close;
+  return signal;
+}`
+	read := func(name string) *lang.Protocol {
+		t.Helper()
+		p, err := lang.ReadProtocol("vote.koto", fmt.Appendf(nil, source, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p := read("signal")
+	if p.Certificate() != read("bit").Certificate() {
+		t.Fatal("renaming the payload changed the normalized protocol")
+	}
+	for i, want := range []uint32{0, 1, 0} {
+		for _, pc := range []int{1, 3} {
+			if got := p.Code[pc].Value.Eval([]uint32{uint32(i)}); got != want {
+				t.Fatalf("input %d at %s: got %d, want %d", i, p.Code[pc].Op, got, want)
+			}
+		}
+	}
+}
+
 func TestPortTypes(t *testing.T) {
 	for _, body := range []string{
 		"type T = One | One; close; return One;",
@@ -83,6 +115,9 @@ func TestPortTypes(t *testing.T) {
 		"type T = A | B; close; return match(A,A: true);",
 		"type T = A | B(Bool); close; return match(A,A: true,B(x): x.missing);",
 		"type T = A | B(Bool); let a = match(A,A: true,B(x): x); close; return x;",
+		"type T = A | B(Bool); let x = match(A,A: x,B(x): x); close; return x;",
+		"type T = A | B(Bool); let x = true; close; return match(A,A: x,B(x): x);",
+		"recv Bool as x; let x = false; close; return x;",
 		"type T = (p: Bool); close; return T(());",
 		"type T = (p: Bool); close; return T(true, false);",
 		"recv Bool as x; close; return x(false);",

@@ -1,0 +1,44 @@
+{
+  "format": "koto/port-calls/1",
+  "manifest_sha256": "4eb5379d638d24121d7428f56952ca62c5ed4ede1ce4bdc77a3b1531d34e5369",
+  "transport": [
+    ["call",0], ["call",0], ["arrive",0,0,6], ["call",1],
+    ["switch",0], ["settle",0],
+    ["call",0], ["arrive",1,1,1], ["call",1], ["settle",1],
+    ["call",1], ["drop",2], ["switch",1], ["retry",2],
+    ["settle",3], ["arrive",3,2,2], ["call",0], ["arrive",3,2,2],
+    ["call",0], ["call",1], ["call",1], ["settle",2]
+  ],
+  "roles": [
+    {
+      "name": "player",
+      "source_sha256": "6c167ee52c57df1ed4e3ae2189bb5c94f3a844cc6b8e1ff2feadcca61c6b9307",
+      "requests": [{"token":7,"generation":1,"loans":["frame"]}],
+      "events": [
+        {"kind":"poll","op":"acquire","worker":0,"progress":0,"control":"ok","ticket":1},
+        {"kind":"admit","token":7,"generation":1},
+        {"kind":"poll","op":"send","peer":"court","worker":0,"progress":1,"control":"ok","ticket":1,"value":6},
+        {"kind":"poll","op":"delegate","peer":"court","worker":0,"progress":0,"control":"wouldBlock"},
+        {"kind":"move","worker":0,"owner":0},
+        {"kind":"poll","op":"delegate","peer":"court","worker":1,"progress":0,"control":"wouldBlock"},
+        {"kind":"cqe","token":7,"generation":1,"more":false},
+        {"kind":"poll","op":"delegate","peer":"court","worker":1,"progress":0,"control":"ok","ticket":1},
+        {"kind":"poll","op":"recv","peer":"court","worker":1,"progress":1,"control":"ok","value":2},
+        {"kind":"poll","op":"close","worker":1,"progress":0,"control":"ok"}
+      ]
+    },
+    {
+      "name": "court",
+      "source_sha256": "1d15cf35603d15770eabf605debd2da63898fcbaac3d7eee2837011611855de1",
+      "events": [
+        {"kind":"poll","op":"recv","peer":"player","worker":0,"progress":1,"control":"ok","value":6},
+        {"kind":"poll","op":"accept","peer":"player","worker":0,"progress":0,"control":"wouldBlock"},
+        {"kind":"poll","op":"accept","peer":"player","worker":0,"progress":0,"control":"ok","ticket":1},
+        {"kind":"move","worker":0,"owner":0},
+        {"kind":"poll","op":"send","peer":"player","worker":1,"progress":1,"control":"ok","ticket":1,"value":2},
+        {"kind":"poll","op":"close","worker":1,"progress":0,"control":"ok"},
+        {"kind":"poll","op":"release","worker":1,"progress":0,"control":"ok","ticket":1}
+      ]
+    }
+  ]
+}

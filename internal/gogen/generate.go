@@ -22,6 +22,7 @@ type Binding struct {
 	Machine string            `json:"machine"`
 	Host    string            `json:"host"`
 	Methods map[string]string `json:"methods"`
+	native  []nativeCall
 }
 
 func validBindingName(name string) bool {

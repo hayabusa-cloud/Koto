@@ -30,12 +30,33 @@ type portExpr struct {
 	name   string
 	args   []*portExpr
 	arms   []portArm
+	rows   []choiceRow
 	fields []string
 }
 
 type portArm struct {
 	name, binder string
 	value        *portExpr
+}
+
+type choiceRow struct {
+	pos    scanner.Position
+	tag    string
+	offers []string
+}
+
+func (p *protocolParser) choiceTag() string {
+	switch tag := p.text; tag {
+	case "true", "false":
+		p.next()
+		return tag
+	case "(":
+		p.next()
+		p.expect(")")
+		return "()"
+	default:
+		return p.identifier()
+	}
 }
 
 type protocolParser struct{ roleParser }
@@ -188,7 +209,26 @@ func (p *protocolParser) expr(depth int) *portExpr {
 		p.expect(")")
 	default:
 		p.identifier()
-		if p.text == "(" {
+		if e.name == "choose" && p.text == "[" {
+			p.next()
+			e.args = []*portExpr{p.expr(depth + 1)}
+			for p.err == nil {
+				p.expect(",")
+				row := choiceRow{pos: p.s.Position}
+				row.tag = p.choiceTag()
+				p.expect(":")
+				row.offers = append(row.offers, p.choiceTag())
+				for p.err == nil && p.text == "|" {
+					p.next()
+					row.offers = append(row.offers, p.choiceTag())
+				}
+				e.rows = append(e.rows, row)
+				if p.text != "," {
+					break
+				}
+			}
+			p.expect("]")
+		} else if p.text == "(" {
 			p.next()
 			e.args = append(e.args, p.expr(depth+1))
 			for p.err == nil && p.text == "," {

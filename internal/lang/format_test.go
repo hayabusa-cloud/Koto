@@ -16,6 +16,7 @@ import (
 func TestFormat(t *testing.T) {
 	for _, tc := range []struct{ source, want string }{
 		{"session none;return( );", "session none;\nreturn ();\n"},
+		{"protocol P{resource buffer frame;send choose[(),():true]using frame;close;release frame;return();}", "protocol P {\n  resource buffer frame;\n  send choose[(), (): true] using frame;\n  close;\n  release frame;\n  return ();\n}\n"},
 		{"resource buffer session; session ! Bool . ?Unit.end;send true;recv Unit;close;release session;return false;", "resource buffer session;\nsession !Bool.?Unit.end;\nsend true;\nrecv Unit;\nclose;\nrelease session;\nreturn false;\n"},
 		{"// heading\n\nsession none; // session\nreturn(); // result", "// heading\nsession none; // session\nreturn (); // result\n"},
 		{"session/* local */none;/* done */return( /* value */ );", "session /* local */ none; /* done */\nreturn ( /* value */ );\n"},
