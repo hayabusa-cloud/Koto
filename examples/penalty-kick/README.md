@@ -1,17 +1,19 @@
 # One penalty kick
 
-The striker shoots left and the keeper dives right. Both players should see a goal. Follow the four messages that decide the kick, then try changing the striker’s program while the verdict is in flight.
+The striker shoots left and the keeper dives right. Both players should see a goal. Follow the four messages that decide the kick, then see when you can change the striker’s program while it waits for the verdict.
 
 [Referee](referee.koto) · [Left player](left.koto) · [Right player](right.koto)
 
-Both players send a direction (`true` for left, `false` for right). The referee replies to each with `true` for a goal if the directions differ or `false` for a save if they match. From the repository root, check the referee’s session on its own and then link the round.
+[Play a round](#play-a-round) · [Run the referee in Go](#run-the-referee-in-go) · [Compile a client](#compile-the-striker-for-a-client) · [Change the striker’s program](#change-a-player-during-a-round)
+
+## Play a round
+
+Each player sends a direction (`true` for left, `false` for right). If the directions differ, the referee tells both players it was a goal (`true`). If they match, both see a save (`false`). From the repository root, check the referee’s session on its own, then link all three roles.
 
 ```sh
 koto check -timeout 30m examples/penalty-kick/referee.koto
 koto link -timeout 30m examples/penalty-kick/round.json
 ```
-
-The [round](round.json) lists the referee’s peers in message order. In `["striker", null, "striker", null]`, the striker sends the first direction and receives the first reply. Each player sends and receives once, so the keeper fills the other two positions. In the report, `inferred_actions` is `[2, 4]` for the referee and `[1, 2]` for each player.
 
 | From | To | Value | Meaning |
 | --- | --- | --- | --- |
@@ -20,15 +22,19 @@ The [round](round.json) lists the referee’s peers in message order. In `["stri
 | referee | striker | `true` | Goal |
 | referee | keeper | `true` | Goal |
 
-For a save, make a copy of `round.json` in the same directory, set the keeper’s `source` to `left.koto`, and link the copy. Both players now run separate instances of the same program. They each receive `false`, and all three participants return `false`.
+For a save, copy `round.json` in the same directory, set the keeper’s `source` to `left.koto`, and link the copy. Both players now run separate instances of the same program. Each receives `false`, and all three participants return `false`.
 
 To play all four combinations, run `GOWORK=off go test -v ./examples/penalty-kick` from the repository root. The [conflicting verdicts example](../../README.md#compare-the-verdicts) shows why checking the message types alone can miss a scoring mistake.
 
-To see which details matter, clear one named peer at a time in a copy of the original round. Replace the first entry with `null` and either player could send the first direction. Replace only the third and either could receive the first reply. Koto names both candidates and points to the ambiguous action, 1 or 3. [How Koto infers peers](../../realization/linking.md#which-peers-follow-from-the-declarations)
+### Who sends first?
+
+The [round](round.json) lists the referee’s peers in message order. In `["striker", null, "striker", null]`, the striker sends the first direction and receives the first reply. Each player sends and receives once, so the keeper fills the other two positions. In the report, `inferred_actions` is `[2, 4]` for the referee and `[1, 2]` for each player.
+
+Try clearing one named peer at a time in a copy of the round. If you replace the first entry with `null`, either player could send the first direction. If you clear only the third entry, either could receive the first reply. Koto lists both candidates and points to the ambiguous action, 1 or 3. [How Koto infers peers](../../realization/linking.md#which-peers-follow-from-the-declarations)
 
 ## Run the referee in Go
 
-Export the referee’s graph and compile it into a Go package. The test host supplies both choices, reads the two replies, and checks that the referee closes and returns the expected verdict for all four combinations of shot and dive. [Go test host](testdata/referee_test.go)
+Now run the referee outside the linker. Export its graph and compile it into a Go package. For each of the four combinations of shot and dive, the test host supplies both choices, reads both replies, and checks that the referee closes the session and returns the expected verdict. [Go test host](testdata/referee_test.go)
 
 ```sh
 out=$(mktemp -d)
@@ -40,7 +46,7 @@ GOWORK=off go test -v "$out/referee.go" "$out/referee_test.go"
 
 ## Compile the striker for a client
 
-The striker shoots left, waits for the referee’s verdict, and closes. Export its graph once. Each of the four client targets below reads that same file. In your own project you can also name `striker.kir` in the round and see both players’ replies before choosing a client target. [Striker source](left.koto) · [Link the graphs](../../README.md#play-a-goal-and-a-save) · [Generate both sides](../../README.md#generate-server-and-client-code)
+The striker shoots left, waits for the verdict, and closes the session. As with the referee, export its graph once. All four client targets use that same file. [Striker source](left.koto) · [Generate both sides](../../README.md#generate-server-and-client-code)
 
 ```sh
 out=$(mktemp -d)
@@ -57,9 +63,18 @@ The C# file exposes static methods on `KotoEndpoint`. In C++, include `striker.h
 koto target -check -o "$out/striker.wasm" "$out/striker.kir"
 ```
 
+You can also [link a round](../../README.md#play-a-goal-and-a-save) with a mix of source files and exported graphs. Paths are relative to the lineup file. Put the lineup and the other two programs beside the striker’s graph and certificate, then compare the four messages with the [first round](#play-a-round).
+
+```sh
+players=examples/penalty-kick
+cp "$players/referee.koto" "$players/right.koto" "$out/"
+sed 's/left[.]koto/striker.kir/' "$players/round.json" > "$out/round.json"
+koto link "$out/round.json"
+```
+
 ## Change a player during a round
 
-The practice striker takes the same shot and receives the same verdict as the original. It always returns `true`, even after a save. Compare the programs to find the points where switching preserves the result the player is owed. [Original striker](left.koto) · [Practice striker](practice.koto)
+The practice striker takes the same shot and receives the same verdict as the original, but always returns `true`, even after a save. Compare the programs to find out when a switch preserves the result promised to the caller. [Original striker](left.koto) · [Practice striker](practice.koto)
 
 ```sh
 out=$(mktemp -d)

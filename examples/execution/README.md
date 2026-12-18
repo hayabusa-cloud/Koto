@@ -1,8 +1,10 @@
 # When a buffer can be released
 
-Request 7 borrows the endpoint’s `payload` buffer. The host submits request 8 to cancel it. If request 8 finishes first, can the endpoint release `payload`? The buffer stays on loan until the final completion of request 7.
+Request 7 borrows `payload`. The host issues request 8 to cancel it. Even when the cancellation finishes first, the buffer stays on loan until the final completion of request 7.
 
-[Endpoint](release.koto) · [Input events](release.json) · [Worker retries](#handing-off-the-last-retry) · [Buffer ownership](#moving-an-owned-buffer) · [Lost replies](#losing-a-worker-reply)
+[Endpoint](release.koto) · [Input events](release.json) · [Worker retries](#handing-off-the-last-retry) · [Buffer ownership](#moving-an-owned-buffer) · [Lost replies](#losing-a-worker-reply) · [Grant delivery](#issued-and-delivered-grants)
+
+## Replay the cancellation
 
 With Go 1.27 or newer and the pinned Lean toolchain installed, run the trace from the repository root.
 
@@ -10,9 +12,9 @@ With Go 1.27 or newer and the pinned Lean toolchain installed, run the trace fro
 GOWORK=off go run ./cmd/koto trace -events examples/execution/release.json examples/execution/release.koto
 ```
 
-Follow the `cqe` events by token. Request 8 finishes first. The next completion belongs to request 7 and carries `"more": true`, so the first release attempt reports `wouldBlock`. When request 7 completes with `"more": false`, the next attempt succeeds.
+Follow the `cqe` events by token. Request 8 finishes first. The next completion belongs to request 7 and carries `"more": true`, so the first attempt to release the buffer reports `wouldBlock`. Once request 7 completes with `"more": false`, the next attempt succeeds.
 
-The `execution` report separates the endpoint’s return from completion of the host’s requests. Try removing one completion at a time from a copy of the [trace](release.json) and replaying it.
+The endpoint can return before all of the host’s requests have finished. The `execution` report tracks these two events separately. To see the difference, remove one completion at a time from a copy of the [trace](release.json) and replay it.
 
 | Completion removed | Effect on the release | Result |
 | --- | --- | --- |
@@ -22,7 +24,9 @@ The `execution` report separates the endpoint’s return from completion of the 
 
 In the original trace, `position` is `1` and `retired_resources` contains only `payload`. No live requests, resources or open sessions remain. With `max_noncommitting` set to `1`, Lean checks two polls, one of which had to wait. Under `execution.poll_budget`, `attempt_bound` is `"2"`, `remaining_credit` is `1` and `remaining_attempt_bound` is `"0"`. Setting the limit to zero rules out the first poll. A host completion adds no retry credit. [Polling contract](../../realization/progress.md)
 
-Now consider two successive reads that use token 7. The I/O owner changes workers after admitting the second read. A completion for the first read was already in the polling slab. When the new worker processes it, the second read still holds the buffer until its own terminal completion. Replay that sequence against the same endpoint. [Copied completion trace](copied.json)
+### Distinguish two reads with the same token
+
+Token 7 can also identify two successive reads. Suppose the I/O owner changes workers after admitting the second read. A completion for the first read is already in the polling slab. Processing it leaves the second read’s loan intact until that read reaches its own final completion. Replay this sequence against the same endpoint. [Copied completion trace](copied.json)
 
 ```sh
 GOWORK=off go run ./cmd/koto trace -events examples/execution/copied.json examples/execution/release.koto

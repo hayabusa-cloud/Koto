@@ -10,13 +10,15 @@
 
 [English](README.md) | **简体中文** | [Español](README.es.md) | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Koto 是一种描述多人游戏协议的中间表示语言。每个参与者都有自己的程序，称为「端点」。端点描述该参与者收发的消息和拥有的资源。
+Koto 提供了一门描述多人游戏通信协议的语言和配套的编译器。你可以在编写网络代码之前，先测试游戏服务端与客户端如何收发消息。
 
-以[点球](#双人点球)为例。同一脚射门，射手看到「进球」，守门员却看到「扑出」。两人都按协议收到了一个布尔值。用 Koto 可以先单独检查裁判的端点，再把三个端点链接起来，找出判定在哪一步出现了分歧。
+以[点球](#双人点球)为例。射手和守门员分别把射门方向和扑救方向发给裁判。两个方向不同就算进球。这条判分规则只需在裁判的程序中写一次。
 
-确认这一轮的结果符合预期后，就可以用同一组端点生成服务端和客户端的协议代码。传输方式由你选择。[多人争夺物品的示例](#生成-go-服务和两个客户端)用 Go 服务对接 TypeScript 和 WebAssembly 客户端。[TCP 帧发送示例](#从消息到-go-方法)则展示了 `send` 如何编译成一次直接的 Go 方法调用，通过 [code.hybscloud.com](https://code.hybscloud.com/) 的 I/O 运行时 `urex` 发送数据。
+每个角色都有一段称为「端点」的程序。Koto 会检查每个端点收发消息的类型和顺序。把三个端点链接起来，就能在本地模拟一次点球，逐条查看往来的消息。如果射手看到「进球」，守门员却看到「扑出」，从消息记录中就能看出裁判分别给两人发了什么。
 
-[安装](#安装) · [第一轮](#双人点球) · [生成代码](#生成服务端和客户端代码) · [编程智能体](#让编程智能体使用-koto) · [多人游戏示例](#多人游戏示例) · [Go I/O](#让宿主执行端点的-io) · [语言规范](#阅读语言规范)
+这些程序也是协议的类型化中间表示（IR）。Koto 据此[生成服务端和客户端代码](#生成服务端和客户端代码)。在 [Go 服务示例](#生成-go-服务和两个客户端)中，TypeScript 和 WebAssembly 客户端与 Go 服务端通信。服务端运行在 [code.hybscloud.com](https://code.hybscloud.com/) 的 I/O 运行时 `urex` 上。
+
+[安装](#安装) · [第一轮](#双人点球) · [生成代码](#生成服务端和客户端代码) · [编程智能体](#让编程智能体使用-koto) · [Go 服务](#生成-go-服务和两个客户端) · [Go I/O](#让宿主执行端点的-io) · [多人游戏示例](#多人游戏示例) · [语言规范](#阅读语言规范)
 
 ## 安装
 
@@ -24,7 +26,7 @@ Koto 是一种描述多人游戏协议的中间表示语言。每个参与者都
 
 ### 只安装命令行工具
 
-要运行点球示例或[让编程智能体使用 Koto](#让编程智能体使用-koto)，只需安装 Koto 的命令行工具。在空目录中运行以下命令。
+如果只想试试点球，可以在空目录中安装已发布的命令行工具，无需克隆仓库。如需运行全部示例，请[从源码安装](#从源码安装)，确保工具与示例版本一致。
 
 ```sh
 go mod init example.com/koto-tools
@@ -37,7 +39,7 @@ koto guide
 
 ### 从源码安装
 
-[多人游戏示例](#多人游戏示例)和 [Go I/O 示例](#让宿主执行端点的-io)需要仓库中的文件。请在仓库根目录安装配套的 Lean 工具链、命令行工具和验证工具。
+要运行[编程智能体练习](#让编程智能体使用-koto)、[Go 服务](#生成-go-服务和两个客户端)和[多人游戏示例](#多人游戏示例)，请先在仓库根目录执行以下命令。
 
 ```sh
 elan toolchain install "$(cat lean-toolchain)"
@@ -53,7 +55,7 @@ koto link -timeout 30m examples/penalty-kick/round.json
 
 ## 双人点球
 
-两名球员各发送一个方向。射手选择射门方向，守门员选择扑救方向。双方都用 `true` 表示左，`false` 表示右。裁判向两人发回判定。方向不同则进球（`true`），方向相同则扑出（`false`）。
+射手选择射门方向，守门员选择扑救方向。两人都向裁判发送一个布尔值，`true` 表示左，`false` 表示右。方向不同时裁判向双方回复 `true`（进球），相同时回复 `false`（扑出）。
 
 ### 先检查一个角色
 
@@ -84,7 +86,7 @@ koto check -timeout 30m -json - < referee.koto
 
 ### 进球与扑救
 
-两名球员遵循相同的协议。各自发出方向，收到裁判的判定后将其返回。把选择左边的球员程序保存为 `left.koto`。
+两名球员的程序都只需发送方向，再把裁判的判定作为返回值。先写选择左边的程序，保存为 `left.koto`。
 
 ```text
 session !Bool.?Bool.end;
@@ -94,46 +96,42 @@ close;
 return goal;
 ```
 
-射手使用 `left.koto`。用 `koto ir` 导出裁判和射手的程序，再复制一份球员程序，把守门员的扑救方向改为右。
+让射手运行这份程序。给守门员复制一份，把发送的方向改为右边。
 
 ```sh
-koto ir -timeout 30m -o referee.kir referee.koto
-koto ir -o striker.kir left.koto
 sed 's/send true;/send false;/' left.koto > right.koto
 ```
 
-修改程序时请编辑 `.koto` 源文件。每个 `.kir` 文件都包含导出时的源码和可移植的指令图。请将它和对应的 Lean 证书放在一起，例如 `referee.kir` 和 `referee.kir.proof.lean`。
-
-将下面的阵容保存为 `round.json`。这里用两张指令图和守门员的源码组成一轮比赛。
+把三个角色及其连接关系保存为 `round.json`。
 
 ```json
 {
   "format": "koto/link/1",
   "roles": [
-    {"name": "referee", "source": "referee.kir", "peers": ["striker", null, "striker", null]},
-    {"name": "striker", "source": "striker.kir"},
+    {"name": "referee", "source": "referee.koto", "peers": ["striker", null, "striker", null]},
+    {"name": "striker", "source": "left.koto"},
     {"name": "keeper", "source": "right.koto"}
   ]
 }
 ```
 
-`peers` 中的条目按裁判收发消息的顺序排列。裁判先接收射手的方向，也先把判定发给射手。每名球员恰好发送和接收一次，因此 Koto 能[推断出两个 `null` 都指守门员](realization/linking.md#which-peers-follow-from-the-declarations)。也可以看看[有两种安排都可行时会怎样](examples/penalty-kick/README.md)。
+`peers` 按裁判收发消息的顺序列出通信对象。裁判先接收射手的选择，也先把判定发给射手。由于每名球员恰好发送和接收各一次，Koto 可以[推断出两个 `null` 都指守门员](realization/linking.md#which-peers-follow-from-the-declarations)。[点球示例](examples/penalty-kick/README.md)还说明了有两种分配方式都符合要求时会发生什么。
 
-把三个参与者链接起来，试踢两次。射手两次都射向左边，守门员第一次扑向右边，第二次扑向左边。
+运行 `koto link`，这一球会进。再让守门员和射手运行相同的程序。两人都选左边，球就被扑出了。
 
 ```sh
-sed 's/right[.]koto/left.koto/' round.json > save.json
 koto link round.json
+sed 's/right[.]koto/left.koto/' round.json > save.json
 koto link save.json
 ```
 
 ### 对照双方的判定
 
-现在重现开头的分歧。复制一份裁判程序，把第 5 行的第一条 `send goal;` 改为 `send true;`，再用这份程序重放刚才扑出的一球。
+现在来重现开头的分歧。复制一份裁判程序，把第 5 行的 `send goal;` 改成 `send true;`，再重放刚才被扑出的一球。这样只会改变射手收到的回复。
 
 ```sh
 sed '5s/send goal;/send true;/' referee.koto > split.koto
-sed 's/referee[.]kir/split.koto/' save.json > split.json
+sed 's/referee[.]koto/split.koto/' save.json > split.json
 koto check split.koto
 koto link split.json
 ```
@@ -146,17 +144,28 @@ koto link split.json
 | `save.json` | 左 | `false` | `false` | `false` |
 | `split.json` | 左 | `true` | `false` | `false` |
 
-这三轮都能通过协议检查。在 `split.json` 中，裁判在正确的时机把布尔值发给了正确的球员，却把扑出判成了进球。[判分测试](examples/penalty-kick/round_test.go)直接检查比赛规则。它遍历射门和扑救方向的四种组合，逐一核对两条回复和三个返回值是否都等于 `shotLeft != diveLeft`。
+三轮都能通过协议检查，但在 `split.json` 中，只有射手看到了「进球」。[判分测试](examples/penalty-kick/round_test.go)直接检验比赛规则，遍历射门和扑救方向的四种组合，逐一核对两条回复和三个返回值是否都等于 `shotLeft != diveLeft`。
 
 ## 生成服务端和客户端代码
 
-回到原来的裁判程序。刚才修改的是 `split.koto`，`referee.kir` 保持不变。如果修改了 `referee.koto`，请重新导出，并重新链接两轮比赛。
+| 已有的程序 | 命令 | 生成的代码 |
+| --- | --- | --- |
+| 单个端点 | 先用 `koto ir`，再用 `koto target` | 由宿主逐步驱动的端点 |
+| 已链接的 `protocol` 角色 | `koto link -protocol -role` | [核对宿主所报对端的客户端](#生成-go-服务和两个客户端)，或通过 `-transport` 和 `-package` 生成的 Go 服务 |
+| 已有 I/O 方法的 Go 宿主 | `koto compile` | 直接调用这些方法的 [`Step` 方法](#从消息到-go-方法) |
 
-先检查保存的指令图和证书是否仍与源码一致。随后用 `koto target` 生成各端点的代码，文件扩展名决定输出格式。最后一条命令用 `-check` 重新构建 WebAssembly 模块和证书，与保存的版本逐一比对。
+### 导出可移植端点
+
+回到最初的裁判和射手。用 `koto ir` 把每个 `.koto` 程序导出为可移植的指令图。将每个 `.kir` 文件与对应的证书放在一起，例如 `referee.kir` 和 `referee.kir.proof.lean`。
+
+使用 `-check` 可以将已保存的指令图和证书与重新导出的结果进行比对。`koto target` 根据输出文件的扩展名选择格式，因此同一张射手指令图既能生成 TypeScript 代码，也能生成 WebAssembly 模块。
 
 ```sh
+koto ir -timeout 30m -o referee.kir referee.koto
+koto ir -o striker.kir left.koto
 koto ir -check -o referee.kir referee.koto
 koto ir -check -o striker.kir left.koto
+
 koto target -o referee.go referee.kir
 go build referee.go
 koto target -o striker.ts striker.kir
@@ -191,25 +200,27 @@ console.log(KotoNext(1, 0, 0), KotoNext(1, 1, 1), KotoNext(1, 1, 0))
 JS
 ```
 
-使用这两个函数时，宿主负责路由消息并记录已传输的字节数。对于[链接后的角色](#生成-go-服务和两个客户端)，Koto 还可以在每次通信时核对对端身份。在服务端，`koto compile` 可以把操作直接绑定到 Go 方法，详见[帧发送示例](#从消息到-go-方法)。[安装宿主运行时](AGENTS.md#install-the-host-runtime) · [Go I/O 包](https://code.hybscloud.com/)
+射手只需知道接收是否完成以及收到的值。宿主负责选择连接，并记录已经传输的字节数。
 
 ## 让编程智能体使用 Koto
 
-设想一道双人谜题。两名玩家各选一个图案来开门。点球示例里的球员程序可以直接复用，每人仍然发送一次选择，等待一条回复。原来由裁判做的判定，现在交给门来做。
+在点球示例中，每名球员都只需发送一次选择，等待一次判定。双人解谜游戏也可以沿用这两个程序。两名玩家各选一个图案，再由编程智能体编写的程序判断是否开门。
 
-从 [`left.koto`](examples/penalty-kick/left.koto) 和 [`right.koto`](examples/penalty-kick/right.koto) 开始。让智能体先阅读项目说明，再运行 `koto guide`。新项目可以用下面的命令把[指南](AGENTS.md)保存为 `AGENTS.md`。如果已有这个文件，请跳过这一步。
+把 [`left.koto`](examples/penalty-kick/left.koto) 和 [`right.koto`](examples/penalty-kick/right.koto) 交给编程智能体。让它先阅读项目说明，再运行 `koto guide`，了解[如何检查、链接和编译端点](AGENTS.md)。
+
+如果新项目中还没有 `AGENTS.md`，可以把指南保存为这个文件。
 
 ```sh
 koto guide > AGENTS.md
 ```
 
-把游戏规则和验收方法一起交给智能体。
+接着，告诉智能体两名玩家应该看到什么结果，并让它测试所有组合。
 
-> 做一扇需要两人配合才能打开的门。用 `left.koto` 表示太阳，`right.koto` 表示月亮。两人都选太阳或都选月亮时门才打开。两人看到的结果必须一致。
+> 设计一扇由两名玩家一起开启的门。每个人都可以选择太阳（`left.koto`）或月亮（`right.koto`）。两人选的图案相同就开门，不同则保持关闭。两名玩家看到的结果必须一致。
 >
-> 先写 `gate.koto`。用 `koto check -json -` 逐一检查端点。分别链接四种选择组合，对照规则核对两条回复。如果结果不符，修改 Koto 源码。
+> 先写 `gate.koto`，用 `koto check -json -` 逐一检查端点。针对四种图案组合分别链接三个角色，核对两名玩家收到的答复是否都符合预期。如有偏差，在 Koto 源码中修正。
 >
-> 导出并验证 `.kir` 指令图。为门生成 Go 代码，给两名玩家分别生成 TypeScript 和 WebAssembly 代码。每个客户端都要支持两种选择。用生成的代码重放全部四种组合。
+> 导出并验证 `.kir` 指令图，为机关生成 Go 代码，为两名玩家分别生成 TypeScript 和 WebAssembly 客户端。每个客户端都要编译太阳和月亮两种选择，再用生成的代码重放四种组合。
 
 四种组合都通过后，请智能体改一条规则。
 
@@ -222,174 +233,13 @@ koto guide > AGENTS.md
 +let open = sunA != sunB;
 ```
 
-现在两人都选太阳，门就保持关闭。如果其中一人改选月亮，门就打开。智能体可以把原有的玩家指令图和新版的门重新链接，只重新生成 Go 端点。用原来的四种组合就能核对两名玩家各自看到的结果。
+现在，两人都选太阳时门会保持关闭，其中一人改选月亮，门就会打开。智能体可以把修改后的开门程序与原有的玩家指令图重新链接，沿用原来的四组测试。只有 Go 端点需要重新生成。
 
-## 多人游戏示例
+## 生成 Go 服务和两个客户端
 
-请在[仓库根目录](#从源码安装)用这份源码构建的命令行工具运行以下示例。[工具指南](tooling.md) · [示例索引](examples/INDEX.md)
+在开门谜题中，互换两名玩家的位置不影响结果。在接下来的游戏里，座次决定了谁能拿到道具。Ada 和 Bo 都想拿到最后一件道具，[裁判](examples/framed/testdata/award/table.koto)优先处理北席的请求。按这份[座次配置](examples/framed/testdata/award/round.json)，Ada 坐北席，Bo 坐南席。即使 Bo 的请求先到，道具也归 Ada。
 
-| 任务 | 示例 |
-| --- | --- |
-| 延续对局 | [连续踢点球](#连续踢点球) · [中途切换射手程序](#在一轮游戏中切换球员程序) |
-| 管理游戏大厅 | [连接 15 个参与者](#连接多人游戏大厅) · [安排玩家进出](#当玩家加入和离开时) |
-| 用有限的信息做决策 | [接手比分复核](#交接时需要保留的状态) · [选择安全出口](#用一个比特选出口) |
-| 追踪消息 | [回放一轮交互](#回放一回合中双方的操作) · [补发丢失的回复](#回复丢失后如何继续) · [通过 TCP 发送](#在-urex-上运行发送端) |
-
-### 连续踢点球
-
-连续踢点球时，[守门员](examples/penalty-kick/series/keeper.koto)第一球往右扑，丢球后换边。[射手](examples/penalty-kick/series/striker.koto)则在球被扑出后换边。
-
-```text
-role Keeper {
-  session !Bool.?Bool.repeat;
-  start Dive(false);
-  state Dive(left: Bool) {
-    send left;
-    recv Bool as goal;
-    become Dive(select(goal, !left, left));
-  }
-}
-```
-
-`repeat` 指定每轮收发消息的顺序，`become` 把守门员选定的方向带入下一轮。以下命令依次检查代码格式和守门员的程序，再链接三个角色。
-
-```sh
-series=examples/penalty-kick/series
-koto fmt -check "$series/keeper.koto"
-koto check -json "$series/keeper.koto"
-koto link -repeat "$series/series.json"
-```
-
-守门员的指令图有四条指令（`graph_nodes`）。每个方向对应两条指令，一条发送扑救方向，另一条接收判定。链接报告中的 `period` 依次为进球、扑出、进球、扑出。三个角色都回到各自的起始指令，因此[这一序列可以重复执行](realization/roles.md#carry-a-decision-into-the-next-turn)。
-
-踢完四次，守门员又准备往右扑，但已经丢了两球。假如[新版守门员有一个每丢四球就归零的计数器](realization/roles.md#move-to-the-state-reached-by-this-match)，它就得区分此刻和开场时的状态。针对这两个版本，`koto relocate -history` 可以算出一张表。宿主从开场起按表更新状态，除了当前指令地址，只需多记一位。
-
-在 [Beacon](examples/beacon/README.md) 中，裁判向第一个符合条件的申领者发送 `Award`，并记住获奖者直到本轮结束。获奖者再次申领时收到 `Receipt`，另一名玩家申领时收到 `Refused`。
-
-### 在一轮游戏中切换球员程序
-
-[练习版射手](examples/penalty-kick/practice.koto)与原版发送相同的射门方向，接收相同的判定。即使球被扑出，它也总是返回 `true`。`koto relocate` 逐条检查原程序的指令，找出切换后仍能保持后续操作和返回值不变的位置。
-
-```sh
-out=$(mktemp -d)
-players=examples/penalty-kick
-koto relocate -o "$out/resume.json" "$players/left.koto" "$players/practice.koto"
-cat "$out/resume.json"
-```
-
-```text
-[null,null,2,3,null,null]
-```
-
-用[原版射手的指令地址](#生成服务端和客户端代码)查表，下标从 0 开始。数字表示练习版可以从哪个地址继续。`null` 表示仅凭两个程序无法保证在此处安全切换。
-
-| 原地址 | 状态 | 只看端点，练习版能否接手 |
-| --- | --- | --- |
-| 0 或 1 | 尚未射门，或正在等待判定 | 不能。球仍有可能被扑出。 |
-| 2 或 3 | 进球 | 可以。两版都返回 `true`，从原地址继续即可。 |
-| 4 或 5 | 扑出 | 不能。原版必须返回 `false`。 |
-
-[运行切换示例](examples/penalty-kick/README.md#change-a-player-during-a-round) · [恢复地址的含义](realization/endpoint-ir.md#resume-in-another-layout)
-
-在地址 1，还可以从整轮交互中获得更多信息。裁判先给射手回复。如果守门员已经读到判定，而射手还在等待，射手的回复一定已经入队。用 Node.js 运行[三个 WebAssembly 程序](examples/penalty-kick/README.md#switch-with-a-queued-verdict)，看看 `koto link -replace` 如何利用这条信息。
-
-```sh
-node examples/penalty-kick/queued-verdict.mjs
-```
-
-最后三行会显示每一球用的是哪个版本的射手，以及它的返回值。
-
-```text
-goal: switched, returned true
-goal-without-report: kept original, returned true
-save: kept original, returned false
-```
-
-前两球都进了。守门员已经读到判定，所以宿主知道射手的回复已经入队。第一次，裁判还报告了回复的值 `true`，宿主因此可以切换程序。如果没有报告，或报告确认球被扑出，就由原版射手完成这一轮。
-
-### 连接多人游戏大厅
-
-八名玩家投票决定是否开局。六个投票节点两两汇总选票，裁判再沿树把结果传回所有玩家。房间配置指定一部分通信对象，其余交给 Koto 推导。先用 `koto link` 预测消息和返回值，再运行 Go 宿主逐一核对。[房间配置](examples/lobby/inferred.json) · [裁判程序](examples/lobby/referee/role.koto)
-
-```sh
-report=$(mktemp)
-koto link examples/lobby/inferred.json > "$report"
-GOWORK=off go -C examples/lobby run -mod=vendor . -network inferred.json -expect "$report" -rooms 1
-```
-
-```text
-rooms=1 participants=15 messages=28 handoffs=6 all_ready=false
-```
-
-`player7` 投了 `false`，因此 15 个参与者都返回 `false`。六个投票节点各自将端点交给同一进程中的另一个 Go 工作协程。将两条命令中的 `inferred.json` 都替换为 [unanimous.json](examples/lobby/unanimous.json) 后，结果变为 `all_ready=true`。两次运行都交换 28 条消息，完成 6 次交接。
-
-同一组角色也可以通过有界队列传递选票。队列满时，工作协程保留待发送的操作，等有空位再继续。释放选票缓冲区之前，宿主需要确认会话已经关闭，而且缓冲区仍归自己所有。[有界队列通信](examples/lobby/README.md#bounded-session-transport) · [选票的生命周期](examples/lobby/wire/port.go)
-
-对于有限轮次的房间协议，`koto link -fifo` 可以算出让所有参与者都能结束的最小统一队列容量。各条路线的容量可以不同时，用 `-placements`。在[循环接力赛](realization/roles.md#when-everyone-sends-first)中，三个队列若等大，各需两个槽位。按 2–1–1 分配也能跑完每一圈。[队列容量分配](realization/linking.md#buffered-delivery)
-
-### 交接时需要保留的状态
-
-在[比分复核](examples/lobby/README.md#choosing-a-referee-at-handoff)中，复核员每次都调用 `inspect`。如果后续工作都由它处理，就可以忘掉已收到多少次回复。如果还可能交给两名裁判中的任意一名，这个计数就很重要。一名裁判循环调用 `camera, score`，另一名循环调用 `camera, camera, score`。
-
-两个周期每六次回复对齐一次。根据[允许的交接路径](examples/lobby/referee/routes.json)，Koto 推导出复核员除了保留当前值，还需要记录回复次数除以六的余数。[如何解读结果](examples/pure.md#keeping-a-review-ready-for-another-move)
-
-### 当玩家加入和离开时
-
-大厅里的玩家名单是固定的。在[展厅](realization/discovery.md)里，Aya 和 Bo 要离开，Cy 要加入。Pip 希望在这期间一直由同一名向导带路。变动前后的名单都能保证 Pip 由 Grove 带领，但如果 Cy 先加入，Pip 就有可能暂时被分给 Lantern。
-
-```sh
-koto link -discover examples/gallery/handoff.json examples/gallery/pair.json
-```
-
-Koto 把 Aya 的离开列在 `handoff.wait_for` 里，把 Cy 的加入列在 `handoff.hold` 里。按这个方案，Aya 一离开，Cy 就能加入。Bo 随时都能离开。用 `-applied` [重放变动记录](realization/discovery.md#did-the-host-follow-the-plan)，在 `applied.enabled` 中就能看到宿主接下来可以执行哪些变动。
-
-### 用一个比特选出口
-
-三个出口中有一个关闭了。玩家只能看到东门是否关闭。如果东门开着，无论关闭的是北门还是西门，玩家唯一能确定畅通的就是东门。如果东门关着，北门和西门就都开着。[玩家程序](examples/ports/exit.koto)用 `choose` 按 `East | North | West` 的声明顺序，选出第一个确定能通行的出口。
-
-```sh
-koto check examples/ports/exit.koto
-koto trace -events examples/ports/exit-closed.json examples/ports/exit.koto
-```
-
-在[这一回合的记录](examples/ports/exit-closed.json)中，东门关着。第一次发送返回 `wouldBlock`，编号为 1 的工作协程接手后发出 `North`。出口从零开始编号，所以报告里显示 `"returned": 1`。[试着把发送的值改为 `West`](realization/ports.md#choose-from-one-observation)。
-
-### 回放一回合中双方的操作
-
-[玩家](examples/ports/player.koto)发送 `Play(Turn(Scout, true))`，再把缓冲区交给[赛场](examples/ports/court.koto)。赛场回复 `Scout`，只确认了动作，没有说明玩家是否准备就绪。重放[调用记录](realization/ports.md#check-a-running-game)，同时核对这两个字段和缓冲区所有权的转移。
-
-```sh
-koto link -protocol -max-noncommitting 2 \
-  -calls examples/ports/calls.json examples/ports/pair.json
-```
-
-每个操作最多可以重试两次。`execution.roles` 显示玩家轮询了七次，赛场轮询了六次。试着[只回放玩家的前六个事件和赛场的前两个事件](realization/ports.md#which-call-can-commit-next)。此时赛场已经知道玩家选了什么动作，玩家还得等请求 7 完成才能交出缓冲区。
-
-有时，工作协程交接时还有请求尚未完成。在[记分牌示例](realization/ports.md#derive-a-handoff-table)中，`koto trace -updates` 为发送方生成查找表，并确定接手的一方需要哪些更新。[传输方式](realization/network.md)由宿主选择。同一组表可用于管道、有界会话队列和 TCP。
-
-交接前发出的回复可能在交接后才到达。在[双人示例](examples/ports/handoff.md#follow-replies-after-the-cut)中，`live.json` 列出了每种送达报告可能对应的消息。运行 `koto handoff -monitor monitor.go live.json` 即可生成一个 Go 监视器，跟踪交接前发出的哪些回复仍可能到达。
-
-### 回复丢失后如何继续
-
-Ada 和 Bo 争抢同一件物品。裁判把物品判给了 Ada，但第一条回复丢失了，I/O 运行时仍在使用发送缓冲区。接手的工作进程必须把原判定送达双方，同时避免重复发放物品。
-
-`koto link` 能根据已有的调用和投递记录[推导后续执行顺序和所需的最少缓冲区槽位数](realization/ports.md#plan-a-route-change)。这一轮需要两个槽位。第一个仍保存着原始帧，第二个先给 Bo 发送回复，再给 Ada 重发。
-
-[在线示例](examples/framed/README.md#retry-an-award-on-a-new-route)让 Go 服务端和 TypeScript、WebAssembly 客户端按这个顺序执行。运行示例需要 Node.js 24 和相应的 [Linux I/O 环境](examples/framed/README.md#run)。
-
-```sh
-sh examples/framed/award.sh
-```
-
-两名玩家都看到物品归 Ada。交换座位后，两人都看到物品归 Bo。等最后一次 I/O 完成，原来的 I/O 所有者才归还第一个缓冲区。
-
-要用 Go 运行整轮游戏，可以执行 `sh examples/framed/native.sh`，[生成裁判和两名玩家的程序](examples/framed/README.md#generate-the-table-and-both-players)。脚本会用分帧消息和字节流各玩一轮。
-
-### 生成 Go 服务和两个客户端
-
-[裁判](examples/framed/testdata/award/table.koto)优先考虑北席的请求。[座次配置](examples/framed/testdata/award/round.json)把 Ada 安排在北席，Bo 安排在南席。即使 Bo 的请求先到，裁判仍会先读 Ada 的请求。使用同一份配置就能生成[可导入的 Go 服务包](realization/ports.md#run-a-role-inside-a-go-service)和[两个客户端端点](realization/ports.md#portable-linked-endpoints)。
-
-在 Linux 上，从仓库根目录运行以下命令，使用示例的运行时依赖构建服务。
+用这份配置生成[可导入的 Go 服务包](realization/ports.md#run-a-role-inside-a-go-service)和[两个客户端端点](realization/ports.md#portable-linked-endpoints)。服务端使用 `urex.Framed`，两个客户端各自由宿主选择传输方式。请在 Linux 上从[仓库根目录](#从源码安装)运行以下命令。
 
 ```sh
 out=$(mktemp -d)
@@ -399,18 +249,58 @@ mkdir "$out/award"
 koto link -protocol -role table -transport framed -package award -o "$out/award/table.go" "$round"
 koto link -protocol -role north -o "$out/north.ts" "$round"
 koto link -protocol -role south -o "$out/south.wasm" "$round"
+koto link -protocol -role south -check -o "$out/south.wasm" "$round"
 go -C "$out" build ./award
 ```
 
-Go 服务使用 `urex.Framed`。客户端宿主负责传输。北席客户端等待判定时，`KotoPeer()` 返回 `1`，即裁判在配置中的序号。调用 `KotoCommit(peer, rank)` 时，要传入实际发送者的序号。如果回复来自南席，调用 `KotoCommit(3, 1)` 后客户端会继续等待。同样的值如果来自裁判，调用 `KotoCommit(1, 1)` 后客户端就会执行下一条指令。
+### 核对回复来自谁
 
-工作进程交接时，服务会保留原来的 I/O 所有者。即使玩家已经看到了判定，所有者也可能还要等一段时间才能释放缓冲区。
+Ada 的客户端在等裁判回复。此时 `KotoPeer()` 返回裁判的角色编号 `1`。宿主会记下当前请求对应的指令位置，并根据连接识别实际发送者。在同一终端中用 Node.js 24 模拟三次回复，三次给出的获胜者都一样。
+
+```sh
+(cd "$out" && node --input-type=module <<'JS'
+import { Endpoint } from './north.ts'
+
+const north = new Endpoint()
+const table = 1, south = 3
+const wonByAda = 1
+
+const send = north.KotoPosition()
+north.KotoCommit(table, 0)
+const receive = north.KotoPosition()
+
+console.log(north.KotoCommitAt(send, table, wonByAda))
+console.log(north.KotoCommitAt(receive, south, wonByAda))
+console.log(north.KotoCommitAt(receive, table, wonByAda))
+JS
+)
+```
+
+第一条回复对应的是上一条指令，第二条回复来自南席（角色 `3`）。这两次调用 `KotoCommitAt` 都返回 `0`，客户端继续等待。第三条回复来自裁判，也与当前请求匹配，调用返回 `1`，客户端继续执行下一条指令。
+
+### 回复丢失后如何继续
+
+即使裁判已经做出判定，第一条回复也可能丢失，而 I/O 运行时还在使用发送缓冲区。接手的工作进程必须把原来的判定送达，避免重复发放道具。
+
+`koto link` 能根据已有的调用和投递记录[推导后续执行顺序和所需的最少缓冲区槽位数](realization/ports.md#plan-a-route-change)。这一轮需要两个槽位。第一个仍保存着原始帧，第二个先给 Bo 发送回复，再给 Ada 重发。
+
+[在线示例](examples/framed/README.md#retry-an-award-on-a-new-route)让 Go 服务端和 TypeScript、WebAssembly 客户端按这个顺序执行。运行示例需要 Node.js 24 和相应的 [Linux I/O 环境](examples/framed/README.md#run)。
+
+```sh
+sh examples/framed/award.sh
+```
+
+两个客户端都显示 Ada 获胜。交换座位后，两个客户端都显示 Bo 获胜。无论谁获胜，最初负责 I/O 的一方都要等到处理完最后一条完成通知，才能归还第一个缓冲区。
+
+要用 Go 运行整轮游戏，可以执行 `sh examples/framed/native.sh`，[生成裁判和两名玩家的程序](examples/framed/README.md#generate-the-table-and-both-players)。脚本会用分帧消息和字节流各玩一轮。
 
 ## 让宿主执行端点的 I/O
 
-宿主可以通过 `KotoOffer` 查看下一步操作，驱动可移植端点。在 Go 中，也可以在编译时把每个操作绑定到宿主方法。生成的 `Step` 会直接调用这些方法。
+前面的示例都由宿主执行 I/O。运行可移植端点时，宿主通过 `KotoOffer` 读取下一步操作。在 Go 中，还可以在编译时就把每个操作绑定到宿主方法。这样，生成的 `Step` 就会直接调用这些方法。
 
 请从[仓库根目录](#从源码安装)运行以下示例。可以使用[内存中的宿主](#检查程序)、[回放通信记录](#检查执行轨迹)，或运行[基于 `urex` 的 TCP 发送端](#在-urex-上运行发送端)。
+
+[安装宿主运行时](AGENTS.md#install-the-host-runtime) · [Go I/O 包](https://code.hybscloud.com/)
 
 ### 检查程序
 
@@ -473,7 +363,7 @@ koto trace -events examples/branching/trace.json examples/branching/echo.kir
 
 ### 从消息到 Go 方法
 
-球员读到裁判的判定时，运行时可能仍在使用发送缓冲区。宿主一旦接受这一帧，[发送端](examples/framed/send.koto)就可以执行 `send` 之后的操作。它把关闭输出和释放缓冲区分成两步。
+在真实连接上，球员可能已经读到了判定，而运行时仍在使用发送缓冲区。宿主接受这一帧后，[发送端](examples/framed/send.koto)就可以关闭输出，等运行时用完缓冲区再释放它。
 
 ```text
 resource buffer payload;
@@ -499,33 +389,152 @@ return true;
 
 ### 在 urex 上运行发送端
 
-[测试宿主](examples/framed/host.go)特意用 8,193 个值为 `1` 的字节表示 `true`。这样第二个数据块里正好只有最后一个字节。[测试](examples/framed/send_test.go)就可以在对端读完判定之后、运行时处理最后一次完成通知之前暂停。
+为了观察这段等待过程，[测试宿主](examples/framed/host.go)特意用 8,193 个值为 `1` 的字节表示 `true`，让最后一个字节单独占用一个数据块。这样，[测试](examples/framed/send_test.go)就能在对端读完整条消息之后、运行时处理最后一条完成通知之前暂停。
 
-请在启用了 `io_uring` 的 Linux 6.18 或更高版本上，从仓库根目录执行以下命令。标准 Go 即可，竞态检测需要 C 编译器。也可以选用 Atomix Go。
-
-这些命令在[示例模块](examples/framed/go.mod)的临时副本中编译 `send.kir`，对照指令图和宿主验证生成的 Go 代码，再通过本机 TCP 回环连接比较生成的发送端和手写实现。
+在启用 `io_uring` 的 Linux 6.18 或更高版本上，通过 TCP 回环比较生成的发送端与手写版本。竞态检测器需要 C 编译器。[从指令图构建并验证发送端](examples/framed/README.md#build-from-the-instruction-graph)
 
 ```sh
-work=$(mktemp -d)
-cp -R examples/framed "$work/"
-(
-  set -e
-  cd "$work/framed"
-  export GOWORK=off
-  go mod download
-  koto ir -timeout 30m -o send.kir send.koto
-  cat send.kir
-  koto compile -binding host.json -host . -o send_koto.go send.kir
-  koto verify -binding host.json -host . -target send_koto.go send.kir
-  go test -race -count=1 -run '^TestFramedSend$' -v .
-)
+GOWORK=off go -C examples/framed test -race -count=1 -run '^TestFramedSend$' -v .
 ```
 
 对端已读完 8,193 个字节，此时 `Receipt.Return` 仍返回 `ErrWouldBlock`。只要还能访问原来的 I/O 所有者，新的工作协程就可以从地址 2 接手。等运行时释放缓冲区，下一次调用 `Step` 就会向 `urex` 归还回执并返回 `true`。对端只收到一帧。[TCP 帧发送示例](examples/framed/README.md) · [交接测试](examples/framed/send_test.go)
 
+## 多人游戏示例
+
+一轮结束后，比赛可以继续，也可能有玩家加入或工作进程交接。以下示例展示如何检查这些变化。请在[仓库根目录](#从源码安装)使用同一份源码构建的命令行工具运行示例。[工具指南](tooling.md) · [示例索引](examples/INDEX.md)
+
+| 任务 | 示例 |
+| --- | --- |
+| 延续对局 | [连续踢点球](#连续踢点球) · [中途切换射手程序](#在一轮游戏中切换球员程序) |
+| 管理游戏大厅 | [连接 15 个参与者](#连接多人游戏大厅) · [安排玩家进出](#当玩家加入和离开时) |
+| 用有限的信息做决策 | [接手比分复核](#交接时需要保留的状态) · [选择安全出口](#用一个比特选出口) |
+| 追踪消息 | [回放一轮交互](#回放一回合中双方的操作) · [补发丢失的回复](#回复丢失后如何继续) · [通过 TCP 发送](#在-urex-上运行发送端) |
+
+### 连续踢点球
+
+回到点球示例，这次要[连续罚点球](realization/roles.md#carry-a-decision-into-the-next-turn)。[守门员](examples/penalty-kick/series/keeper.koto)在失球后换边，[射手](examples/penalty-kick/series/striker.koto)在球被扑出后换边。在守门员的 `repeat` 会话中，`become` 把下一次扑救的方向带到下一轮。
+
+```text
+role Keeper {
+  session !Bool.?Bool.repeat;
+  start Dive(false);
+  state Dive(left: Bool) {
+    send left;
+    recv Bool as goal;
+    become Dive(select(goal, !left, left));
+  }
+}
+```
+
+检查守门员的程序，再链接三个角色，观察点球如何循环进行。
+
+```sh
+series=examples/penalty-kick/series
+koto fmt -check "$series/keeper.koto"
+koto check -json "$series/keeper.koto"
+koto link -repeat "$series/series.json"
+```
+
+链接报告中的 `period` 包含四次点球，进球和扑出交替出现。三个角色都回到各自的起始指令。
+
+踢完四次，守门员又准备往右扑，但已经丢了两球。假如[新版守门员有一个每丢四球就归零的计数器](realization/roles.md#move-to-the-state-reached-by-this-match)，它就得区分此刻和开场时的状态。针对这两个版本，`koto relocate -history` 可以算出一张表。宿主从开场起按表更新状态，除了当前指令地址，只需多记一位。
+
+在 [Beacon](examples/beacon/README.md) 中，裁判向第一个符合条件的申领者发送 `Award`，并记住获奖者直到本轮结束。获奖者再次申领时收到 `Receipt`，另一名玩家申领时收到 `Refused`。
+
+### 在一轮游戏中切换球员程序
+
+程序也可以在一轮尚未结束时切换。[原版射手](#生成服务端和客户端代码)和[练习版射手](examples/penalty-kick/practice.koto)的射门方向相同，但练习版总是返回 `true`，即使球被扑出也一样。在哪一步切换才不会改变结果？
+
+```sh
+out=$(mktemp -d)
+players=examples/penalty-kick
+koto relocate -o "$out/resume.json" "$players/left.koto" "$players/practice.koto"
+cat "$out/resume.json"
+```
+
+[恢复表](realization/endpoint-ir.md#resume-in-another-layout)为 `[null,null,2,3,null,null]`。在地址 2 和 3，射手已经知道球进了，练习版可以[从相同地址继续执行](examples/penalty-kick/README.md#change-a-player-during-a-round)。`null` 表示仅凭本地程序无法确定切换是否安全。
+
+在地址 1，射手仍在等待判定。如果裁判确认队列里已经有一条进球回复，`koto link -replace` 就能判定可以提前切换。用 Node.js 运行这个 [WebAssembly 示例](examples/penalty-kick/README.md#switch-with-a-queued-verdict)。
+
+```sh
+node examples/penalty-kick/queued-verdict.mjs
+```
+
+最后三行会显示每一球用的是哪个版本的射手，以及它的返回值。
+
+```text
+goal: switched, returned true
+goal-without-report: kept original, returned true
+save: kept original, returned false
+```
+
+前两球都进了。只有第一次运行提供了允许切换的报告。
+
+### 连接多人游戏大厅
+
+八名玩家投票决定是否开局。六个投票节点两两汇总选票，裁判再沿树把结果传回所有玩家。房间配置指定一部分通信对象，其余交给 Koto 推导。先用 `koto link` 预测消息和返回值，再运行 Go 宿主逐一核对。[房间配置](examples/lobby/inferred.json) · [裁判程序](examples/lobby/referee/role.koto)
+
+```sh
+report=$(mktemp)
+koto link examples/lobby/inferred.json > "$report"
+GOWORK=off go -C examples/lobby run -mod=vendor . -network inferred.json -expect "$report" -rooms 1
+```
+
+```text
+rooms=1 participants=15 messages=28 handoffs=6 all_ready=false
+```
+
+`player7` 投了 `false`，因此 15 个参与者都返回 `false`。六个投票节点各自将端点交给同一进程中的另一个 Go 工作协程。将两条命令中的 `inferred.json` 都替换为 [unanimous.json](examples/lobby/unanimous.json) 后，结果变为 `all_ready=true`。两次运行都交换 28 条消息，完成 6 次交接。
+
+同一组角色也可以通过有界队列传递选票。队列满时，工作协程保留待发送的操作，等有空位再继续。释放选票缓冲区之前，宿主需要确认会话已经关闭，而且缓冲区仍归自己所有。[有界队列通信](examples/lobby/README.md#bounded-session-transport) · [选票的生命周期](examples/lobby/wire/port.go)
+
+对于有限轮次的房间协议，`koto link -fifo` 可以算出让所有参与者都能结束的最小统一队列容量。各条路线的容量可以不同时，用 `-placements`。在[循环接力赛](realization/roles.md#when-everyone-sends-first)中，三个队列若等大，各需两个槽位。按 2–1–1 分配也能跑完每一圈。[队列容量分配](realization/linking.md#buffered-delivery)
+
+### 当玩家加入和离开时
+
+大厅里的玩家名单是固定的。在[展厅](realization/discovery.md)里，Aya 和 Bo 要离开，Cy 要加入。Pip 希望在这期间一直由同一名向导带路。变动前后的名单都能保证 Pip 由 Grove 带领，但如果 Cy 先加入，Pip 就有可能暂时被分给 Lantern。
+
+```sh
+koto link -discover examples/gallery/handoff.json examples/gallery/pair.json
+```
+
+Koto 把 Aya 的离开列在 `handoff.wait_for` 里，把 Cy 的加入列在 `handoff.hold` 里。按这个方案，Aya 一离开，Cy 就能加入。Bo 随时都能离开。用 `-applied` [重放变动记录](realization/discovery.md#did-the-host-follow-the-plan)，在 `applied.enabled` 中就能看到宿主接下来可以执行哪些变动。
+
+### 交接时需要保留的状态
+
+要保留哪些信息，取决于接下来可能由谁接手。在[比分复核](examples/lobby/README.md#choosing-a-referee-at-handoff)中，复核员每次都调用 `inspect`。如果后续工作都由复核员处理，就不必记录回复次数。若要随时交还给任意一名裁判，就得记住这个次数。一名裁判循环调用 `camera, score`，另一名循环调用 `camera, camera, score`。
+
+两个周期每六次回复对齐一次。根据[允许的交接路径](examples/lobby/referee/routes.json)，Koto 推导出复核员除了保留当前值，还需要记录回复次数除以六的余数。[如何解读结果](examples/pure.md#keeping-a-review-ready-for-another-move)
+
+### 用一个比特选出口
+
+三个出口中有一个关闭了。玩家只能看到东门是否关闭。如果东门开着，无论关闭的是北门还是西门，玩家唯一能确定畅通的就是东门。如果东门关着，北门和西门就都开着。[玩家程序](examples/ports/exit.koto)用 `choose` 按 `East | North | West` 的声明顺序，选出第一个确定能通行的出口。
+
+```sh
+koto check examples/ports/exit.koto
+koto trace -events examples/ports/exit-closed.json examples/ports/exit.koto
+```
+
+在[这一回合的记录](examples/ports/exit-closed.json)中，东门关着。第一次发送返回 `wouldBlock`，编号为 1 的工作协程接手后发出 `North`。出口从零开始编号，所以报告里显示 `"returned": 1`。[试着把发送的值改为 `West`](realization/ports.md#choose-from-one-observation)。
+
+### 回放一回合中双方的操作
+
+[玩家](examples/ports/player.koto)发送 `Play(Turn(Scout, true))`，再把缓冲区交给[赛场](examples/ports/court.koto)。赛场回复 `Scout`，只确认了动作，没有说明玩家是否准备就绪。重放[调用记录](realization/ports.md#check-a-running-game)，同时核对这两个字段和缓冲区所有权的转移。
+
+```sh
+koto link -protocol -max-noncommitting 2 \
+  -calls examples/ports/calls.json examples/ports/pair.json
+```
+
+每个操作最多可以重试两次。`execution.roles` 显示玩家轮询了七次，赛场轮询了六次。试着[只回放玩家的前六个事件和赛场的前两个事件](realization/ports.md#which-call-can-commit-next)。此时赛场已经知道玩家选了什么动作，玩家还得等请求 7 完成才能交出缓冲区。
+
+有时，工作协程交接时还有请求尚未完成。在[记分牌示例](realization/ports.md#derive-a-handoff-table)中，`koto trace -updates` 为发送方生成查找表，并确定接手的一方需要哪些更新。[传输方式](realization/network.md)由宿主选择。同一组表可用于管道、有界会话队列和 TCP。
+
+交接前发出的回复可能在交接后才到达。在[双人示例](examples/ports/handoff.md#follow-replies-after-the-cut)中，`live.json` 列出了每种送达报告可能对应的消息。运行 `koto handoff -monitor monitor.go live.json` 即可生成一个 Go 监视器，跟踪交接前发出的哪些回复仍可能到达。
+
 ## 阅读语言规范
 
-对于顺序执行和分支组成的有限端点，Lean 检查源码和指令图在收到相同回复时，是否给出相同的后续操作并返回相同的值。对于[循环角色](realization/roles.md#checking-a-cycle)，这种比较涵盖任意有限次轮询。
+规范明确区分了 Koto 能验证的性质和宿主承担的责任。对于由顺序执行和分支组成的有限端点，Lean 检查在收到相同回复时，源码和指令图是否给出相同的后续操作并返回相同的值。对于[循环角色](realization/roles.md#checking-a-cycle)，这项检查涵盖任意有限的轮询序列。
 
 宿主负责调度参与者、执行 I/O，并跟踪尚未结束的借用。轮询次数的上界取决于宿主允许的重试次数。要保证在实际期限内完成，还要限制每次轮询的耗时和每个参与者等待调度的时间。
 

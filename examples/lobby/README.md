@@ -1,29 +1,37 @@
 # Multiplayer ready check
 
-Eight players vote on whether to start a game. A single `false` vote should make all 15 participants return `false`. Six tables combine votes in pairs and pass the results up to a referee. The decision travels back down the same tree. Each round takes 14 messages up and 14 replies down.
-
-[Unanimous room](unanimous.json) · [One player away](split.json) · [Room with inferred peers](inferred.json)
-
-Koto compiles four programs to Go for the 15 participants. A ready player votes `true` and an away player votes `false`. Each table sends `left && right` to its parent and waits for the final decision. The referee computes `ready = left && right`, sends `ready` to both children and returns it.
-
-[Ready player](ready/role.koto) · [Away player](away/role.koto) · [Table](table/role.koto) · [Referee](referee/role.koto)
-
-The default host runs the participants concurrently, with one `net.Pipe` per edge and one byte per Boolean. Each participant closes its session before releasing its ballot buffer. The host uses `tempo.Both` to track session progress and buffer lifetime, then `cove` to check both before exchanging a ballot or releasing the buffer. The example includes its runtime packages and their licenses. [Host](wire/port.go) · [Module versions](go.mod)
+Eight players vote on whether to start a game. Six tables combine their votes in pairs and pass the results up to a referee. The decision travels back down the same tree. After 14 messages up and 14 replies down, a single `false` vote should make all 15 participants return `false`.
 
 [Run a vote](#run) · [Change the referee](#revise-the-referee-during-a-round) · [Move a queue slot](#moving-a-queue-slot) · [Review a ballot](#reviewing-a-pending-ballot) · [Repeat a review](#recurring-reviews) · [Run all checks](#reproduce-acceptance)
 
 ## Run
 
-From the Koto repository root, use Go 1.27 or newer and the pinned Lean toolchain. The first command predicts one round. The second runs 32 rooms and compares each one with that prediction.
+Use Go 1.27 or newer and the pinned Lean toolchain. From the Koto repository root, predict the messages and results for one room, then run 32 rooms and compare each with that prediction.
 
 ```bash
 GOWORK=off go run ./cmd/koto link examples/lobby/inferred.json > /tmp/koto-lobby-split.json
 GOWORK=off go -C examples/lobby run -mod=vendor . -network inferred.json -expect /tmp/koto-lobby-split.json -rooms 32
 ```
 
-The first command predicts the room’s messages and results. The second runs 32 rooms, checks the peer, direction, and Boolean of every participant’s frames and compares each return value with that prediction. The run ends with `rooms=32 participants=480 messages=896 handoffs=192 all_ready=false`. Use `unanimous.json` in both commands to see everyone vote to start. With `-handoff=false`, the same messages and results must appear with zero handoffs.
+For each message, the Go host checks the peer, direction, and value. It also compares each participant’s return value with the prediction.
+
+```text
+rooms=32 participants=480 messages=896 handoffs=192 all_ready=false
+```
+
+To see a unanimous vote, use `unanimous.json` in both commands. You can also disable worker handoffs with `-handoff=false`. The messages and results should stay the same, and the handoff count should drop to zero.
+
+[Unanimous room](unanimous.json) · [One player away](split.json) · [Room with inferred peers](inferred.json)
+
+### How the room is wired
+
+Four Koto programs, compiled to Go, cover all 15 participants. A ready player votes `true` and an away player votes `false`. Each table sends `left && right` to its parent and waits for the final decision. The referee computes `ready = left && right`, sends `ready` to both children, and returns it.
+
+[Ready player](ready/role.koto) · [Away player](away/role.koto) · [Table](table/role.koto) · [Referee](referee/role.koto)
 
 The inferred manifest names children at the referee and tables. The six tables omit their parent slots and the eight players omit their entire routes. Those 28 supplied names determine all 56 peer slots. The explicit `split.json` gives the same messages and returns. The host fills the routes once at startup from the checked message history supplied with `-expect`. Fully wired manifests can also run directly.
+
+The default host runs the participants concurrently, with one `net.Pipe` per edge and one byte per Boolean. Each participant closes its session before releasing its ballot buffer. The host uses `tempo.Both` to track session progress and buffer lifetime, then `cove` to check both before exchanging a ballot or releasing the buffer. The example includes its runtime packages and their licenses. [Host](wire/port.go) · [Module versions](go.mod)
 
 With `-expect`, startup matches each manifest source to its reference in the report and selects the installed Go machine by the compiler's recorded source SHA-256. A checked copy of a player program can therefore use a different filename. A source revision requires a matching compiled machine. Each omitted peer must have been inferred in the supplied report. A report can also serve a manifest that pins more of those peers to the same names. Older link reports carry the source digests needed for fully wired manifests using the four original source names.
 

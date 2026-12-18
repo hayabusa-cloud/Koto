@@ -1,14 +1,22 @@
 # A framed send with a pending release
 
-A TCP peer can read an entire frame while the runtime still holds the sender’s buffer. If the sender has to wait, which operation should it retry? Here the worker retries the release, so the peer receives the verdict exactly once.
+A TCP peer can finish reading a frame while the runtime still holds the sender’s buffer. At that point, retrying the send could deliver the verdict twice. The worker needs to retry only the release.
 
-[Koto endpoint](send.koto) · [Go host](host.go) · [Run the sender](#run) · [Generate a multiplayer table](#generate-the-table-and-both-players) · [Recover a lost reply](#retry-an-award-on-a-new-route) · [Check the proof](#check-the-receipt-proof)
+[Koto endpoint](send.koto) · [Go host](host.go) · [Run the sender](#run) · [Check the proof](#check-the-receipt-proof)
 
-The endpoint sends `true`, closes its output and releases `payload`. The send commits when `Framed.TrySend` accepts the frame and gives the host a receipt. Closing the output prevents further sends. The host can return the receipt only after the runtime has finished with the buffer. Once `Receipt.Return` succeeds, the endpoint returns `true`.
+The endpoint sends `true`, closes its output, and releases `payload`. The send commits when `Framed.TrySend` accepts the frame and gives the host a receipt. Closing the output prevents further sends. The host can return the receipt once the runtime finishes using the buffer. When `Receipt.Return` succeeds, the endpoint returns `true`.
+
+| Event | Example |
+| --- | --- |
+| A change of worker | [Hand off a pending release](#hand-off-a-pending-release) |
+| A transfer of ownership | [Pass a turn from the player to the court](#follow-a-buffer-across-a-handoff) |
+| A lost reply | [Recover an award on a new route](#retry-an-award-on-a-new-route) |
+
+For a complete game, [generate the table and both players](#generate-the-table-and-both-players) or [regroup 64 players](#regroup-64-players).
 
 ## What to retry
 
-When a poll returns `ErrWouldBlock`, the [generated sender](send_koto.go) stays at the current instruction. The two [loopback tests](send_test.go) show why the instruction matters.
+When a poll returns `ErrWouldBlock`, the [generated sender](send_koto.go) stays at its current instruction. The two [loopback tests](send_test.go) show how that instruction determines what the host retains and what the next poll retries.
 
 | Where the sender blocks | What the host keeps | What the next poll retries |
 |---|---|---|
@@ -23,15 +31,15 @@ A [successor process](owner_test.go) asks the original owner to poll the pending
 
 ## Hand off a pending release
 
-A new worker can take over immediately if it keeps access to the original host. Moving to a fresh host requires two things. The send must settle, and the source must return its receipt. The test tries the move before each condition is met. Each refusal leaves the current worker able to continue. After both conditions hold, the finished machine can be polled on an empty host. [Handoff test](send_test.go)
+A new worker can take over immediately if it can still reach the original host. To move to a fresh host, the sender must first wait for the send to settle and return its receipt. The test attempts the move before each condition holds. Each refusal leaves the current worker able to continue. Once both conditions hold, the new host can poll the finished machine. [Handoff test](send_test.go)
 
 The [three-way verdict](testdata/port/verdict.koto) separates acquisition from publication. Its [host](testdata/port/payload.go) retains a sealed record on a refused send and uses the same native receipt for release. Run `sh examples/framed/port.sh` from the Koto root with the same runtime setup to exercise both handoff schedules. [Protocol semantics](../../realization/ports.md)
 
 ## Generate the table and both players
 
-Ada and Bo each send a bid of the same type. The [table](testdata/award/table.koto) considers the north bid first. The [lineup](testdata/award/round.json) seats Ada in the north. Swapping the seats can change the winner. Reversing the order in which the bids arrive cannot.
+In the multiplayer example, Ada and Bo send bids of the same type. The [table](testdata/award/table.koto) considers the north bid first, and the [lineup](testdata/award/round.json) seats Ada in the north. Ada therefore wins regardless of which bid arrives first. Swapping the seats changes the winner.
 
-Use the [Linux setup](#run), Node.js 24 and a matching `koto` on your path. Run this command from the repository root.
+The [Go service walkthrough](../../README.md#generate-a-go-service-and-two-clients) shows how to build an importable package and generate both clients. To run all three roles together, use the [Linux setup](#run), Node.js 24, and a matching `koto` on your path. Run the following command from the repository root.
 
 ```sh
 sh examples/framed/native.sh
@@ -142,7 +150,7 @@ Both options check selected HTTP/2, WebSocket and QUIC operations against the Go
 
 This example uses urex v0.2.5 on Linux 6.18+ with io_uring and loopback TCP. Use Go 1.27+ and Koto's pinned Lean version. Atomix Go is optional. [urex release](https://github.com/hayabusa-cloud/urex/releases/tag/v0.2.5)
 
-Run these commands from this directory with `koto` on your path. Let Go resolve the dependencies before Koto checks the host. If you have vendored the module, Go uses that copy and both sender tests can run offline.
+Run these commands from `examples/framed` with `koto` on your path. Let Go resolve the dependencies before Koto checks the host. If you have vendored the module, Go uses that copy and both sender tests can run offline.
 
 ```sh
 export GOWORK=off
@@ -164,6 +172,26 @@ After changing the endpoint, host or Go target, check `go env GOOS GOARCH`. Run 
 
 ```sh
 koto compile -binding host.json -host . -o send_koto.go send.koto
+```
+
+### Build from the instruction graph
+
+You can also compile the sender from a portable `.kir` file. Run the following from the repository root. It builds in a temporary copy so the checked-in files stay intact. Compare the four instructions printed by `cat` with the [calls in the generated method](../../README.md#from-a-message-to-a-go-method).
+
+```sh
+work=$(mktemp -d)
+cp -R examples/framed "$work/"
+(
+  set -e
+  cd "$work/framed"
+  export GOWORK=off
+  go mod download
+  koto ir -timeout 30m -o send.kir send.koto
+  cat send.kir
+  koto compile -binding host.json -host . -o send_koto.go send.kir
+  koto verify -binding host.json -host . -target send_koto.go send.kir
+  go test -race -count=1 -run '^TestFramedSend$' -v .
+)
 ```
 
 ## Check the receipt proof
