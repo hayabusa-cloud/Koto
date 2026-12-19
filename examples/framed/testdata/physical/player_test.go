@@ -13,7 +13,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"strings"
 	"testing"
 	"time"
 
@@ -25,7 +24,6 @@ func TestHandoff(t *testing.T) {
 	for _, name := range []string{"transfer", "stop", "lateStop"} {
 		t.Run(name, func(t *testing.T) {
 			stop := name != "transfer"
-			urex.KotoEvents = nil
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			var address string
@@ -100,7 +98,7 @@ func TestHandoff(t *testing.T) {
 				}
 				if pc == 1 && !report.Blocked {
 					first = s.h.original[0].receipt
-					urex.KotoStored(first, 0, s.h.frames[0].word)
+					urex.KotoStored(first, false, 0, s.h.frames[0].word)
 				}
 				if n == 3 {
 					// No pump since TrySend. The old role must still own the word.
@@ -119,7 +117,7 @@ func TestHandoff(t *testing.T) {
 					if _, ok := first.Observe(); ok || s.h.frames[0] != (buffer{}) {
 						t.Fatal("sender kept custody")
 					}
-					urex.KotoStored(s.h.original[1].receipt, 1, word)
+					urex.KotoStored(s.h.original[1].receipt, false, 1, word)
 					if err := w.Retry(2, 1); err != urex.ErrInvalidParam {
 						t.Fatal("a transfer cannot be retransmitted", err)
 					}
@@ -155,11 +153,11 @@ func TestHandoff(t *testing.T) {
 			if _, ok := first.Observe(); ok || s.h.policy.Stats().Used.Receipts != 0 {
 				t.Fatal("receipt survived drain")
 			}
-			proof := "def " + name + " : Trace := [\n  " + strings.Join(urex.KotoEvents, ",\n  ") + "]\n"
+			t.Log(len(urex.KotoEvents), "provider events")
+			proof := urex.KotoTrace(name)
 			if err := os.WriteFile(name+".events", []byte(proof), 0600); err != nil {
 				t.Fatal(err)
 			}
-			t.Log(len(urex.KotoEvents), "provider events")
 		})
 	}
 }
@@ -181,7 +179,7 @@ func readOutstanding(t *testing.T, l *net.TCPListener, s Session, receipt urex.R
 		t.Fatal(err)
 	}
 	want := []byte{0, 0, 0, 6}
-	if headerBytes != 0 {
+	if _, framed := any(s.h.wire).(*urex.Framed); framed {
 		want = append([]byte{4}, want...)
 	}
 	for !urex.KotoPayloadLoan(receipt) {

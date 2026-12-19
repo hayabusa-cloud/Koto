@@ -16,7 +16,7 @@ if [ -d vendor ]; then cp -R vendor "$work/"; fi
 pin=$(cat "$root/lean-toolchain")
 lib=$(cd "$root" && lake env printenv LEAN_PATH)
 cd "$work"
-elan run "$pin" lean -DwarningAsError=true -o Schedule.olean Schedule.lean
+LEAN_PATH="$lib" elan run "$pin" lean -DwarningAsError=true -o Schedule.olean Schedule.lean
 for provider in framed stream; do
     mkdir "$provider"
     for role in table north south ada bo; do

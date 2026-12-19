@@ -1,9 +1,6 @@
 type provider = urex.ByteStream
 
 const inputBlocks = 1
-const messages = 0
-const headerBytes = 0
-const outputSpans = 1
 
 type input [len(lanes)]streamInput
 

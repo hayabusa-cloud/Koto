@@ -286,6 +286,29 @@ func nativeOperands(machine []byte, p *lang.Protocol, b Binding) ([]*lang.Word, 
 	return words, "[" + strings.Join(lean, ",") + "]", nil
 }
 
+// Each resident owns one input reservation and a separate control
+// reservation. Framed assembly can also hold a message across polls.
+// The proof companion independently renders these fields from the plan.
+func nativePolicy(residents, outputs int, framed bool) string {
+	inputBlocks, messages, header, spans := 1, 0, 0, 1
+	if framed {
+		inputBlocks, messages, header, spans = 2, residents, 8, 2
+	}
+	blocks := residents*inputBlocks + outputs
+	return fmt.Sprintf(`urex.PolicyOptions[int]{
+		Residents: %d, Outbound: %d, Inbound: %d,
+		Reservations: %d, ControlReservations: %d,
+		Budget: urex.Resources{
+			Bytes: %d, Blocks: %d,
+			Records: %d, Receipts: %d, Waiters: %d,
+			Spans: %d, Requests: %d,
+		},
+		ControlReserve: urex.Resources{Requests: %d},
+	}`, residents, residents, residents, 2*residents+messages+outputs, residents,
+		8192*blocks+header*outputs, blocks, messages+outputs, outputs, messages,
+		spans*outputs+inputBlocks*messages, 4*residents, 2*residents)
+}
+
 // Native emits a command or service. The provider is a concrete type throughout
 // the hot path, and the source contains no connection or transport choices.
 func Native(p *lang.Protocol, peers []int, names []string, provider, pkg string) ([]byte, string, error) {
@@ -327,7 +350,8 @@ func Native(p *lang.Protocol, peers []int, names []string, provider, pkg string)
 	if !ok {
 		return nil, "", fmt.Errorf("missing machine body")
 	}
-	owner, api := ownerSource, serviceSource
+	owner := strings.Replace(ownerSource, "urex.PolicyOptions[int]{}", nativePolicy(residents, plan.outputs, provider == "framed"), 1)
+	api := serviceSource
 	if plan.cells > 0 {
 		fields := fmt.Sprintf("type owner struct {\n\tframes [%d]buffer", plan.cells)
 		owner = strings.Replace(owner, "type owner struct {", fields, 1) + "\n" + bufferSource

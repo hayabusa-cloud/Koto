@@ -7,7 +7,7 @@ import Flow
 namespace Koto.Framed.Table
 open Urex.Receipt
 
-abbrev Address := Bool × Nat
+abbrev Address := Flow.Address
 
 structure Stock where
   slots : Address → Option Handle

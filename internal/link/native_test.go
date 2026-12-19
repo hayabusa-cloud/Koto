@@ -37,6 +37,16 @@ func TestNativeSpecialization(t *testing.T) {
 		}
 	}
 	check(b.Proof, b.Code, "")
+	// A table can have enough receipts for both players and still lack
+	// the control requests needed to stop them. Replay computes the
+	// initializer instead of accepting a second copy of its Go source.
+	const reserve = "ControlReserve: urex.Resources{Requests: 4}"
+	if !bytes.Contains(b.Code, []byte(reserve)) || strings.Contains(b.Proof, reserve) {
+		t.Fatal("expected four independently reconstructed control requests")
+	}
+	under := bytes.Replace(b.Code, []byte(reserve), []byte("ControlReserve: urex.Resources{Requests: 3}"), 1)
+	check(b.Proof, under, "native Go command differs")
+	check(strings.Replace(b.Proof, "Native.Policy.render true", "Native.Policy.render false", 1), b.Code, "native Go command differs")
 	// Even updating the embedded artifact to match the altered Go cannot
 	// justify a different decoded call at a well-typed occurrence.
 	for _, change := range []struct{ from, to, op, other string }{

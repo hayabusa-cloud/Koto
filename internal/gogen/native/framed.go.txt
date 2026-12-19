@@ -2,9 +2,6 @@ type provider = urex.Framed
 type input struct{}
 
 const inputBlocks = 2
-const messages = residents
-const headerBytes = 8
-const outputSpans = 2
 
 func (h *owner) install(opts *urex.RuntimeOptions) error {
 	f, err := urex.NewFramed(urex.FramedOptions{Residents: residents, Records: records, Blocks: records, MaxMessage: width, Messages: 1, InputBlocks: inputBlocks})

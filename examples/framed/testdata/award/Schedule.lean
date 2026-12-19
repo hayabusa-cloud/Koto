@@ -1,4 +1,4 @@
-import Std
+import Proof.PortPolicy
 
 /-! Ordered placement for a table and binary relays. Each leaf supplies
     an absolute readiness bound. One merge costs one more service unit
@@ -269,8 +269,11 @@ theorem feasible {xs : List Seat} (seats : xs ≠ []) (due : Nat) :
   obtain ⟨t,sel,cost⟩ := complete seats
   simp [sel,cost,height_le]
 
-/-- Each edge has two directions and each send reserves two receipts. -/
-def slots (players : Nat) := 8 * (players - 1)
+/-- Each end of an edge needs one resident and two output reservations.
+    The linked roles justify the sum in Tree.lean. -/
+def required (framed : Bool) (players : Nat) : Native.Policy.Budget :=
+  let residents := 4 * (players - 1)
+  Native.Policy.budget framed residents (2 * residents)
 
 -- Same total weight, different least deadline. The middle player needs
 -- an aligned pair, so a sum-only admission test would be incorrect.

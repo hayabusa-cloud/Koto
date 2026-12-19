@@ -3,6 +3,7 @@ import Proof.PortLink
 import Proof.PortHistory
 import Proof.PortMeaning
 import Proof.PortNative
+import Proof.PortPolicy
 import Proof.PortDrive
 import Proof.TransportFile
 import Proof.PortCustody

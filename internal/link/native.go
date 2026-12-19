@@ -96,6 +96,12 @@ theorem shared (n : Nat) :
   rw [Native.Capacity.allLosses, ← provisioned]
   rfl
 #print axioms shared
+theorem admission (framed : Bool) :
+    Native.Policy.Covers framed provision.1.length (Native.rows %[1]d plan)
+      (Native.Policy.budget framed provision.1.length provision.2.2.2) := by
+  rw [Native.Policy.exact, ← provisioned]
+  simp [Native.Capacity.config, Native.Policy.Budget.Fits]
+#print axioms admission
 theorem dispatch {l es d a rest}
     (h : run l (start endpoint) es = some d) (next : d.rest = a :: rest) :
     ∃ c, nativeCalls[endpoint.code.length - d.rest.length]? = some c ∧
@@ -124,7 +130,17 @@ theorem directCost {l d} (packets : List Native.Drive.Packet)
 #print axioms directCost
 end Role%[1]d
 def backend : ByteArray := `, id)
-	lang.WriteSourceBytes(proof, string(code))
+	// Only the surrounding code is quoted. Replay computes the policy
+	// initializer from the role's checked peer and output counts.
+	const call = "p, err := urex.NewPolicy("
+	before, args, found := strings.Cut(string(code), call)
+	_, after, end := strings.Cut(args, ")\n")
+	if !found || !end {
+		return fmt.Errorf("missing native policy initializer")
+	}
+	lang.WriteSourceBytes(proof, before+call)
+	fmt.Fprintf(proof, " ++ (Native.Policy.render %t Role%d.provision.1.length Role%d.provision.2.2.2).toUTF8 ++ ", b.provider == "framed", id, id)
+	lang.WriteSourceBytes(proof, ")\n"+after)
 	proof.WriteString(`
 def main (args : List String) : IO Unit := do
   let [target,manifest] := args | throw <| IO.userError "expected Go command and manifest"

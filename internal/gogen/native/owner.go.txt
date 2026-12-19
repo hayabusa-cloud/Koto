@@ -302,19 +302,7 @@ func openSession(ctx context.Context, addresses map[string]string, announce func
 		}
 	}
 	h := new(owner)
-	const blocks = outputs + residents*inputBlocks
-	p, err := urex.NewPolicy(urex.PolicyOptions[int]{
-		Residents: residents, Outbound: residents, Inbound: residents,
-		// Per endpoint, one ordinary input claim and one control claim.
-		// Framed assembly reserves a waiter before consuming a header.
-		Reservations: 2*residents + outputs + messages, ControlReservations: residents,
-		Budget: urex.Resources{
-			Bytes: 8192*blocks + headerBytes*outputs, Blocks: blocks,
-			Records: outputs + messages, Receipts: outputs, Waiters: messages,
-			Spans: outputSpans*outputs + inputBlocks*messages, Requests: 4 * residents,
-		},
-		ControlReserve: urex.Resources{Requests: 2 * residents},
-	})
+	p, err := urex.NewPolicy(urex.PolicyOptions[int]{})
 	if err != nil {
 		return nil, err
 	}

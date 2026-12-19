@@ -74,11 +74,27 @@ sh examples/framed/transfer.sh
 
 The player’s first attempt to delegate the buffer has to wait because the runtime has yet to process the send. The [test](testdata/physical/player_test.go) replaces the worker after every poll and asks for the last result again. The new worker sees the same result. Only a fresh poll after the send settles can transfer ownership.
 
+What if the kernel accepts no bytes? For a nonempty send, `-EAGAIN` lets `urex` resubmit the same bytes under the same receipt. A zero result or any other error stops the connection. The [replay test](testdata/physical/check.lean) inserts each kind of completion before a successful attempt. Only the `-EAGAIN` history passes.
+
 Two more runs stop the player before it can delegate. One stops just after admission, before the first submission. The other waits until the peer has read the word, then stops the owner before it processes the payload completion. The receipt first reports a cancellation with zero bytes written. The late completion raises that count to four. The cancellation stands, and the owner can now return the receipt.
 
-The script prints an evidence directory. Its `framed.lean` and `stream.lean` files contain the generated companions and the player's observed events. A [test-only Go overlay](testdata/physical/instrument.go) records the selected provider's reservations, submissions, target completions, terminal notices and debits. It maps tokens to local numbers and reads the receipt independently at the owner. The ordinary command and package contain no tracing hooks.
+### Two connections, one award
 
-[Lean](flow.lean) checks each record generation and reservation, matches submissions to completions and distinguishes successful delivery from a cancelled send. The [replay](testdata/physical/check.lean) derives the expected words and output indices from the linked player. It also tries corrupted histories. This checks the observed runs on one resident. It assumes faithful capture, the provider's connection identity and the kernel's reported results.
+The same script runs the [table](testdata/physical/table_test.go) with two players. The table sends both players the same award. The test simulates one loss report per player, so the table keeps four receipts across a worker change. Repeating the last poll must leave all four intact.
+
+In the `retryStop` run, the first player reads the original award before the table retries it. Shutdown cancels the retry. The two copies carry the same value over the same connection, yet their receipts record different outcomes. The owner keeps originals and retries in separate arrays. [Replay](testdata/physical/overlap.lean) uses the array and index to check each result.
+
+The order matters. If the original fails, the queued retry cannot succeed on that connection. If shutdown finds the original still on loan to the kernel, `urex` releases the queued retry first. The [release order test](testdata/physical/overlap.lean) reverses those releases. Each receipt still has the same history, but Lean rejects the combined trace.
+
+Across connections, the owner routes completions by token. Both connections can use slot zero in their own record tables, but they share one reservation pool. Two outstanding submissions must have distinct tokens. A token becomes available again when its submission completes.
+
+The script prints an evidence directory. Open `framed.lean` or `stream.lean` for the [player replay](testdata/physical/check.lean) and the corresponding `*-table.lean` for the table. A [test-only Go overlay](testdata/physical/instrument.go) records the provider’s events and reads the owner’s receipts independently. The [checker](flow.lean) follows each record and reservation through reuse, submission, completion and release.
+
+For each output, [Lean matches the reservation](testdata/physical/charges.lean) to the record that borrowed it. The ticket, generation and position in the trace must agree at both booking and return. Lean recomputes the balance from the live tickets at every change.
+
+The totals alone can hide a mistake. Assign both control reservations to the first connection and the second has no control capacity of its own. The [ownership test](testdata/physical/overlap.lean) keeps every amount unchanged. Replay rejects the assignment because each connection needs its own input and control reservations before it can borrow storage. At shutdown the owner can still return receipts after those reservations have ended.
+
+Replay assumes faithful capture, correct connection bindings and truthful kernel results. The generated command and package contain no tracing hooks.
 
 ## Regroup 64 players
 
@@ -98,7 +114,9 @@ Now suppose the first player needs six service units to get ready. All other pla
 
 Seat order matters even for timing. With three players, readiness bounds `[0, 1, 0]` need three units because the middle player must play in a subgroup. The same bounds in the order `[0, 0, 1]` need only two. The [placement proof](testdata/award/Schedule.lean) shows that the planner always finds a fastest ordered tree for a nonempty roster. The cost measures when the table can decide. Broadcasting the award and settling the loans take additional time.
 
-Changing the shape cannot reduce the total number of receipt slots reserved by these commands. Each of the 126 edges carries one bid and one award. Each send reserves a slot for the original and another for a possible retry. The launcher checks the generated limits and rejects a pool of 503 slots even when the deadline allows seven units. The 504 slots cover the sum of the reservations. Actual use depends on losses and completion order.
+Regrouping changes when the table can decide while leaving the total reservations unchanged. Each of the 126 edges carries one bid and one award. Each end reserves a receipt for the original send, one for a possible retry and two requests for control. Across all 127 commands that adds up to 504 receipts and 504 control requests.
+
+The launcher adds up the generated policies and checks the planner’s result for each resource. Even with seven units available, the planner rejects 503 receipts. It also rejects a budget that moves one control request into the ordinary pool. The total number of requests stays the same, but a connection could run short during shutdown. These figures describe installed capacity. Actual use depends on losses and completion order.
 
 The [proof](testdata/award/Tree.lean) checks the message types and the local rules against the linked programs. For every finite binary tree, the only complete vector of replies gives the first claim in seat order to every participant. The group bid captures exactly what an outside table can observe by placing other players before or after that group. This argument concerns completed exchanges. The deployment supplies the correct connections and sufficient service to finish them.
 

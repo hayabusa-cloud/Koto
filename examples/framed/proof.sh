@@ -66,6 +66,8 @@ elan run "$pin" lean -DwarningAsError=true -o Flow.olean Flow.lean
 elan run "$pin" lean -DwarningAsError=true -o Inventory.olean Inventory.lean
 elan run "$pin" leanexport Inventory -- \
     Koto.Framed.Flow.balance Koto.Framed.Flow.settlement Koto.Framed.Flow.late Koto.Port.Target.position_guard \
+    Koto.Framed.Flow.submission Koto.Framed.Flow.target Koto.Framed.Flow.noRestart Koto.Framed.Flow.disposition \
+    Koto.Port.Native.Policy.exact Role0.admission \
     Koto.Port.Native.transfer Koto.Port.Native.delegate_clear \
     Role0.frameAllocation Koto.Port.Native.Frames.separate Koto.Port.Native.Frames.minimum \
     Koto.Framed.Table.replacement Koto.Framed.Table.reclaim_iff Koto.Framed.Table.notification \

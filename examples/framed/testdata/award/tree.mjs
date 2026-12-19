@@ -12,16 +12,25 @@ const [provider, size = '64', pin] = process.argv.slice(2)
 const count = Number(size)
 assert(Number.isSafeInteger(count) && count >= 2)
 
-// Check the static reservations of the five compiled roles before
-// multiplying them by the number of commands this roster will launch.
-function receipts(role) {
+// Sum the actual policies of the commands that will be installed.
+// Keep control requests separate from ordinary requests.
+function policy(role) {
   const source = readFileSync(role + '.go', 'utf8')
-  assert.match(source, /\bReceipts:\s*outputs,/)
-  return Number(source.match(/^const outputs = (\d+)$/m)[1])
+  const field = name => Number(source.match(new RegExp('\\b' + name + ':\\s*(\\d+),'))[1])
+  const control = field('ControlReservations')
+  const controlRequests = Number(source.match(/ControlReserve: urex.Resources\{Requests: (\d+)\}/)[1])
+  return {
+    ordinary: field('Reservations') - control, control,
+    bytes: field('Bytes'), blocks: field('Blocks'), records: field('Records'), spans: field('Spans'),
+    requests: field('Requests') - controlRequests, controlRequests,
+    receipts: field('Receipts'), waiters: field('Waiters')
+  }
 }
-const slots = ['table', 'north', 'south', 'ada', 'bo'].map(receipts)
-assert.deepEqual(slots, [4, 6, 2, 2, 2])
-const budget = slots[0] + (count - 2) * slots[1] + count * slots[2]
+const [table, relay, pass, ada, bo] = ['table', 'north', 'south', 'ada', 'bo'].map(policy)
+assert.deepEqual(pass, ada)
+assert.deepEqual(pass, bo)
+const budget = Object.fromEntries(Object.keys(table).map(k =>
+  [k, table[k] + (count - 2) * relay[k] + count * pass[k]]))
 
 async function play(bids, tree, name) {
   assert.deepEqual(tree.flat(Infinity), bids)
@@ -88,10 +97,11 @@ function split(xs, divisor) {
   return [split(xs.slice(0, k), divisor), split(xs.slice(k), divisor)]
 }
 
-function select(bids, ready, deadline, receipts) {
+function select(bids, ready, deadline, room) {
   const seats = bids.map((v, i) => v + ':' + ready[i])
   return JSON.parse(execFileSync('elan', [
-    'run', pin, 'lean', '-DwarningAsError=true', '--run', '../Select.lean', String(deadline), String(receipts), ...seats
+    'run', pin, 'lean', '-DwarningAsError=true', '--run', '../Select.lean',
+    provider, String(deadline), JSON.stringify(room), ...seats
   ], { encoding: 'utf8' }))
 }
 
@@ -106,17 +116,21 @@ await play(passes, split(passes, 2), 'halves')
 const late = Math.ceil(Math.log2(count))
 const ready = [late, ...Array(count - 1).fill(0)]
 assert.deepEqual(select(bids, ready, late, budget), [late + 1, budget, null])
-assert.deepEqual(select(bids, ready, late + 1, budget - 1), [late + 1, budget, null])
+const short = { ...budget, receipts: budget.receipts - 1 }
+assert.deepEqual(select(bids, ready, late + 1, short), [late + 1, budget, null])
+const shifted = { ...budget, controlRequests: budget.controlRequests - 1, requests: budget.requests + 1 }
+assert.deepEqual(select(bids, ready, late + 1, shifted), [late + 1, budget, null])
 const [cost, reserved, plan] = select(bids, ready, late + 1, budget)
-assert.equal(reserved, budget)
+assert.deepEqual(reserved, budget)
 assert.equal(cost, late + 1)
 assert.equal(plan[0], bids[0])
-await play(bids, plan, 'planned in ' + cost + ' with ' + reserved + ' receipts')
+await play(bids, plan, 'planned in ' + cost + ' with ' + reserved.receipts + ' receipts and ' +
+  reserved.controlRequests + ' control requests')
 
 // All earlier commands have drained. Replace the first player and
 // give everyone the same readiness. Reuse the same compiled roles.
 const replacement = [bids.find(x => x !== 0) === 1 ? 2 : 1, ...bids.slice(1)]
 const [next, renewed, changed] = select(replacement, passes, late, budget)
-assert.equal(renewed, budget)
+assert.deepEqual(renewed, budget)
 assert.equal(next, late)
 await play(replacement, changed, 'new roster in ' + next)

@@ -20,7 +20,16 @@ func main() {
 	}
 	overlay := map[string]string{}
 	for file, edits := range map[string][][2]string{
+		"policy_budget.go": {
+			{"p.slots[e.slot].claims--", "p.slots[e.slot].claims--\n\treturned(r, e)"},
+		},
+		"assembly.go": {
+			{"charge, err := c.endpoint.owner.reserve(", `charge, err := c.endpoint.owner.kotoReserve("assembly", `},
+		},
 		"native.go": {
+			{"input, err := e.owner.reserve(", `input, err := e.owner.kotoReserve("input", `},
+			{"control, err := e.owner.reserve(", `control, err := e.owner.kotoReserve("control", `},
+			{"charge, err := e.owner.reserve(", `charge, err := e.owner.kotoReserve("output", `},
 			{"return Draft{f, e, i, r.generation}, nil", `observe(c, i, ".borrow")
 	return Draft{f, e, i, r.generation}, nil`},
 			{"return Receipt{accepted: d}, nil", `queued(c, d.slot)

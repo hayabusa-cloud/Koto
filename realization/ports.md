@@ -630,7 +630,11 @@ The generated owner accepts one trusted loss report for the latest committed sen
 
 For admission, charge a direct draft at acquisition and credit it at release. Charge other originals when sending, including one record per delegation. Allow one extra record per ordinary send. Retain these reservations through final drain even if a reusable buffer settles sooner. The largest prefix sum gives the shared output reservation under this policy. Applying that calculation per peer and taking the maximum gives the uniform provider table size, with a minimum of one slot. Provider input storage and control reservations have separate charges.
 
-The [Lean companion](../Proof/PortNative.lean) checks the projected calls, the compact operands and these capacities. The compiler reads the peer names, receive counts and pool sizes back from the generated Go declarations. The [cost proof](../Proof/PortDrive.lean) compares the exact call trace with the statically resolved actions and bounds the register bank. This cost excludes transport, scheduling, retries inside the provider and the optional portable binding. To replay a companion you generated, run the following commands from the repository root.
+Each resident reserves two requests for input and two for control. Framed input can also keep one unfinished message per resident. The [policy proof](../Proof/PortPolicy.lean) computes the least budget in each resource dimension when these reservations can overlap independently with any prefix of sends and retries. This bound concerns reserved capacity. It makes no prediction about which peaks coincide on a running host.
+
+The [Lean companion](../Proof/PortNative.lean) checks the projected calls, compact operands and output capacities. The compiler reads the peer names, receive counts and pool sizes back from the generated Go declarations. Replay reconstructs the `urex.NewPolicy` argument from the checked counts and the selected provider. For example, the two-player table needs four control requests even when all four output receipts fit.
+
+The [cost proof](../Proof/PortDrive.lean) compares the exact call trace with the statically resolved actions and bounds the register bank. This cost excludes transport, scheduling, retries inside the provider and the optional portable binding. To replay a companion you generated, run the following commands from the repository root.
 
 ```sh
 lake build Proof

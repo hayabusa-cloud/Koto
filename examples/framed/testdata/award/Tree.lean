@@ -183,57 +183,77 @@ theorem result {xs l r} (h : choose xs = some (.fork l r)) (replies : List Rank)
   rw [← order, ← sameOrder]
   exact final_iff l.game r.game replies
 
--- A reservation is made separately at every command. The deployment
--- limits their sum while all commands are installed at once.
-def charge (i : Nat) : Nat := (Native.Capacity.config (Native.rows i plan) ports.length).2.2.2
+open Native.Policy (Budget budget)
 
-theorem perRole : charge 0 = 4 ∧ charge 1 = 6 ∧ ∀ v : Rank, charge (2+v.val) = 2 := by
+-- Read both counts from the linked roles. Even a send-only or
+-- receive-only connection reserves input and control capacity.
+def counts (i : Nat) : Nat × Nat :=
+  let cfg := Native.Capacity.config (Native.rows i plan) ports.length
+  (cfg.1.length,cfg.2.2.2)
+
+theorem perRole :
+    counts 0 = (2,4) ∧ counts 1 = (3,6) ∧ ∀ v : Rank, counts (2+v.val) = (1,2) := by
   decide +kernel
 
-def group : Tree → Nat
-  | .leaf v => charge (2+v.val)
-  | .join a b => charge 1 + group a + group b
+def plus (a b : Budget) : Budget :=
+  ⟨a.ordinary + b.ordinary, a.control + b.control, a.bytes + b.bytes, a.blocks + b.blocks,
+   a.records + b.records, a.spans + b.spans, a.requests + b.requests,
+   a.controlRequests + b.controlRequests, a.receipts + b.receipts, a.waiters + b.waiters⟩
 
-private theorem subtree (t : Tree) : group t + 6 = 8 * t.seats.length := by
+theorem compose (f : Bool) (i a j b : Nat) :
+    plus (budget f i a) (budget f j b) = budget f (i+j) (a+b) := by
+  cases f <;> simp [plus,budget,Native.Policy.charge] <;> omega
+
+def role (f : Bool) (i : Nat) := budget f (counts i).1 (counts i).2
+
+def group (f : Bool) : Tree → Budget
+  | .leaf v => role f (2+v.val)
+  | .join a b => plus (role f 1) (plus (group f a) (group f b))
+
+private theorem subtree (f : Bool) (t : Tree) :
+    0 < t.seats.length ∧
+      group f t = budget f (4*t.seats.length-3) (8*t.seats.length-6) := by
   induction t with
-  | leaf v => simp [group,Tree.seats,perRole.2.2 v]
+  | leaf v => simp [group,role,Tree.seats,perRole.2.2 v]
   | join a b l r =>
-    simp only [group,Tree.seats,List.length_append,perRole.2.1]
-    omega
+    simp only [group,role,Tree.seats,List.length_append,perRole.2.1,l.2,r.2,compose]
+    refine ⟨by omega,?_⟩
+    congr 1 <;> omega
 
-def reserve (l r : Layout) := charge 0 + group l.game + group r.game
+def reserve (f : Bool) (l r : Layout) := plus (role f 0) (plus (group f l.game) (group f r.game))
 
-theorem reservation (l r : Layout) :
-    reserve l r = slots (Layout.fork l r).roster.length := by
-  have left := subtree l.game
-  have right := subtree r.game
+theorem reservation (f : Bool) (l r : Layout) :
+    reserve f l r = required f (Layout.fork l r).roster.length := by
+  have left := subtree f l.game
+  have right := subtree f r.game
   rw [sameOrder,List.length_map] at left right
-  simp only [reserve,perRole.1,slots,Layout.roster,List.length_append]
-  omega
+  simp only [reserve,role,perRole.1,required,Layout.roster,List.length_append,left.2,right.2,compose]
+  congr 1 <;> omega
 
-/-- Both budgets and all answers concern the very same deployed shape. -/
-theorem admission {xs : List Seat} (seats : 2 ≤ xs.length) (due limit : Nat) :
-    pack xs ≤ 2^due ∧ slots xs.length ≤ limit ↔
+/-- The deadline, all resource limits and the answers concern the same tree. -/
+theorem admission {xs : List Seat} (seats : 2 ≤ xs.length) (f : Bool) (due : Nat) (room : Budget) :
+    pack xs ≤ 2^due ∧ (required f xs.length).Fits room ↔
       ∃ l r, choose xs = some (.fork l r) ∧ (Layout.fork l r).cost ≤ due ∧
-        reserve l r ≤ limit ∧ ∀ replies, Final l.game r.game replies ↔
+        (reserve f l r).Fits room ∧ ∀ replies, Final l.game r.game replies ↔
           replies = answers (winner (xs.map Prod.fst)) (Layout.fork l r).game := by
   have ne : xs ≠ [] := by intro e; simp [e] at seats
   rw [← feasible ne]
   constructor
-  · rintro ⟨⟨t,h,fast⟩,room⟩
+  · rintro ⟨⟨t,h,fast⟩,fits⟩
     cases t with
     | leaf s =>
       have order := (minimum h).1
       simp [← order, Layout.roster] at seats
     | fork l r =>
-      rw [← (minimum h).1,← reservation] at room
-      exact ⟨l,r,h,fast,room,fun replies => (result h replies).2⟩
-  · rintro ⟨l,r,h,fast,room,_⟩
-    rw [reservation,(minimum h).1] at room
-    exact ⟨⟨_,h,fast⟩,room⟩
+      rw [← (minimum h).1,← reservation] at fits
+      exact ⟨l,r,h,fast,fits,fun replies => (result h replies).2⟩
+  · rintro ⟨l,r,h,fast,fits,_⟩
+    rw [reservation,(minimum h).1] at fits
+    exact ⟨⟨_,h,fast⟩,fits⟩
 
 end Schedule
 
+#print axioms Schedule.compose
 #print axioms Schedule.reservation
 #print axioms Schedule.admission
 #print axioms Schedule.result

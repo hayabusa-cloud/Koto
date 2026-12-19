@@ -34,6 +34,7 @@ private def required : List Name :=
   , ``Port.Native.Capacity.allLosses
   , ``Port.Native.Capacity.append
   , ``Port.Native.Capacity.context
+  , ``Port.Native.Policy.exact
   , ``Port.Native.interchangeable
   , ``Port.Native.Drive.fresh
   , ``Port.Native.Drive.replay_iff
