@@ -37,7 +37,7 @@ Para probar el penalti sin clonar el repositorio, instala la versión publicada 
 ```sh
 go mod init example.com/koto-tools
 go get code.hybscloud.com/koto/cmd/koto
-go install code.hybscloud.com/koto/cmd/koto
+GOWORK=off go install code.hybscloud.com/koto/cmd/koto
 koto guide
 ```
 
@@ -269,7 +269,7 @@ koto link -timeout 30m -protocol -role table -transport framed -package award -o
 koto link -protocol -role north -o "$out/north.ts" "$round"
 koto link -protocol -role south -o "$out/south.wasm" "$round"
 koto link -protocol -role south -check -o "$out/south.wasm" "$round"
-go -C "$out" build ./award
+GOWORK=off go -C "$out" build ./award
 ```
 
 ### Comprobar quién respondió
@@ -354,9 +354,9 @@ Para ver qué comprueba la declaración de sesión, haz una copia del archivo y 
 El [archivo de enlace](examples/compiler/host.json) asocia cada operación a un método del [anfitrión en memoria escrito en Go](examples/compiler/exchange/host.go). Estos comandos vuelven a generar el archivo Go del ejemplo, el certificado de Lean y el registro JSON de las entradas de la verificación. A continuación, verifican el código generado con el código fuente y el anfitrión, y ejecutan el intercambio.
 
 ```sh
-koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
+GOWORK=off koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
   -o examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
-koto verify -binding examples/compiler/host.json -host examples/compiler/exchange \
+GOWORK=off koto verify -binding examples/compiler/host.json -host examples/compiler/exchange \
   -target examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
 GOWORK=off go test -count=1 -run '^ExampleExchange$' -v ./examples/compiler/exchange
 ```

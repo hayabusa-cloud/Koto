@@ -8,30 +8,17 @@ import (
 	"unsafe"
 )
 
-// IoVec represents a scatter/gather I/O descriptor compatible with the
-// standard Linux struct iovec. It is used to pass multiple non-contiguous
-// user-space buffers to the kernel in a single vectored I/O system call
-// (readv, writev, preadv, pwritev, io_uring operations).
-//
-// Memory layout matches the C struct iovec exactly:
-//
-//	struct iovec {
-//	    void  *iov_base;  // Starting address
-//	    size_t iov_len;   // Number of bytes
-//	};
-//
-// The caller must ensure Base points to valid memory for the lifetime of
-// any I/O operation using this IoVec.
+// IoVec describes one memory region using the 64-bit Linux iovec layout.
+// Keep the descriptors and the memory they reference alive and at stable
+// addresses until the operation finishes using them.
 type IoVec struct {
 	Base *byte  // Starting address of the memory block
 	Len  uint64 // Number of bytes to transfer
 }
 
-// IoVecFromBytesSlice converts a slice of byte slices to an IoVec slice
-// suitable for vectored I/O and io_uring buffer registration.
-//
-// The caller must ensure the input byte slices remain valid for the
-// lifetime of any I/O operation using the returned IoVec slice.
+// IoVecFromBytesSlice builds one descriptor per slice using its current
+// length in bytes. The descriptors share the original bytes.
+// Empty input returns nil.
 func IoVecFromBytesSlice(iov [][]byte) []IoVec {
 	if len(iov) == 0 {
 		return nil
@@ -43,10 +30,11 @@ func IoVecFromBytesSlice(iov [][]byte) []IoVec {
 	return vec
 }
 
-// IoVecAddrLen extracts the raw pointer and length from an IoVec slice
-// for direct syscall consumption (readv, writev, io_uring submission).
+// IoVecAddrLen returns the address of the first descriptor and the number
+// of descriptors. Empty input returns (0, 0).
 //
-// Returns (0, 0) for empty or nil slices.
+// The uintptr does not keep vec or its buffers alive. The caller must
+// preserve both for as long as the operation uses them.
 func IoVecAddrLen(vec []IoVec) (addr uintptr, n int) {
 	if len(vec) == 0 {
 		return 0, 0
@@ -55,8 +43,8 @@ func IoVecAddrLen(vec []IoVec) (addr uintptr, n int) {
 	return
 }
 
-// IoVecFrom converts a slice of typed buffers to an IoVec slice.
-// The returned IoVec elements point directly to the buffer memory without copying.
+// IoVecFrom builds one descriptor per array in buffers. Each descriptor
+// covers the entire array and shares its storage. Empty input returns nil.
 func IoVecFrom[T BufferType](buffers []T) []IoVec {
 	if len(buffers) == 0 {
 		return nil
@@ -71,8 +59,8 @@ func IoVecFrom[T BufferType](buffers []T) []IoVec {
 	return vec
 }
 
-// IoVecFromRegisteredBuffers converts a slice of RegisterBuffer to an IoVec slice.
-// The returned IoVec elements point directly to the buffer memory without copying.
+// IoVecFromRegisteredBuffers builds one descriptor per [RegisterBuffer].
+// Each descriptor points to the original buffer. Empty input returns nil.
 func IoVecFromRegisteredBuffers(buffers []RegisterBuffer) []IoVec {
 	if len(buffers) == 0 {
 		return nil

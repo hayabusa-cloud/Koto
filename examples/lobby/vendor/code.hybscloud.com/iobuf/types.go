@@ -6,19 +6,12 @@ package iobuf
 
 import "net"
 
-// PageSize is the memory page size used for aligned allocations.
-//
-// The default value (4 KiB) matches the typical x86-64 and ARM64 page size.
-// Use SetPageSize to configure for systems with different page sizes.
+// PageSize is the alignment and block size in bytes for [AlignedMemBlock].
+// It defaults to 4096. [AlignedMem] and [AlignedMemBlocks] take an explicit size.
 var PageSize uintptr = 4096
 
-// SetPageSize updates the package-level page size used for aligned allocations.
-//
-// This should be called once during initialization, before any calls to
-// AlignedMem or AlignedMemBlocks. Common values:
-//   - 4096 (4 KiB): Standard x86-64, ARM64
-//   - 16384 (16 KiB): Some ARM64 configurations (Apple Silicon)
-//   - 65536 (64 KiB): Some embedded systems
+// SetPageSize sets [PageSize] to size bytes. Supply a positive size during
+// initialization, before any concurrent access to PageSize.
 func SetPageSize(size int) {
 	PageSize = uintptr(size)
 }

@@ -9,9 +9,9 @@ A `koto/ir/1` image carries the local endpoint source and a finite graph of clos
 Run these commands from the Koto distribution with the pinned Lean toolchain.
 
 ```bash
-go run ./cmd/koto ir -o /tmp/echo.kir examples/branching/echo.koto
-go run ./cmd/koto ir -check -o /tmp/echo.kir examples/branching/echo.koto
-go run ./cmd/koto check -json /tmp/echo.kir
+GOWORK=off go run ./cmd/koto ir -o /tmp/echo.kir examples/branching/echo.koto
+GOWORK=off go run ./cmd/koto ir -check -o /tmp/echo.kir examples/branching/echo.koto
+GOWORK=off go run ./cmd/koto check -json /tmp/echo.kir
 lake build Proof
 lake env lean -DwarningAsError=true --run /tmp/echo.kir.proof.lean /tmp/echo.kir examples/branching/echo.koto
 ```
@@ -22,8 +22,8 @@ If you already have an image, give `ir` the same path twice to add or refresh it
 
 ```bash
 cp examples/branching/echo-relocated.kir /tmp/relocated.kir
-go run ./cmd/koto ir -o /tmp/relocated.kir /tmp/relocated.kir
-go run ./cmd/koto ir -check -o /tmp/relocated.kir examples/branching/echo.koto
+GOWORK=off go run ./cmd/koto ir -o /tmp/relocated.kir /tmp/relocated.kir
+GOWORK=off go run ./cmd/koto ir -check -o /tmp/relocated.kir examples/branching/echo.koto
 ```
 
 The export writes only `/tmp/relocated.kir.proof.lean`. With a different destination, `ir` copies the supplied image byte for byte and writes the proof beside the copy. Both forms preserve the author's JSON formatting and instruction addresses for finite endpoints and recurring roles.

@@ -37,7 +37,7 @@ To try the penalty kick, install the published CLI in an empty directory. For th
 ```sh
 go mod init example.com/koto-tools
 go get code.hybscloud.com/koto/cmd/koto
-go install code.hybscloud.com/koto/cmd/koto
+GOWORK=off go install code.hybscloud.com/koto/cmd/koto
 koto guide
 ```
 
@@ -269,7 +269,7 @@ koto link -timeout 30m -protocol -role table -transport framed -package award -o
 koto link -protocol -role north -o "$out/north.ts" "$round"
 koto link -protocol -role south -o "$out/south.wasm" "$round"
 koto link -protocol -role south -check -o "$out/south.wasm" "$round"
-go -C "$out" build ./award
+GOWORK=off go -C "$out" build ./award
 ```
 
 ### Check who replied
@@ -354,9 +354,9 @@ To see what the session declaration checks, copy the file and change `send true;
 The [binding](examples/compiler/host.json) maps each action to a method on the [in-memory Go host](examples/compiler/exchange/host.go). The commands below regenerate the Go file, Lean certificate, and JSON record of verification inputs. They then verify the generated code against the source and host before running the exchange.
 
 ```sh
-koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
+GOWORK=off koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
   -o examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
-koto verify -binding examples/compiler/host.json -host examples/compiler/exchange \
+GOWORK=off koto verify -binding examples/compiler/host.json -host examples/compiler/exchange \
   -target examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
 GOWORK=off go test -count=1 -run '^ExampleExchange$' -v ./examples/compiler/exchange
 ```

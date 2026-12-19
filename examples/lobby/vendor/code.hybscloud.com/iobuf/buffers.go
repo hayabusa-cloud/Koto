@@ -23,14 +23,9 @@ type (
 	RegisterBufferPool = BoundedPool[RegisterBuffer]
 )
 
-// AlignedMem returns a byte slice with the specified size
-// and starting address aligned to the memory page size.
-//
-// This is useful for DMA operations and io_uring registered buffers
-// that require page-aligned memory addresses.
-//
-// The returned slice shares underlying memory with a larger allocation;
-// do not assume len(result) == cap(result).
+// AlignedMem returns size bytes with a starting address aligned to pageSize.
+// Supply a positive alignment and a nonnegative size that leaves room for
+// up to pageSize-1 bytes of padding.
 func AlignedMem(size int, pageSize uintptr) []byte {
 	p := make([]byte, uintptr(size)+pageSize-1)
 	base := unsafe.Pointer(unsafe.SliceData(p))
@@ -40,10 +35,8 @@ func AlignedMem(size int, pageSize uintptr) []byte {
 
 // AlignedMemBlocks returns n page-aligned byte slices, each of length pageSize.
 //
-// All returned slices share a single contiguous underlying allocation,
-// which is more memory-efficient than calling AlignedMem n times.
-//
-// Panics if n < 1.
+// The blocks occupy disjoint regions of one allocation. Supply a positive
+// pageSize and ensure (n+1)*pageSize fits in an int. It panics if n < 1.
 func AlignedMemBlocks(n int, pageSize uintptr) (blocks [][]byte) {
 	if n < 1 {
 		panic("bad block num")
@@ -58,25 +51,16 @@ func AlignedMemBlocks(n int, pageSize uintptr) (blocks [][]byte) {
 	return
 }
 
-// AlignedMemBlock returns a single page-aligned block using the system page size.
-//
-// This is a convenience function equivalent to AlignedMemBlocks(1, PageSize)[0].
+// AlignedMemBlock returns one block of [PageSize] bytes aligned to [PageSize].
 func AlignedMemBlock() []byte {
 	return AlignedMemBlocks(1, PageSize)[0]
 }
 
-// CacheLineSize is the CPU L1 cache line size for the current architecture.
-// This is detected at compile time based on the target architecture:
-//   - amd64: 64 bytes (Intel/AMD)
-//   - arm64: 128 bytes (conservative for Apple Silicon)
-//   - riscv64: 64 bytes
-//   - loong64: 64 bytes
-//   - others: 64 bytes (default)
+// CacheLineSize is the alignment used by this package for cache lines.
+// It is 128 bytes on arm64 and 64 bytes on other supported architectures.
 const CacheLineSize = internal.CacheLineSize
 
-// CacheLineAlignedMem returns a byte slice with the specified size
-// and starting address aligned to the CPU cache line size.
-// This is useful for preventing false sharing in concurrent data structures.
+// CacheLineAlignedMem returns size bytes aligned to [CacheLineSize].
 func CacheLineAlignedMem(size int) []byte {
 	align := uintptr(CacheLineSize)
 	p := make([]byte, uintptr(size)+align-1)
@@ -85,9 +69,9 @@ func CacheLineAlignedMem(size int) []byte {
 	return unsafe.Slice((*byte)(unsafe.Add(base, offset)), size)
 }
 
-// CacheLineAlignedMemBlocks returns n cache-line-aligned byte slices,
-// each of length blockSize. Adjacent blocks are separated by cache line
-// boundaries to prevent false sharing.
+// CacheLineAlignedMemBlocks returns n slices of length blockSize from one
+// allocation. The stride rounds up to a multiple of [CacheLineSize].
+// It panics if n < 1.
 func CacheLineAlignedMemBlocks(n int, blockSize int) (blocks [][]byte) {
 	if n < 1 {
 		panic("bad block num")
@@ -211,7 +195,7 @@ func TierBySize(size int) BufferTier {
 	}
 }
 
-// Size returns the buffer size for this tier.
+// Size returns the tier's size in bytes, or [BufferSizeTitan] for an invalid tier.
 func (t BufferTier) Size() int {
 	if t < 0 || t >= TierEnd {
 		return BufferSizeTitan
@@ -219,8 +203,8 @@ func (t BufferTier) Size() int {
 	return bufferSizes[t]
 }
 
-// BufferSizeFor returns the smallest buffer size that can hold 'size' bytes.
-// This is a convenience function equivalent to TierBySize(size).Size().
+// BufferSizeFor returns the size of the tier selected by [TierBySize].
+// The result is capped at [BufferSizeTitan], even for larger requests.
 func BufferSizeFor(size int) int {
 	return TierBySize(size).Size()
 }
@@ -306,8 +290,7 @@ type (
 	TitanBuffer [BufferSizeTitan]byte
 )
 
-// Reset methods are no-op implementations satisfying the Pool item contract.
-// Buffer contents are not zeroed; callers should clear sensitive data explicitly.
+// Reset leaves the bytes unchanged. Clear sensitive data before returning it.
 
 func (b PicoBuffer) Reset()   {}
 func (b NanoBuffer) Reset()   {}
@@ -322,21 +305,18 @@ func (b VastBuffer) Reset()   {}
 func (b GiantBuffer) Reset()  {}
 func (b TitanBuffer) Reset()  {}
 
-// ArrayFromSlice returns a buffer of type T by copying from the slice at the given offset.
-//
-// The caller must ensure offset+unsafe.Sizeof(T{}) <= len(s).
-// The returned array is a copy, not a view of the underlying slice.
+// ArrayFromSlice copies one T from s at byte offset.
+// The caller must ensure offset is nonnegative and a full T fits in s
+// starting at offset. For a shared view, use [SliceOfArray].
 func ArrayFromSlice[T BufferType](s []byte, offset int64) T {
 	ptr := unsafe.Add(unsafe.Pointer(unsafe.SliceData(s)), offset)
 	return *(*T)(ptr)
 }
 
-// SliceOfArray returns a slice of n buffers of type T viewed from the underlying slice.
-//
-// The returned slice references the same memory as s[offset:]; modifications
-// to either will be visible in both. The caller must ensure:
-//   - offset + n*unsafe.Sizeof(T{}) <= len(s)
-//   - n >= 1 (panics otherwise)
+// SliceOfArray views n consecutive buffers of type T in s at byte offset.
+// Writes through either slice change the same bytes. The caller must ensure
+// offset is nonnegative and all n buffers fit in s starting at offset.
+// SliceOfArray panics if n < 1.
 func SliceOfArray[T BufferType](s []byte, offset int64, n int) []T {
 	if n < 1 {
 		panic("invalid array count")

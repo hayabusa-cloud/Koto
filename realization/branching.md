@@ -61,9 +61,9 @@ The compact image has 11 rows. With a true vote it offers a send of true and rel
 From the product root, the following commands check the image, infer the two peers and replay a loan across the false branch. In the trace only the left buffer is borrowed. The right release succeeds after a nonterminal completion. The left release follows the terminal completion for that request.
 
 ```sh
-go run ./cmd/koto ir -o /tmp/vote.kir examples/joins/vote.koto
-go run ./cmd/koto link examples/joins/network.json
-go run ./cmd/koto trace -events examples/joins/trace.json /tmp/vote.kir
+GOWORK=off go run ./cmd/koto ir -o /tmp/vote.kir examples/joins/vote.koto
+GOWORK=off go run ./cmd/koto link examples/joins/network.json
+GOWORK=off go run ./cmd/koto trace -events examples/joins/trace.json /tmp/vote.kir
 ```
 
 ## Semantic Model

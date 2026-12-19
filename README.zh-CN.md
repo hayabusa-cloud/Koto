@@ -37,7 +37,7 @@ Koto 提供了一门描述多人游戏中各个角色如何通信的语言，以
 ```sh
 go mod init example.com/koto-tools
 go get code.hybscloud.com/koto/cmd/koto
-go install code.hybscloud.com/koto/cmd/koto
+GOWORK=off go install code.hybscloud.com/koto/cmd/koto
 koto guide
 ```
 
@@ -269,7 +269,7 @@ koto link -timeout 30m -protocol -role table -transport framed -package award -o
 koto link -protocol -role north -o "$out/north.ts" "$round"
 koto link -protocol -role south -o "$out/south.wasm" "$round"
 koto link -protocol -role south -check -o "$out/south.wasm" "$round"
-go -C "$out" build ./award
+GOWORK=off go -C "$out" build ./award
 ```
 
 ### 核对回复来自谁
@@ -354,9 +354,9 @@ checked examples/compiler/exchange.koto: 4 actions; 0 residual resources; sessio
 [绑定文件](examples/compiler/host.json)为每个操作指定一个 Go 方法，由[内存中的宿主](examples/compiler/exchange/host.go)实现。以下命令重新生成示例的 Go 文件、Lean 证书和记录验证输入的 JSON 文件，再对照源码和宿主验证生成的代码，最后运行示例。
 
 ```sh
-koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
+GOWORK=off koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
   -o examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
-koto verify -binding examples/compiler/host.json -host examples/compiler/exchange \
+GOWORK=off koto verify -binding examples/compiler/host.json -host examples/compiler/exchange \
   -target examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
 GOWORK=off go test -count=1 -run '^ExampleExchange$' -v ./examples/compiler/exchange
 ```

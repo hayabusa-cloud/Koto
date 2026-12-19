@@ -15,7 +15,7 @@ Use Go 1.27 or newer. Add Go’s executable directory to `PATH` (`GOBIN`, or `$(
 ```sh
 go mod init example.com/koto-tools
 go get code.hybscloud.com/koto/cmd/koto
-go install code.hybscloud.com/koto/cmd/koto
+GOWORK=off go install code.hybscloud.com/koto/cmd/koto
 ```
 
 If you have the Koto sources, you can install the matching CLI from the repository root instead.

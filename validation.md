@@ -274,8 +274,8 @@ Open a CI run to read the coverage table for each Go version. Each table reports
 Download and unpack the run’s `go-coverage-1.27.x` or `go-coverage-stable` artifact. From the corresponding Koto source tree, inspect either profile by function. Use the absolute path to the unpacked files so the lobby command can change directories.
 
 ```sh
-go tool cover -func=/path/to/koto.cover
-go -C examples/lobby tool cover -func=/path/to/lobby.cover
+GOWORK=off go tool cover -func=/path/to/koto.cover
+GOWORK=off go -C examples/lobby tool cover -func=/path/to/lobby.cover
 ```
 
 ## A Pending Exception

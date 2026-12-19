@@ -112,20 +112,12 @@ func NewTitanBufferPool(capacity int) *TitanBufferBoundedPool {
 	return NewBoundedPool[TitanBuffer](capacity)
 }
 
-// BoundedPoolItem is a type constraint for items stored in a BoundedPool.
-//
-// Any type can satisfy this constraint. The alias exists to make the
-// generic type parameter explicit and to allow future extension.
+// BoundedPoolItem permits any Go value in a [BoundedPool].
 type BoundedPoolItem = any
 
-// NewBoundedPool creates a lock-free bounded pool with the specified capacity.
-//
-// The capacity is rounded up to the next power of two for efficient index
-// calculation. The actual capacity can be retrieved via Cap().
-//
-// Panics if capacity < 1 or if rounding would exceed 1<<31.
-//
-// After creation, Fill must be called before Get/Put operations.
+// NewBoundedPool reserves space for capacity items, rounding up to a power
+// of two. It panics if capacity is outside [1, 1<<31]. Call [BoundedPool.Fill]
+// once before using the slots. The default mode is blocking.
 func NewBoundedPool[ItemType BoundedPoolItem](capacity int) *BoundedPool[ItemType] {
 	if capacity < 1 {
 		panic("capacity must be at least 1")
@@ -164,9 +156,14 @@ func NewBoundedPool[ItemType BoundedPoolItem](capacity int) *BoundedPool[ItemTyp
 
 // BoundedPool is a fixed-capacity pool of items addressed by index.
 // After initialization, multiple goroutines can acquire and return indices
-// concurrently. Each caller controls its slot until it returns the index.
+// concurrently. Use the pool through its pointer and never copy it.
 //
-// The index queue is based on [Restricted Memory-Friendly Lock-Free Bounded Queues].
+// The caller must keep each acquired index until all uses of the slot end,
+// then return it to this pool exactly once. The pool does not track owners.
+//
+// The lock-free index queue assumes that fewer than 2^31 successful transfers
+// in the same direction pass a saved cursor before its last use.
+// It is based on [Restricted Memory-Friendly Lock-Free Bounded Queues].
 //
 // [Restricted Memory-Friendly Lock-Free Bounded Queues]: https://nikitakoval.org/publications/ppopp20-queues.pdf
 type BoundedPool[T BoundedPoolItem] struct {
@@ -186,6 +183,7 @@ type BoundedPool[T BoundedPoolItem] struct {
 
 // Fill initializes each slot with one call to newFunc.
 // Call Fill once before sharing the pool or acquiring its first slot.
+// For mutable slices, give each slot its own backing storage.
 func (pool *BoundedPool[T]) Fill(newFunc func() T) {
 	for range pool.capacity {
 		pool.items = append(pool.items, newFunc())
@@ -222,7 +220,8 @@ func (pool *BoundedPool[T]) Value(indirect int) T {
 	return pool.items[indirect]
 }
 
-// SetValue replaces the item at the caller's acquired index.
+// SetValue replaces the item at the caller's acquired index by assignment.
+// Use it to store a modified array or a new slice header.
 func (pool *BoundedPool[T]) SetValue(indirect int, value T) {
 	if len(pool.items) != int(pool.capacity) {
 		panic("must Fill the pool before using it")
@@ -257,10 +256,11 @@ func (pool *BoundedPool[T]) Get() (indirect int, err error) {
 	}
 }
 
-// Put returns an acquired index. Return it once, after all application and
-// kernel access to the slot has ended. When the pool is full, Put waits with
-// [iox.Backoff] in blocking mode and returns [iox.ErrWouldBlock] in nonblocking
-// mode. An unsuccessful Put leaves the slot with its caller.
+// Put returns an acquired index without clearing its item. Return the index
+// once, after all application and kernel access to the slot has ended.
+// When the index queue is full, Put waits with [iox.Backoff] in blocking mode
+// and returns [iox.ErrWouldBlock] in nonblocking mode. An unsuccessful Put
+// leaves the slot with its caller.
 func (pool *BoundedPool[T]) Put(indirect int) error {
 	if len(pool.items) != int(pool.capacity) {
 		panic("must Fill the pool before using it")

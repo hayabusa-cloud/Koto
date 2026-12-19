@@ -508,7 +508,7 @@ The [pair relay](../examples/ports/relay.koto) reads four turns and publishes tw
 
 Two cells suffice. Both are necessary if each live operand occupies one whole cell, even if a worker could rearrange them between calls. Both arms of a match count because a target can evaluate them eagerly. Packing bits or rewriting the expressions would change the storage model. Resource slots, pending I/O and retry allowances stay with the host.
 
-Run `go test ./internal/gogen -run TestPortPair` to exercise the [Go binding](../examples/ports/relay.json). Its [test](../examples/ports/testdata/relay_test.go) changes workers before every poll and makes each call report partial progress before committing. The [client checks](../examples/ports/clients.sh) run the same sixteen turn sequences on all five targets.
+Run `GOWORK=off go test ./internal/gogen -run TestPortPair` to exercise the [Go binding](../examples/ports/relay.json). Its [test](../examples/ports/testdata/relay_test.go) changes workers before every poll and makes each call report partial progress before committing. The [client checks](../examples/ports/clients.sh) run the same sixteen turn sequences on all five targets.
 
 ### Replay one participant
 
@@ -531,7 +531,7 @@ A poll that reports progress with `errMore` can leave the player at the same ins
 
 Suppose two players each submit a bid. The table must read the north seat first, even when the south bid is already available. Both messages have type `Bid`. The [manifest](../examples/framed/testdata/award/round.json) assigns the first receive to north and the second to south. The [table](../examples/framed/testdata/award/table.koto) decides what to do with those bids.
 
-From the Koto root, use a fresh directory for the generated command and the example's runtime dependencies.
+From the Koto root, use a fresh directory for the generated command and the example's runtime dependencies. Setting `GOWORK=off` keeps a parent workspace from substituting local packages for the versions in the copied module.
 
 ```sh
 work=$(mktemp -d)
@@ -539,7 +539,7 @@ cp examples/framed/go.mod examples/framed/go.sum "$work/"
 round=examples/framed/testdata/award/round.json
 koto link -protocol -role table -transport framed -o "$work/main.go" "$round"
 koto link -protocol -role table -transport framed -check -o "$work/main.go" "$round"
-go -C "$work" build -o table main.go
+GOWORK=off go -C "$work" build -o table main.go
 ```
 
 The command accepts a name and a TCP/IPv4 address for each peer. Given the two listening addresses, run `"$work/table" north "$north" south "$south"`. Their order on the command line is immaterial. One address may use `listen://`. For example, a player started with `table listen://127.0.0.1:0` prints its bound address, accepts one connection and prints its return rank on completion. A [relay](../examples/framed/README.md#regroup-64-players) can listen for its parent while connecting to its children. The deployment must establish which participant owns each connection. [Run all three commands](../examples/framed/README.md#generate-the-table-and-both-players)
@@ -604,7 +604,7 @@ Generate a package when a supervisor needs to replace a worker during a round. U
 ```sh
 mkdir -p "$work/award"
 koto link -protocol -role table -transport stream -package award -o "$work/award/table.go" "$round"
-go -C "$work" build ./award
+GOWORK=off go -C "$work" build ./award
 ```
 
 The owner goroutine calls `session, worker, err := award.Open(ctx, addresses, announce)`. The optional `announce` callback receives the listener address before outbound connections start. The context covers the owner's lifetime. After a successful open, serialize all calls on that goroutine and call `session.Shutdown()` once, including on cancellation. [Complete Go example](../examples/framed/testdata/native/service_test.go)
@@ -650,9 +650,9 @@ work=$(mktemp -d)
 cp examples/ports/testdata/table.go "$work/"
 go -C "$work" mod init example.org/court
 go -C "$work" mod edit -require code.hybscloud.com/koto@v0.0.0 -replace "code.hybscloud.com/koto=$(pwd -P)"
-koto compile -binding examples/ports/court.json -host "$work" -o "$work/court.go" court.kir
-koto verify -binding examples/ports/court.json -host "$work" -target "$work/court.go" court.kir
-go test ./internal/gogen -run TestPortPair
+GOWORK=off koto compile -binding examples/ports/court.json -host "$work" -o "$work/court.go" court.kir
+GOWORK=off koto verify -binding examples/ports/court.json -host "$work" -target "$work/court.go" court.kir
+GOWORK=off go test ./internal/gogen -run TestPortPair
 koto target -o "$work/court.wasm" court.kir
 ```
 

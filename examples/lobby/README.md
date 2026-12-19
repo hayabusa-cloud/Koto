@@ -6,7 +6,9 @@ Eight players vote on whether to start a game. Six tables combine their votes in
 
 ## Run
 
-Use Go 1.27 or newer and the pinned Lean toolchain. From the Koto repository root, predict the messages and results for one room, then run 32 rooms and compare each with that prediction.
+Use Go 1.27 or newer and the pinned Lean toolchain. Run the commands from the Koto repository root. The CLI and the lobby have separate Go modules. `GOWORK=off` lets each command use its own module, and `-mod=vendor` selects the runtime packages included with the lobby.
+
+Predict the messages and results for one room, then run 32 rooms and compare each with that prediction.
 
 ```bash
 GOWORK=off go run ./cmd/koto link examples/lobby/inferred.json > /tmp/koto-lobby-split.json
@@ -429,8 +431,8 @@ From the Koto root, the following commands check the example, run the 32-room ha
 ```sh
 lake build Proof.Audit
 lake env lean examples/lobby/referee/pending.lean
-go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestPendingBallotHandoff$' . -args -review-calls /tmp/ballot-review-calls.json
-go run ./cmd/koto link -calls /tmp/ballot-review-calls.json examples/lobby/inferred.json
+GOWORK=off go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestPendingBallotHandoff$' . -args -review-calls /tmp/ballot-review-calls.json
+GOWORK=off go run ./cmd/koto link -calls /tmp/ballot-review-calls.json examples/lobby/inferred.json
 ```
 
 ### Withdrawing a ballot
@@ -441,7 +443,7 @@ For a single scheduled path of seven reviews, a successor needs nine possible re
 
 ```sh
 lake env lean examples/lobby/referee/withdrawal.lean
-go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestWithdrawnBallotHandoff$' .
+GOWORK=off go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestWithdrawnBallotHandoff$' .
 ```
 
 ### Editing an unplayed ballot branch
@@ -453,8 +455,8 @@ Each possible first withdrawal gets one bit. The low bit records a path that fin
 The old worker computes the receipt from its two local rules and sends it over a session. After taking the gate, the successor chooses a slot. It can discard the callback when the receipt is nonzero and the slot's bit is clear. Otherwise it resumes the vote. The test compares all nine choices for eight ballot menus with Lean's installed handlers. [Native handoff](menu_test.go) · [Checked menus](testdata/review-menus.json)
 
 ```sh
-go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestScheduledBallotHandoff$' . -args -menu-calls /tmp/koto-menus.json
-go run ./cmd/koto link -calls /tmp/koto-menus.json examples/lobby/inferred.json
+GOWORK=off go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestScheduledBallotHandoff$' . -args -menu-calls /tmp/koto-menus.json
+GOWORK=off go run ./cmd/koto link -calls /tmp/koto-menus.json examples/lobby/inferred.json
 ```
 
 ### Movement and score reviews
@@ -465,8 +467,8 @@ The issuer records which prefixes can withdraw and how far each route can get. F
 
 ```sh
 lake env lean examples/lobby/referee/routes.lean
-go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestRoute(ReceiptAlphabet|BallotHandoff)$' . -args -route-calls /tmp/koto-routes.json
-go run ./cmd/koto link -calls /tmp/koto-routes.json examples/lobby/inferred.json
+GOWORK=off go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestRoute(ReceiptAlphabet|BallotHandoff)$' . -args -route-calls /tmp/koto-routes.json
+GOWORK=off go run ./cmd/koto link -calls /tmp/koto-routes.json examples/lobby/inferred.json
 ```
 
 ### Leaving or timing out during review
@@ -477,8 +479,8 @@ Two authors can also contribute separate alternatives. The replacement wants to 
 
 ```sh
 lake env lean -DwarningAsError=true examples/lobby/referee/mixed.lean
-go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestMixedBallotHandoff$' . -args -mixed-calls /tmp/koto-mixed-calls.json
-go run ./cmd/koto link -calls /tmp/koto-mixed-calls.json examples/lobby/inferred.json
+GOWORK=off go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -v -run '^TestMixedBallotHandoff$' . -args -mixed-calls /tmp/koto-mixed-calls.json
+GOWORK=off go run ./cmd/koto link -calls /tmp/koto-mixed-calls.json examples/lobby/inferred.json
 ```
 
 ## Recurring reviews
@@ -505,8 +507,8 @@ The example sends the three slots in one byte over a bounded session. The succes
 
 ```sh
 lake build Proof.Audit
-go run ./cmd/koto target -check -block period -fuel 4 -o examples/lobby/referee/period/review.go examples/lobby/referee/reviews.kir
-go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestCyclicBallotHandoff$' . -args -cycle-evidence /tmp/review-observations.txt
+GOWORK=off go run ./cmd/koto target -check -block period -fuel 4 -o examples/lobby/referee/period/review.go examples/lobby/referee/reviews.kir
+GOWORK=off go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestCyclicBallotHandoff$' . -args -cycle-evidence /tmp/review-observations.txt
 lake env lean --run examples/lobby/referee/cycle.lean /tmp/review-observations.txt
 ```
 
@@ -522,8 +524,8 @@ Go checks the order and values against the original slot sequence. Lean independ
 
 ```sh
 lake build Proof.Audit
-go run ./cmd/koto target -check -block round -o examples/lobby/referee/round/review.go examples/lobby/referee/growing.kir
-go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestGrowingBallotHandoff$' . -args -growing-evidence /tmp/growing-observations.txt
+GOWORK=off go run ./cmd/koto target -check -block round -o examples/lobby/referee/round/review.go examples/lobby/referee/growing.kir
+GOWORK=off go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestGrowingBallotHandoff$' . -args -growing-evidence /tmp/growing-observations.txt
 lake env lean --run examples/lobby/referee/growing.lean /tmp/growing-observations.txt
 ```
 
@@ -540,25 +542,25 @@ From the repository root, run both choices at every cut from 0 through 191.
 ```sh
 lake build Proof.Audit
 src=examples/lobby/referee
-go run ./cmd/koto specialize -check -growth -routes "$src/routes.json" -o "$src/resume/retention.json" "$src/single.kir"
-go run ./cmd/koto target -check -block resume -routes "$src/routes.json" -o "$src/resume/review.go" "$src/single.kir"
-go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestResumeBallotHandoff$' . -args -resume-evidence /tmp/resume-observations.txt
+GOWORK=off go run ./cmd/koto specialize -check -growth -routes "$src/routes.json" -o "$src/resume/retention.json" "$src/single.kir"
+GOWORK=off go run ./cmd/koto target -check -block resume -routes "$src/routes.json" -o "$src/resume/review.go" "$src/single.kir"
+GOWORK=off go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestResumeBallotHandoff$' . -args -resume-evidence /tmp/resume-observations.txt
 lake env lean --run "$src/resume.lean" /tmp/resume-observations.txt
 ```
 
 To compare the Go and WebAssembly callbacks on those same handoffs, run the [replay](referee/resume/replay.mjs) with the observation file above. Each installation uses only the rank sent by the desk and the selected destination. Each call receives the value returned by its predecessor.
 
 ```sh
-go run ./cmd/koto target -block resume -routes "$src/routes.json" -o review.wasm "$src/single.kir"
-go run ./cmd/koto target -block resume -routes "$src/routes.json" -bind review.wasm -o installation.json "$src/single.kir"
+GOWORK=off go run ./cmd/koto target -block resume -routes "$src/routes.json" -o review.wasm "$src/single.kir"
+GOWORK=off go run ./cmd/koto target -block resume -routes "$src/routes.json" -bind review.wasm -o installation.json "$src/single.kir"
 node "$src/resume/replay.mjs" review.wasm installation.json /tmp/resume-observations.txt
 ```
 
 A creator now wants the option to reopen a review at the [one-view referee](referee/return.json) after final inspection. Compare the policies, bind the same module at the new entry and replay the change.
 
 ```sh
-go run ./cmd/koto specialize -check -growth -from-routes "$src/routes.json" -routes "$src/return.json" -o "$src/resume/transfer.json" "$src/single.kir"
-go run ./cmd/koto target -block resume -routes "$src/return.json" -bind review.wasm -o return-installation.json "$src/single.kir"
+GOWORK=off go run ./cmd/koto specialize -check -growth -from-routes "$src/routes.json" -routes "$src/return.json" -o "$src/resume/transfer.json" "$src/single.kir"
+GOWORK=off go run ./cmd/koto target -block resume -routes "$src/return.json" -bind review.wasm -o return-installation.json "$src/single.kir"
 node "$src/resume/replay.mjs" review.wasm installation.json /tmp/resume-observations.txt return-installation.json
 ```
 

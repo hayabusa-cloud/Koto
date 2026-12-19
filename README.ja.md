@@ -37,7 +37,7 @@ Go 1.27 以降と [elan](https://lean-lang.org/install/) をインストール�
 ```sh
 go mod init example.com/koto-tools
 go get code.hybscloud.com/koto/cmd/koto
-go install code.hybscloud.com/koto/cmd/koto
+GOWORK=off go install code.hybscloud.com/koto/cmd/koto
 koto guide
 ```
 
@@ -269,7 +269,7 @@ koto link -timeout 30m -protocol -role table -transport framed -package award -o
 koto link -protocol -role north -o "$out/north.ts" "$round"
 koto link -protocol -role south -o "$out/south.wasm" "$round"
 koto link -protocol -role south -check -o "$out/south.wasm" "$round"
-go -C "$out" build ./award
+GOWORK=off go -C "$out" build ./award
 ```
 
 ### 返信の送信元を確かめる
@@ -354,9 +354,9 @@ checked examples/compiler/exchange.koto: 4 actions; 0 residual resources; sessio
 [バインディングファイル](examples/compiler/host.json)で、各操作を[メモリ上で動く Go ホスト](examples/compiler/exchange/host.go)のメソッドに対応付けます。次のコマンドで、サンプルの Go ファイル、Lean の証明書、検証に使う入力を記録した JSON ファイルを再生成します。続いて元のソースとホストに照らして生成コードを検証し、サンプルを実行します。
 
 ```sh
-koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
+GOWORK=off koto compile -binding examples/compiler/host.json -host examples/compiler/exchange \
   -o examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
-koto verify -binding examples/compiler/host.json -host examples/compiler/exchange \
+GOWORK=off koto verify -binding examples/compiler/host.json -host examples/compiler/exchange \
   -target examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
 GOWORK=off go test -count=1 -run '^ExampleExchange$' -v ./examples/compiler/exchange
 ```

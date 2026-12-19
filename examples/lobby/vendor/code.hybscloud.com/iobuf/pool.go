@@ -4,21 +4,14 @@
 
 package iobuf
 
-// Pool is a generic object pool interface with configurable blocking semantics.
-//
-// Implementations may operate in blocking or non-blocking mode. In blocking
-// mode, Get blocks until an item is available and Put blocks until space
-// is available. In non-blocking mode, both operations return iox.ErrWouldBlock
-// instead of blocking.
-//
-// All implementations must be safe for concurrent use.
+// Pool transfers items between concurrent callers. Blocking implementations
+// wait for an item or space. Nonblocking implementations return
+// iox.ErrWouldBlock when the transfer cannot proceed.
 type Pool[T any] interface {
-	// Put returns the item to the pool.
-	// Returns iox.ErrWouldBlock if non-blocking and full.
+	// Put returns item to the pool. On failure the caller retains item.
 	Put(item T) error
 
-	// Get acquires an item from the pool.
-	// Returns iox.ErrWouldBlock if non-blocking and empty.
+	// Get acquires an item. Use the result only when err is nil.
 	Get() (item T, err error)
 }
 
