@@ -1,10 +1,12 @@
 # Koto — Systems Contracts and Realizations
 
-Koto describes a protocol one participant at a time. A local program says what the participant can observe, which messages it exchanges and which resources it owns. Linking the programs lets you check what the participants can do together.
+Koto is a typed intermediate representation for multiplayer protocols. A participant’s program, or *endpoint*, describes what it can observe, which messages it exchanges and which resources it owns. The same program serves as input to the checker, the linker and the compiler.
 
-Consider a [penalty kick](examples/penalty-kick/README.md). The striker sends a direction and waits for a verdict. The keeper follows the same protocol. Only the referee needs the scoring rule. You can check the referee before either player exists, then link the three and inspect both replies.
+Consider a [penalty kick](examples/penalty-kick/README.md). The striker and keeper each send a direction and wait for a verdict. The referee receives both directions and replies to each player. Its local session requires two Boolean replies. The game also requires both replies to agree with the scoring rule.
 
-The [systems architecture](architecture.md) separates three questions. What does each participant promise? How does a host carry out that promise? What must survive a change of implementation while a message is in flight? The [realization interface](realization/contract.md) states the corresponding obligations for behavior, resources, timing and cost. General preservation across all implementations remains an open proof obligation.
+You can check the referee’s program on its own. To test the game rule, [link the three programs](README.md#compare-the-verdicts) and compare the reported messages and return values with the expected verdict. In the [two-room puzzle](examples/penalty-kick/gate.md), the players follow the same sequence of actions. Each sends one Boolean, receives another, closes the session and returns the reply. Only the program that decides the outcome changes.
+
+A *host* is the program that runs an endpoint and performs I/O on its behalf. A *realization* connects a contract to a particular implementation, host and toolchain, with evidence that they meet the contract under stated assumptions. The [systems architecture](architecture.md) explains how to account for behavior, resources, timing and cost, including work still in flight when a host changes. The general [realization interface](realization/contract.md) specifies proof obligations beyond the currently checked cases.
 
 ## From one kick to a match
 

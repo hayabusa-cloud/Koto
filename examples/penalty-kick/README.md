@@ -28,6 +28,8 @@ For a save, copy `round.json` in the same directory, set the keeper’s `source`
 
 Check the return values in `participants` as well. A referee can return the right answer and still give one player the wrong verdict. The [conflicting verdicts example](../../README.md#compare-the-verdicts) shows a round that passes the protocol checks but fails the scoring rule.
 
+You can reuse these player programs wherever the player sends one choice and returns one decision. In [One gate, two rules](gate.md), the same bit means Sun or Moon. Change the rule between rooms and check all four pairs with the original clients.
+
 Run `GOWORK=off go test -v ./examples/penalty-kick` from the repository root to compare both replies and all three return values with the expected verdict for all four combinations.
 
 ### Who sends first?

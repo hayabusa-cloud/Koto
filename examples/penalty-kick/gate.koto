@@ -1,0 +1,8 @@
+session ?Bool.?Bool.!Bool.!Bool.end;
+recv Bool as sunA;
+recv Bool as sunB;
+let open = sunA == sunB;
+send open;
+send open;
+close;
+return open;

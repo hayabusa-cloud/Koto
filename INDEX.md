@@ -5,6 +5,7 @@ Start with [one penalty kick](README.md#a-two-player-penalty-kick), then [follow
 | Task | Start here |
 | --- | --- |
 | Write and check a participant | [Source syntax](compiler.md#source-language) · [CLI commands](tooling.md#workflow) |
+| Change a rule with a coding agent | [Choose the context](intake.md#give-a-coding-agent-one-decision) · [Run both versions](examples/penalty-kick/gate.md) · [Measure the work](architecture.md#the-cost-of-a-rule-change) |
 | Find out which participants can communicate | [Infer peers](realization/linking.md) · [Link named roles](tooling.md#inference-and-protocol-linking) |
 | Generate code for an application | [Choose a target](README.md#generate-server-and-client-code) · [Build a Go service and two clients](README.md#generate-a-go-service-and-two-clients) |
 | Investigate a pending operation | [Trace a buffer](intake.md#follow-a-buffer-through-an-exchange) · [Inspect a running game](realization/ports.md#check-a-running-game) |

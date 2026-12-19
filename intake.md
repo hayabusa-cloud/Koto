@@ -10,6 +10,18 @@ Use the [architecture](architecture.md) to separate three questions.
 
 The [realization interface](realization/contract.md) spells out these obligations. Choose a language fragment that expresses the promise and state what you assume about the host. If the fragment cannot express part of the promise, identify the extension you need before claiming that guarantee.
 
+## Give a coding agent one decision
+
+Start with the participant that has enough information to make the decision. In the [two-room puzzle](examples/penalty-kick/gate.md), each player knows one symbol. Only the gate knows both. To change when the gate opens, give the agent the gate’s source, the meaning and order of its messages, and the expected result for each pair of symbols.
+
+The agent can keep the generated clients out of its prompt. The tools still use their saved graphs to check the whole exchange.
+
+1. **Check the edit.** Run `koto check -json gate.koto`. Inspect the [result type and remaining obligations](tooling.md#reading-a-check-report). A local error can usually be addressed in this file.
+2. **Test the rule.** Export the changed graph and run `koto link` for each lineup. Compare both replies and all three return values with the expected result. If a row fails, give the agent that lineup, its expected result and the reported messages.
+3. **Build the affected code.** Generate the new gate with `koto target`. Check the saved output with `-check` and exercise it with the clients. For an endpoint bound to Go methods, use [`koto compile` and `koto verify`](compiler.md#compilation-and-verification).
+
+Expand the scope when an assumption changes. For example, a client that predicts whether the gate will open also implements the rule. Include its prediction in the tests. If a change affects who can release a buffer, follow the operation into the host.
+
 ## Follow a buffer through an exchange
 
 The [echo endpoint](examples/branching/echo.koto) owns a buffer named `payload`. Its session `?Bool.!Bool.end` permits a close after one receive and one send. Both branches close the session, release the buffer and return the bit.

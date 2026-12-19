@@ -10,19 +10,25 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **Español** | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Koto es un lenguaje y un compilador para protocolos de juegos multijugador. Te permite probar cómo intercambian mensajes el servidor y los clientes de un juego antes de escribir el código de red.
+Protocolos multijugador compilados a Go, C#, C++17, TypeScript y WebAssembly.
 
-Piensa en un [penalti](#un-penalti-entre-dos-jugadores). El delantero comunica al árbitro hacia dónde tira y el portero, hacia dónde se lanza. Si eligen lados distintos, es gol. Solo tienes que escribir esa regla una vez, en el programa del árbitro.
+## Descripción general
 
-Cada rol tiene un pequeño programa que representa un *extremo del protocolo*. Koto comprueba el tipo y el orden de los mensajes que envía y recibe cada programa. Al enlazar los tres, puedes seguir la jugada mensaje a mensaje. Si el delantero ve «gol» y el portero ve «parada», la traza muestra exactamente qué envió el árbitro a cada uno.
+Koto es un lenguaje y un compilador que permiten describir y comprobar cómo se comunican los participantes de un juego multijugador.
 
-Estos programas sirven de representación intermedia (IR) tipada del protocolo. A partir de ellos, Koto [genera el código del servidor y de los clientes](#generar-el-código-del-servidor-y-del-cliente). El [ejemplo del servicio en Go](#generar-un-servicio-en-go-y-dos-clientes) conecta clientes en TypeScript y WebAssembly con un servidor en Go que utiliza `urex`, el entorno de ejecución de E/S de [code.hybscloud.com](https://code.hybscloud.com/).
+En el [ejemplo del penalti](#un-penalti-entre-dos-jugadores), el árbitro envía a cada jugador un valor booleano que indica si ha sido gol. Supón que el delantero tira a la izquierda y el portero se lanza al mismo lado. Es una parada. Si el delantero ve «gol» y el portero ve «parada», las dos respuestas tienen el tipo esperado, pero solo una es correcta.
 
-[Instalación](#instalación) · [Primera ronda](#un-penalti-entre-dos-jugadores) · [Generación de código](#generar-el-código-del-servidor-y-del-cliente) · [Agente de programación](#trabajar-con-un-agente-de-programación) · [Servicio en Go](#generar-un-servicio-en-go-y-dos-clientes) · [E/S en Go](#conectar-un-extremo-del-protocolo-con-su-anfitrión) · [Ejemplos multijugador](#ejemplos-multijugador) · [Especificación](#leer-la-especificación)
+En Koto, cada participante tiene un pequeño programa que representa un *extremo del protocolo*. Describe los mensajes que intercambia y los recursos que tiene a su cargo. Solo el programa del árbitro necesita la regla que determina si hay gol.
+
+`koto check` comprueba el tipo y el orden de los mensajes de un participante. Incluso el árbitro que da dos veredictos contradictorios pasa esta comprobación. Con `koto link` puedes ejecutar los tres programas juntos y [comparar las dos respuestas](#comparar-los-veredictos) con el resultado esperado antes de escribir el código de red. Un [agente de programación](#trabajar-con-un-agente-de-programación) puede corregir el programa del árbitro y repetir la jugada sin modificar los programas de los jugadores.
+
+Estos mismos programas forman una representación intermedia (IR) tipada a partir de la cual Koto [genera el código del servidor y de los clientes](#generar-el-código-del-servidor-y-del-cliente). El [ejemplo del servicio en Go](#generar-un-servicio-en-go-y-dos-clientes) conecta clientes en TypeScript y WebAssembly con un servidor en Go que utiliza `urex`, el entorno de ejecución de E/S de [code.hybscloud.com](https://code.hybscloud.com/).
+
+[Instalación](#instalación) · [Primera ronda](#un-penalti-entre-dos-jugadores) · [Generación de código](#generar-el-código-del-servidor-y-del-cliente) · [Agente de programación](#trabajar-con-un-agente-de-programación) · [Servicio en Go](#generar-un-servicio-en-go-y-dos-clientes) · [E/S en Go](#conectar-un-extremo-del-protocolo-con-su-anfitrión) · [Ejemplos multijugador](#ejemplos-multijugador) · [Plataformas](#plataformas-compatibles) · [Especificación](#leer-la-especificación)
 
 ## Instalación
 
-Necesitas Go 1.27 o posterior y [elan](https://lean-lang.org/install/) para instalar la versión de Lean que utiliza Koto. Añade el directorio de ejecutables de Go a `PATH` (`GOBIN` o, por defecto, `$(go env GOPATH)/bin`). Elige una de las dos opciones de instalación.
+Instala Go 1.27 o posterior y [elan](https://lean-lang.org/install/). Koto utiliza Lean para comprobar los certificados que genera para tus programas. Las dos opciones de instalación explican cómo elegir la versión de Lean adecuada. Añade a `PATH` el directorio de ejecutables de Go (`GOBIN` o, por defecto, `$(go env GOPATH)/bin`).
 
 ### Solo la herramienta de línea de comandos
 
@@ -207,9 +213,9 @@ El delantero solo necesita saber si la recepción se ha completado y qué valor 
 
 ## Trabajar con un agente de programación
 
-En el penalti, cada jugador envía una elección y espera una respuesta. Puedes reutilizar ambos programas en un acertijo en el que dos jugadores eligen símbolos para abrir una puerta. Solo falta escribir el programa que decide si se abre.
+Imagina que estás diseñando un acertijo para dos jugadores. Cada uno elige el Sol o la Luna y espera a ver si se abre una puerta. Puedes reutilizar los programas de los jugadores del penalti. Cada uno envía un valor booleano y recibe otro.
 
-Proporciona al agente [`left.koto`](examples/penalty-kick/left.koto) y [`right.koto`](examples/penalty-kick/right.koto). Pídele que lea las instrucciones del proyecto y ejecute `koto guide` para consultar [cómo comprobar, enlazar y compilar los programas](AGENTS.md).
+Dale al agente los dos programas de los jugadores, [`left.koto`](examples/penalty-kick/left.koto) y [`right.koto`](examples/penalty-kick/right.koto). Pídele que lea las instrucciones del proyecto y ejecute `koto guide` para consultar [cómo comprobar, enlazar y compilar los programas](AGENTS.md).
 
 Si el proyecto aún no tiene un archivo `AGENTS.md`, puedes guardar ahí la guía.
 
@@ -217,26 +223,35 @@ Si el proyecto aún no tiene un archivo `AGENTS.md`, puedes guardar ahí la guí
 koto guide > AGENTS.md
 ```
 
-Describe el acertijo desde el punto de vista de los jugadores y pide al agente que pruebe todas las combinaciones.
+Empieza por describir lo que deben ver los jugadores.
 
-> Crea una puerta para dos jugadores. Cada uno puede elegir el Sol (`left.koto`) o la Luna (`right.koto`). La puerta se abre si los símbolos coinciden y permanece cerrada si son distintos. Ambos jugadores deben ver el mismo resultado.
+> Dos jugadores eligen entre el Sol (`left.koto`) y la Luna (`right.koto`). Abre la puerta solo si coinciden los símbolos. Envía la misma decisión a ambos y devuélvela como resultado del programa de la puerta. Usa `true` si se abre y `false` si sigue cerrada.
 >
-> Escribe primero `gate.koto`. Comprueba cada extremo con `koto check -json -`. Enlaza los tres roles para cada una de las cuatro combinaciones de símbolos. Compara las dos respuestas con el resultado esperado y corrige cualquier discrepancia en el código fuente de Koto.
+> Escribe primero `gate.koto` y compruébalo con `koto check -json gate.koto`. Enlázalo con los programas de los jugadores para cada una de las cuatro combinaciones. Compara las dos respuestas y los tres valores de retorno con el resultado previsto por la regla. Corrige cualquier discrepancia en el código fuente de Koto.
 >
-> Exporta y verifica los grafos `.kir`. Genera el código de la puerta en Go, un cliente en TypeScript y el otro en WebAssembly. Compila las dos opciones para cada cliente y repite las cuatro pruebas con el código generado.
+> Exporta y comprueba los grafos `.kir`. Genera el código de la puerta en Go, un cliente en TypeScript y el otro en WebAssembly. Compila las dos opciones de cada jugador y repite los cuatro casos con el código generado.
 
-Cuando pasen las cuatro pruebas, pide un solo cambio.
+Ahora quieres añadir una segunda sala.
 
-> Abre la puerta únicamente si los símbolos son distintos. Conserva los dos clientes y repite las cuatro pruebas.
+> Abre la puerta solo cuando los símbolos sean distintos. Conserva los dos clientes y repite los cuatro casos.
 
-El cambio se limita a una línea del programa de la puerta.
+La decisión cambia en una sola línea.
 
 ```diff
 -let open = sunA == sunB;
 +let open = sunA != sunB;
 ```
 
-Ahora la puerta permanece cerrada si los dos eligen el Sol. Si uno cambia a la Luna, se abre. El agente puede enlazar la nueva versión de `gate.koto` con los grafos guardados de ambos jugadores, regenerar solo el programa en Go y repetir los cuatro casos con los mismos clientes.
+Los jugadores siguen enviando su elección y mostrando la respuesta. El agente puede modificar [la puerta](examples/penalty-kick/gate.koto) sin leer el código generado de los clientes. Basta con enlazar la nueva versión con los grafos guardados de los jugadores, comprobar los cuatro resultados y regenerar solo el programa en Go.
+
+Con Node.js 24 instalado y `koto` en `PATH`, ejecuta el [acertijo de las dos salas](examples/penalty-kick/gate.md) desde la raíz del repositorio.
+
+```sh
+export LAKE_ARTIFACT_CACHE=true
+node examples/penalty-kick/gate.mjs
+```
+
+Los mismos clientes en TypeScript y WebAssembly interactúan con las dos versiones de la puerta en Go. Busca `first sun sun open` y `second sun sun closed` en la salida. Los tipos de los mensajes siguen siendo los mismos, pero el resultado se invierte en los cuatro casos.
 
 ## Generar un servicio en Go y dos clientes
 
@@ -536,6 +551,10 @@ Otro trabajador puede tomar el relevo mientras hay solicitudes pendientes. En el
 
 Una respuesta enviada antes del traspaso puede llegar después. En el [ejemplo de dos jugadores](examples/ports/handoff.md#follow-replies-after-the-cut), `live.json` indica a qué mensajes puede corresponder cada confirmación de entrega. Ejecuta `koto handoff -monitor monitor.go live.json` para generar un monitor en Go que determina qué respuestas anteriores aún pueden llegar.
 
+## Plataformas compatibles
+
+Puedes simular el primer penalti en tu equipo con Go y Lean, sin arrancar un servidor de red. Los ejemplos de clientes web usan Node.js 24 para ejecutar TypeScript y WebAssembly fuera del navegador. Los [ejemplos en Go con conexiones de red](examples/framed/README.md#run) usan `urex` en Linux 6.18 o posterior con `io_uring` habilitado.
+
 ## Leer la especificación
 
 La especificación distingue lo que comprueba Koto de lo que debe garantizar el anfitrión. Para los extremos finitos con secuencias y bifurcaciones, Lean comprueba que el código fuente y el grafo ofrecen las mismas operaciones y devuelven los mismos valores ante las mismas respuestas. En los [roles recurrentes](realization/roles.md#checking-a-cycle), la comparación abarca cualquier secuencia finita de sondeos.
@@ -544,7 +563,7 @@ El anfitrión planifica la ejecución de los participantes, realiza las operacio
 
 Una versión nueva del programa puede reanudar la ejecución en una instrucción verificada mientras el propietario original se ocupa de las solicitudes de E/S pendientes. Dada una secuencia fija de eventos por cada vía de ejecución, Koto puede deducir hasta dónde debe avanzar cada una antes de que el anfitrión pueda liberar un búfer compartido.
 
-Ejecuta `koto-validate -timeout 2h` desde la raíz del repositorio para comprobar la distribución independiente. Las referencias siguientes describen el diseño del lenguaje, los resultados demostrados y los supuestos de cada uno.
+La [guía de validación](validation.md#full-acceptance) explica cómo comprobar la distribución. Los siguientes documentos detallan a qué partes del lenguaje se aplica cada garantía y bajo qué supuestos.
 
 | Tema | Documentación |
 | --- | --- |

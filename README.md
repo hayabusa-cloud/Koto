@@ -10,19 +10,25 @@
 
 **English** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [日本語](README.ja.md) | [Français](README.fr.md)
 
-Koto is a language and compiler for multiplayer protocols. It lets you test how a game server and its clients exchange messages before you write any networking code.
+Multiplayer protocols compiled to Go, C#, C++17, TypeScript and WebAssembly.
 
-Consider a [penalty kick](#a-two-player-penalty-kick). The striker chooses where to shoot and the keeper chooses where to dive. Both send their choices to the referee, who awards a goal if the directions differ. You write the scoring rule once, in the referee’s program.
+## Overview
 
-Each role has a small program called an *endpoint*. Koto checks the types and order of the messages each endpoint sends and receives. Link the three endpoints and you can trace the entire kick. If the striker sees “Goal” and the keeper sees “Save,” the trace shows exactly what the referee sent to each player.
+Koto is a language and compiler for describing and checking how participants in a multiplayer game communicate.
 
-Koto uses these same programs as a typed intermediate representation (IR) to [generate server and client code](#generate-server-and-client-code). The [Go service example](#generate-a-go-service-and-two-clients) pairs TypeScript and WebAssembly clients with a Go server running on `urex`, the I/O runtime from [code.hybscloud.com](https://code.hybscloud.com/).
+In the [penalty kick example](#a-two-player-penalty-kick), the referee sends each player a Boolean answer to “Was it a goal?” Suppose the striker shoots left and the keeper dives left. It’s a save. If the striker sees “Goal” and the keeper sees “Save,” both replies have the right type, but only one is correct.
 
-[Installation](#installation) · [First round](#a-two-player-penalty-kick) · [Code generation](#generate-server-and-client-code) · [Coding agent](#work-with-a-coding-agent) · [Go service](#generate-a-go-service-and-two-clients) · [Go I/O](#connect-an-endpoint-to-its-host) · [Multiplayer examples](#multiplayer-examples) · [Specification](#read-the-specification)
+In Koto, each participant has a small program called an *endpoint*. It describes the messages the participant exchanges and the resources it owns. Only the referee’s endpoint needs the scoring rule.
+
+`koto check` verifies the types and order of one endpoint’s messages. The faulty referee passes this check. To see what each player receives, use `koto link` to simulate the round and [compare both replies](#compare-the-verdicts) with the expected result. A [coding agent](#work-with-a-coding-agent) can then fix the referee’s program and replay the round before anyone writes networking code.
+
+The same endpoints form a typed intermediate representation (IR) from which Koto [generates server and client code](#generate-server-and-client-code). The [Go service example](#generate-a-go-service-and-two-clients) connects TypeScript and WebAssembly clients to a Go server running on `urex`, the I/O runtime from [code.hybscloud.com](https://code.hybscloud.com/).
+
+[Installation](#installation) · [First round](#a-two-player-penalty-kick) · [Code generation](#generate-server-and-client-code) · [Coding agent](#work-with-a-coding-agent) · [Go service](#generate-a-go-service-and-two-clients) · [Go I/O](#connect-an-endpoint-to-its-host) · [Multiplayer examples](#multiplayer-examples) · [Platforms](#platform-support) · [Specification](#read-the-specification)
 
 ## Installation
 
-Koto requires Go 1.27 or newer. Use [elan](https://lean-lang.org/install/) to install the matching Lean toolchain. Add Go’s executable directory (`GOBIN`, or `$(go env GOPATH)/bin` by default) to your `PATH`, then choose one of the two installation methods below.
+Install Go 1.27 or newer and [elan](https://lean-lang.org/install/). Koto uses Lean to check the certificates it generates for your programs. Both installation paths below show how to select the matching Lean version. Add Go’s executable directory (`GOBIN`, or `$(go env GOPATH)/bin` by default) to your `PATH`.
 
 ### CLI only
 
@@ -207,9 +213,9 @@ The host chooses the connection and tracks the bytes transferred. The striker on
 
 ## Work with a coding agent
 
-In the penalty kick, each player sends a choice and waits for a decision. The same exchange works for a puzzle where two players choose symbols to open a gate. You can reuse both player programs and ask a coding agent to implement the gate.
+Suppose you’re designing a puzzle for two players. Each chooses Sun or Moon and waits to see whether a gate opens. You can reuse the players from the penalty kick. Each already sends one Boolean and receives one in reply.
 
-Give your coding agent [`left.koto`](examples/penalty-kick/left.koto) and [`right.koto`](examples/penalty-kick/right.koto). Ask it to read the project instructions and run `koto guide` to see [how to check, link, and compile the endpoints](AGENTS.md).
+Give the agent the two player programs, [`left.koto`](examples/penalty-kick/left.koto) and [`right.koto`](examples/penalty-kick/right.koto). Ask it to read the project instructions and run `koto guide` for the [commands to check, link and compile the endpoints](AGENTS.md).
 
 If the project has no `AGENTS.md` yet, you can save the guide there.
 
@@ -217,26 +223,35 @@ If the project has no `AGENTS.md` yet, you can save the guide there.
 koto guide > AGENTS.md
 ```
 
-Describe the puzzle in terms of what each player should see, and ask the agent to test every combination.
+Start with what the players should see.
 
-> Build a gate for two players. Each can choose Sun (`left.koto`) or Moon (`right.koto`). The gate opens when their symbols match and stays closed when they differ. Both players must see the same result.
+> Two players each choose Sun (`left.koto`) or Moon (`right.koto`). Open the gate only when their symbols match. Send both players the same decision and return it from the gate. Use `true` for open and `false` for closed.
 >
-> Write `gate.koto` first. Check each endpoint with `koto check -json -`. Link the three roles for each of the four possible pairs of symbols. Compare both replies with the expected result and correct any discrepancy in the Koto source.
+> Write `gate.koto` first. Check it with `koto check -json gate.koto`. Link it with the players for all four pairs of symbols. Compare both replies and all three return values with the rule. Fix any discrepancy in the Koto source.
 >
-> Export and verify the `.kir` graphs. Generate Go code for the gate, TypeScript for one client, and WebAssembly for the other. Compile both symbol choices for each client and replay all four cases with the generated code.
+> Export and check the `.kir` graphs. Generate Go for the gate, TypeScript for one player and WebAssembly for the other. Build both choices for each player and replay all four cases with the generated code.
 
-Once all four cases pass, change one rule.
+Now add a second room.
 
 > Open the gate only when the symbols differ. Keep both clients and rerun all four cases.
 
-The new rule changes one line in the gate’s program.
+The decision changes in one place.
 
 ```diff
 -let open = sunA == sunB;
 +let open = sunA != sunB;
 ```
 
-If both players choose Sun, the gate now stays closed. If one switches to Moon, it opens. The agent can link the revised `gate.koto` with the saved player graphs, regenerate just the Go endpoint and replay all four cases with the same clients.
+The players still send one choice and display the reply. An agent can change [the gate](examples/penalty-kick/gate.koto) without reading the generated clients. It can link the new gate with the saved player graphs, check all four outcomes and regenerate only the Go endpoint.
+
+From the repository root, run the [two-room puzzle](examples/penalty-kick/gate.md) with Node.js 24 and `koto` on your path.
+
+```sh
+export LAKE_ARTIFACT_CACHE=true
+node examples/penalty-kick/gate.mjs
+```
+
+The same TypeScript and WebAssembly clients play against both Go gates. Look for `first sun sun open` and `second sun sun closed`. The message types stay the same, but all four results reverse.
 
 ## Generate a Go service and two clients
 
@@ -536,6 +551,10 @@ A new worker may take over while requests are pending. In the [scoreboard exampl
 
 A reply sent before a handoff can still arrive afterward. In the [two-player example](examples/ports/handoff.md#follow-replies-after-the-cut), `live.json` lists the messages each delivery report could refer to. Run `koto handoff -monitor monitor.go live.json` to generate a Go monitor that tracks which earlier replies can still arrive.
 
+## Platform support
+
+The first round runs locally with Go and Lean. It needs no network server. The browser examples use Node.js 24 to exercise TypeScript and WebAssembly outside a browser. The [live Go examples](examples/framed/README.md#run) use `urex` on Linux 6.18 or newer with `io_uring` enabled.
+
 ## Read the specification
 
 The specification separates what Koto checks from what the host must provide. For a finite endpoint built from sequences and branches, Lean checks that the source and the graph offer the same actions and return the same values when given the same replies. For [recurring roles](realization/roles.md#checking-a-cycle), the comparison covers every finite sequence of polls.
@@ -544,7 +563,7 @@ The host schedules participants, performs I/O, and tracks outstanding loans. A b
 
 A replacement endpoint can resume at a checked instruction while the original I/O owner handles outstanding requests. Given a fixed sequence of events on each execution lane, Koto can derive how far each lane must advance before the host can release a shared buffer.
 
-Run `koto-validate -timeout 2h` from the repository root to check the standalone distribution. The references below describe the wider language, the results proved so far, and the assumptions behind each one.
+The [validation guide](validation.md#full-acceptance) explains how to check the distribution. For each guarantee, the references below identify the supported language features and the assumptions it depends on.
 
 | Topic | Further reading |
 | --- | --- |

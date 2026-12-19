@@ -84,6 +84,20 @@ For example, requesting cancellation of a read leaves its buffer loan live. A re
 
 Koto models HTTP/2, WebSocket, and QUIC in the existing calculus. A binding identifies the operations its host supplies, the assumptions about its peers, and the evidence that each operation implements its contract. The caller checks that those guarantees meet the application's requirements. [Protocol models and checked operations](realization/network.md)
 
+## The cost of a rule change
+
+A local edit can have a visible effect on every participant. In [One gate, two rules](examples/penalty-kick/gate.md), changing a comparison reverses all four outcomes. The clients can stay unchanged because they display the decision they receive. The test still has to check every outcome.
+
+This distinction matters when [working with a coding agent](intake.md#give-a-coding-agent-one-decision). The agent reasons about the rule while the toolchain reads the saved graphs, links the participants and generates code. To evaluate the workflow, hold the requested change and acceptance tests fixed and measure three costs separately.
+
+| Question | What to measure |
+| --- | --- |
+| How much context did the agent need? | Count input and output tokens through the first passing solution, including tool results and retries. Repeat the task as unrelated parts of the application grow. |
+| How much verification ran again? | Record the local checks, linked cases and host tests rerun, their elapsed time and the artifacts reused. Reusing a client graph still requires checking its interaction with the new gate. |
+| What did the abstraction cost at runtime? | Compare generated code with [direct Go](examples/compiler/README.md#reproduce-cost-checks) on the same host and polling schedule. Inspect compiled instructions and allocations alongside timings. |
+
+A one-line edit tells us where the rule lives. Establishing token savings, faster verification or zero additional runtime overhead requires separate evidence for each claim.
+
 ## Evidence and Cost
 
 The [checked-fragment record](correspondence.md) states the implemented proof scope. The remaining theorem sheets describe obligations. A model proof, protocol standard, conformance test, and implementation-refinement theorem establish different claims. A successful finite trace check establishes its reported prefix, including residual obligations; it does not certify every future execution or detect unreported physical borrowers.
