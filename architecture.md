@@ -1,17 +1,21 @@
 # Koto Architecture
 
-Koto is a systems language for composable, direct execution. Its design explores which guarantees about a protocol and its resources follow from a participant’s local program and which depend on the host performing I/O. The contracts make progress, timing and cost obligations explicit.
+In the [item contest](README.md#generate-a-go-service-and-two-clients), two players bid for one item. The table decides who wins and sends the same answer to both players. A player can know the result while the I/O runtime still holds the table’s first reply buffer. The decision, its delivery and the return of the buffer are three distinct events.
 
-Mathematical specifications, Lean proofs, and Go tools are the primary artifacts. The `code.hybscloud.com` stack is Koto’s native server runtime. Koto generates Go for this stack, with `urex` supplying asynchronous I/O. Mechanical checking covers finite endpoints, [recurring roles](realization/roles.md), a polymorphic recursive-function core, and selected host and protocol operations. [Runtime stack](https://code.hybscloud.com/) · [Proof scope and assumptions](correspondence.md)
+Koto describes each participant as a typed endpoint. You can check the [table’s program](examples/framed/testdata/award/table.koto) in isolation, link it with the players to inspect the exchange, then generate code for each host. The same local rule for choosing a winner applies whether the hosts run in one process or on separate machines.
 
 ## Responsibilities
 
-| Layer | Responsibility |
-|-------|----------------|
-| Koto | Systems semantics, protocol contracts, ownership, control, realization checking, and specialization obligations |
-| Runtime packages | Concrete scheduling, I/O, buffers, completion routing, and protocol mechanisms |
+| Question | Where to look |
+| --- | --- |
+| Which bid takes priority? | The table’s program examines the north bid first. The [manifest](examples/framed/testdata/award/round.json) assigns players to seats. |
+| Do the players agree on the winner? | The [linker](realization/ports.md) computes the messages and results for this lineup. Compare both replies with the expected award. |
+| Who sent a reply? | The host identifies the sender from the connection. On a [linked endpoint](realization/ports.md#portable-linked-endpoints), `KotoCommitAt` checks the reported peer and instruction against the pending action. |
+| When is the buffer reusable? | The endpoint tracks the obligation to release it. The [Go host](examples/framed/README.md#what-to-retry) waits for the runtime to finish using it. |
 
-A Koto contract can describe a standalone I/O service or a protocol spanning multiple machines. A Go server can bind its endpoint to concrete runtime methods. Game clients embed their endpoints as C# source or C++17 headers. Browser clients use JavaScript built from the TypeScript output or load the WebAssembly module directly. The endpoint determines the next protocol action. Each host performs the I/O and reports the outcome. [Server binding](compiler.md#concrete-host-contract) · [Client targets](realization/endpoint-ir.md#project-to-a-host-driven-target)
+Koto’s native Go runtime is the [code.hybscloud.com stack](https://code.hybscloud.com/). A server can [bind its endpoint to Go methods](compiler.md#concrete-host-contract) or run a [generated worker](realization/ports.md#run-a-role-inside-a-go-service) on `urex`. Clients can embed C# source or C++17 headers. Browsers can run JavaScript compiled from TypeScript or load WebAssembly directly. Each [client host](realization/endpoint-ir.md#project-to-a-host-driven-target) performs I/O and reports the outcome to its endpoint.
+
+The [proof correspondence](correspondence.md) identifies the Lean results and host assumptions for finite endpoints, [recurring roles](realization/roles.md), the polymorphic recursive-function core and selected host and protocol operations. It also states the conditions for progress, timing and cost claims.
 
 ## Design Objects
 

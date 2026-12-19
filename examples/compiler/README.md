@@ -6,16 +6,22 @@ A worker sends `true`, waits for an acknowledgment, and closes its session. Sinc
 
 ## Run
 
-Use Go 1.27 or newer and the pinned Lean toolchain. From the repository root, regenerate the Go file, Lean certificate, and JSON record, then verify the generated code and run the tests.
+Use Go 1.27 or newer and the [pinned Lean toolchain](../../lean-toolchain). The saved evidence records Linux/amd64. On that platform, run the following commands from the repository root to verify the files and test the in-memory host. On a different target, regenerate the example first.
 
-```bash
-GOWORK=off go run ./cmd/koto compile \
-  -binding examples/compiler/host.json -host examples/compiler/exchange \
-  -o examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
-GOWORK=off go run ./cmd/koto verify \
+```sh
+export GOWORK=off LAKE_ARTIFACT_CACHE=true
+go run ./cmd/koto verify -timeout 30m \
   -binding examples/compiler/host.json -host examples/compiler/exchange \
   -target examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
-GOWORK=off go test -race -count=1 -timeout 120s ./examples/compiler/exchange
+go test -race -count=1 -timeout 120s ./examples/compiler/exchange
+```
+
+After changing the endpoint, bindings or build target, run the following command from the repository root. It replaces the generated Go file, Lean certificate and JSON record. Then repeat the checks above.
+
+```sh
+GOWORK=off LAKE_ARTIFACT_CACHE=true go run ./cmd/koto compile -timeout 30m \
+  -binding examples/compiler/host.json -host examples/compiler/exchange \
+  -o examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
 ```
 
 ## Follow one exchange

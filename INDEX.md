@@ -1,8 +1,14 @@
 # Koto Repository Index
 
-Start with the [penalty kick](README.md#a-two-player-penalty-kick) for a single round or [follow the keeper](KOTO.md#from-one-kick-to-a-match) across a match. To see how a local contract constrains a host, [trace a buffer through a release](intake.md#follow-a-buffer-through-an-exchange).
+Start with [one penalty kick](README.md#a-two-player-penalty-kick), then [follow the keeper](KOTO.md#from-one-kick-to-a-match) across a match.
 
-The [kernel](kernel.md) defines the calculus. The [proof correspondence](correspondence.md) links claims to Lean declarations and lists their assumptions. The [acceptance guide](validation.md) explains how to run the checks.
+| Task | Start here |
+| --- | --- |
+| Write and check a participant | [Source syntax](compiler.md#source-language) · [CLI commands](tooling.md#workflow) |
+| Find out which participants can communicate | [Infer peers](realization/linking.md) · [Link named roles](tooling.md#inference-and-protocol-linking) |
+| Generate code for an application | [Choose a target](README.md#generate-server-and-client-code) · [Build a Go service and two clients](README.md#generate-a-go-service-and-two-clients) |
+| Investigate a pending operation | [Trace a buffer](intake.md#follow-a-buffer-through-an-exchange) · [Inspect a running game](realization/ports.md#check-a-running-game) |
+| Check a formal claim | [Kernel](kernel.md) · [Lean results and assumptions](correspondence.md) · [Run the checks](validation.md) |
 
 ## Specification
 

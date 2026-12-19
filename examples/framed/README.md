@@ -1,18 +1,20 @@
 # A framed send with a pending release
 
-A TCP peer can finish reading a frame while the runtime still holds the sender’s buffer. At that point, retrying the send could deliver the verdict twice. The worker needs to retry only the release.
+A TCP peer can finish reading a frame while the runtime still holds the sender’s buffer. If a worker takes over at that point, sending the frame again could deliver the verdict twice. The only action left is to return the receipt.
 
-[Koto endpoint](send.koto) · [Go host](host.go) · [Run the sender](#run) · [Check the proof](#check-the-receipt-proof)
+The [endpoint](send.koto) sends `true`, closes its output and releases `payload`. The send commits when `Framed.TrySend` accepts the frame and gives the [Go host](host.go) a receipt. Closing the output prevents further sends. Once the runtime finishes using the buffer, `Receipt.Return` can succeed and the endpoint can return `true`.
 
-The endpoint sends `true`, closes its output, and releases `payload`. The send commits when `Framed.TrySend` accepts the frame and gives the host a receipt. Closing the output prevents further sends. The host can return the receipt once the runtime finishes using the buffer. When `Receipt.Return` succeeds, the endpoint returns `true`.
+[Run the sender](#run) · [Check the receipt proof](#check-the-receipt-proof)
 
-| Event | Example |
+## From one send to a multiplayer game
+
+| Scenario | What to follow |
 | --- | --- |
-| A change of worker | [Hand off a pending release](#hand-off-a-pending-release) |
-| A transfer of ownership | [Pass a turn from the player to the court](#follow-a-buffer-across-a-handoff) |
-| A lost reply | [Recover an award on a new route](#retry-an-award-on-a-new-route) |
-
-For a complete game, [generate the table and both players](#generate-the-table-and-both-players) or [regroup 64 players](#regroup-64-players).
+| [A new worker takes over](#hand-off-a-pending-release) | The worker can change while the original host still holds the receipt. |
+| [A player hands a buffer to the court](#follow-a-buffer-across-a-handoff) | The buffer can change hands once the last loan settles. |
+| [Two players claim one item](#generate-the-table-and-both-players) | The same table runs with Go players or with TypeScript and WebAssembly clients. |
+| [A reply goes missing](#retry-an-award-on-a-new-route) | The table sends the recorded award on another route without deciding the winner again. |
+| [64 players compete](#regroup-64-players) | Each relay represents a group of players. Changing the grouping preserves the winner when the seat order stays fixed. |
 
 ## What to retry
 
@@ -49,9 +51,14 @@ The [script](native.sh) compiles all three roles to Go commands. Each player lis
 
 To embed the table in a Go server, add `-package award` to the [linked role command](../../realization/ports.md#run-a-role-inside-a-go-service). The [service example](testdata/native/service_test.go) keeps a single I/O owner and replaces the worker after every attempt. The successor can recover the last answer, including a blocked receive or the final result. The old worker loses its grant immediately.
 
-In the loss test, the relay discards the first reply before either client sees it. The original owner still holds the receipt. A successor takes over, retries the recorded answer once and sends the other reply. The test also checks a direct Go implementation under the same schedule, including a blocked release, stale worker and a move that would abandon the original owner.
+In the loss test, the relay discards the first reply before either client sees it. The original owner still holds the receipt. A successor takes over, retries the recorded answer once and sends the other reply. The test also checks a direct Go implementation under the same schedule, including a blocked release, a stale worker and a move that would abandon the original owner.
 
-The [interruption test](testdata/native/drive_test.go) kills a worker process on either side of the first send. On the later cut, both the award and the reply to the worker are lost. The new worker repeats the pending [poll number](../../realization/ports.md#what-remains-live) to recover the decision. Only the separate report of a lost award authorizes another physical copy. Both receipts stay at the same owner through settlement.
+The [interruption test](testdata/native/drive_test.go) stops a worker process just before or just after the first send. In the second case, both the worker and the player miss a reply. Each needs a different recovery step.
+
+| Missing reply | What the successor does |
+| --- | --- |
+| The I/O owner’s answer to the worker | Repeat the [poll number](../../realization/ports.md#what-remains-live) to recover the recorded answer without sending the award again. |
+| The table’s award to a player | Once the host reports the loss, send another copy of the same award. The owner keeps both receipts until their respective sends settle. |
 
 This policy retains the replacement copy until final drain. The table can reserve four output records for two sends with one possible retry each. The test uses three. Given a known loss and a choice of schedules, the [route planner](#retry-an-award-on-a-new-route) can find a smaller reservation.
 
@@ -77,7 +84,7 @@ The script prints an evidence directory. Its `framed.lean` and `stream.lean` fil
 
 The table can accept a whole group in either seat. A [relay](testdata/award/relay.koto) forwards the first claim in its group, or passes if everyone passed. On the way back, it sends the same award to both children. A group looks like one player to its parent.
 
-Run this example with the same prerequisites as the three-command game. The optional argument sets the player count.
+Use the [same setup as the two-player game](#generate-the-table-and-both-players). Run the script from the repository root. The optional argument sets the player count.
 
 ```sh
 sh examples/framed/tree.sh 64

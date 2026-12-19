@@ -1,6 +1,10 @@
 # Koto Examples
 
-Each example identifies its assumptions, the rules it uses and the result they establish. Values, effects, ownership, context, sessions, runner memory, progress obligations, observations and control policy retain their roles in the [kernel judgment](../kernel.md).
+Start with [one penalty kick](penalty-kick/README.md) to see how three local programs produce four messages. For a longer game, [follow the keeper across rounds](../KOTO.md#from-one-kick-to-a-match).
+
+To run generated code, [bind an endpoint to a Go host](compiler/README.md) or [run a Go table with two clients](framed/README.md#generate-the-table-and-both-players). The [framed sender](framed/README.md#what-to-retry) shows why a worker may still have work to do after the peer has read its reply.
+
+The examples below state their assumptions and use the [kernel judgment](../kernel.md) to distinguish effects, ownership, context, sessions, runner memory, progress, observations and control policy.
 
 | File | Summary |
 |------|---------|

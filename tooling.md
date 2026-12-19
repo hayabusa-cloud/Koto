@@ -1,18 +1,43 @@
 # Developer Tools
 
-Run `koto guide` in a new project to try a complete round. The `koto` CLI embeds its Lean project, so you can check finite endpoints and recurring roles outside the checkout. To generate client code, give `koto target` an endpoint source or portable graph and an output filename. To bind an endpoint to a Go server, `koto compile` and `koto verify` also need the host package and its dependencies.
+After [installing Koto](README.md#installation), run `koto guide` to print a self-contained example. It takes you from one participant’s source file to a complete round. The CLI embeds the Lean project, so you can check endpoints and link participants outside the Koto checkout.
 
-The second command, `koto-validate`, checks a Koto source distribution. Use `-root` to select the directory containing its sources, proofs and examples.
+Use the [command reference](#workflow) to choose a check or generate code. For a live Go server, [install the runtime](AGENTS.md#install-the-host-runtime) in the server’s own module. To check a Koto source distribution, use [`koto-validate`](validation.md) with `-root` set to the directory containing the sources, proofs and examples.
 
-[Install Koto](README.md#installation) to check and link programs. For a live Go server, [add the host runtime](AGENTS.md#install-the-host-runtime) to the server’s own module.
+[Build from source](#build) · [Read a JSON report](#machine-readable-results) · [Set a timeout](#timeouts)
 
 ## Inference and protocol linking
 
-For [finite protocols](realization/ports.md), use `koto link -protocol` with explicit peers. Set `-max-noncommitting` to the number of retries allowed for each action. The default is zero. The reported bound includes both ends of each exchange. Add `-emit-lean` to [replay the peer assignments](realization/ports.md#replay-the-peer-assignments) against the manifest and its endpoint files.
+Choose the link mode from the programs named in the manifest. Run these examples from the repository root.
+
+| Programs | Command | What to look for |
+| --- | --- | --- |
+| One round of local sessions | `koto link examples/penalty-kick/round.json` | Compare the referee’s two replies with the players’ results. |
+| Finite `protocol` endpoints with named peers | `koto link -protocol examples/framed/testdata/award/round.json` | Follow the bids and the table’s decision by seat. |
+| Recurring `role` programs | `koto link -repeat examples/penalty-kick/series/series.json` | Find the initial rounds and the schedule that repeats. |
+
+For [finite protocols](realization/ports.md), `-max-noncommitting` sets the retry allowance for each action. It defaults to zero. The reported poll bound counts both ends of each exchange. Add `-emit-lean` to [replay the peer assignments](realization/ports.md#replay-the-peer-assignments) against the manifest and endpoint files.
 
 Add `-calls histories.json` to [check a running game](realization/ports.md#check-a-running-game). Participants may report different stopping points. The `execution` object lists their positions, results so far, outstanding requests, held resources, messages and tickets in flight, and remaining poll budget. Inspect [`execution.next`](realization/ports.md#which-call-can-commit-next) to see which calls can commit and which still need a peer or a final completion.
 
-To [compile a linked role](realization/ports.md#compile-a-linked-role), select a provider with `-transport framed` or `-transport stream` and name the output with `-o`. This mode emits a Go command and a Lean certificate. Supply `-check` to compare saved files. Run history replay and poll budgeting separately.
+### Compile a linked role
+
+Use `-role` to select one participant from a checked protocol. For example, generate the north player for a browser and the table for an existing Go service. Both use the same [seat assignments](examples/framed/testdata/award/round.json).
+
+```sh
+export LAKE_ARTIFACT_CACHE=true
+out=$(mktemp -d)
+round=examples/framed/testdata/award/round.json
+koto link -timeout 30m -protocol -role north -o "$out/north.ts" "$round"
+koto link -protocol -role table -transport stream -package award -o "$out/table.go" "$round"
+koto link -protocol -role table -transport stream -package award -check -o "$out/table.go" "$round"
+```
+
+The [portable endpoint](realization/ports.md#portable-linked-endpoints) checks the peer reported by the host. The host identifies the sender from the connection. Choose `.go`, `.cs`, `.hpp`, `.ts` or `.wasm` for the output.
+
+For a [native Go role](realization/ports.md#compile-a-linked-role), select `-transport framed` or `-transport stream`. Koto emits a standalone command by default. Add `-package` to [embed the role in a service](realization/ports.md#run-a-role-inside-a-go-service).
+
+Each role comes with a Lean certificate. Repeat the generation command with `-check` to compare both saved files with a fresh build. Run history replay, poll budgeting and `-emit-lean` separately from role generation.
 
 ### Infer a value type
 
@@ -76,6 +101,8 @@ Choose another output directory as needed. These builds use the standard library
 | Format standard input | `koto fmt -` |
 | Check source and inspect obligations | `koto check -json source.koto` |
 | Inspect the messages and return values of [one round](#link-one-round) | `koto link network.json` |
+| [Generate a linked endpoint](#compile-a-linked-role) | `koto link -protocol -role north -o north.ts network.json` |
+| [Generate an importable Go service](#compile-a-linked-role) | `koto link -protocol -role table -transport stream -package award -o table.go network.json` |
 | Find the smallest uniform queue capacity for [one round](realization/linking.md#buffered-delivery) | `koto link -fifo network.json` |
 | Find the initial rounds and [repeating schedule](#link-recurring-roles) | `koto link -repeat series.json` |
 | Find the smallest uniform queue capacity for a [recurring FIFO link](realization/roles.md#when-everyone-sends-first) | `koto link -repeat -fifo network.json` |
@@ -93,6 +120,7 @@ Choose another output directory as needed. These builds use the standard library
 | Verify a saved graph and proof against the current source | `koto ir -check -o endpoint.kir source.koto` |
 | Check an image on its own | `koto check -json endpoint.kir` |
 | Compile endpoint source or a portable image for a host event loop | `koto target -o endpoint.wasm endpoint.koto`. Use a `.kir` file for a specific layout, or `-` to read either format from standard input. |
+| [Check a generated endpoint and its certificate](realization/endpoint-ir.md#project-to-a-host-driven-target) | `koto target -check -o endpoint.wasm endpoint.koto`. Use the same source or graph you supplied when generating the endpoint. |
 | Compile a pure utility to native calls | `koto target -fuel 3 -o utility.go examples/roles.kir` |
 | Inspect the next callback in a utility supplied on standard input | `koto specialize -prefix -fuel 2 -o prefix.json - < examples/roles.kir`. [Read the result](examples/pure.md#callable-roles) |
 | Derive an initial sequence and a repeating sequence | `koto specialize -cycle -fuel 4 -o reviews.json examples/lobby/referee/reviews.kir`. [Recurring calls](examples/pure.md#recurring-calls) |
@@ -125,7 +153,7 @@ Choose another output directory as needed. These builds use the standard library
 | Check distribution formatting and documentation | `koto-validate -static -root directory` |
 | Validate a source distribution | `koto-validate -root directory` |
 
-A `.kir` image fixes the instruction addresses used by `compile`, `verify`, `trace` and the linker. The Lean companion can also replay the image independently. Use `link -repeat` for a network of recurring roles. The `trace` command accepts only finite endpoints. [Portable endpoint IR](realization/endpoint-ir.md)
+A `.kir` image fixes the instruction addresses used by `target`, `compile`, `verify`, `trace` and the linker. You can [replay the image independently](realization/endpoint-ir.md#export-and-replay) with its Lean companion. Use `link -repeat` for a network of recurring roles. The `trace` command accepts only finite endpoints.
 
 `check`, `ir`, `compile`, `verify`, and `trace` accept `-` to read one endpoint from standard input. For example, `koto ir -o referee.kir - < referee.koto` exports a checked graph, and `koto check -json - < referee.kir` checks the supplied instruction addresses. The JSON report names the input `-` and hashes the exact bytes it received.
 

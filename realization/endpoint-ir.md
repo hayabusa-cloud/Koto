@@ -67,16 +67,28 @@ The proof relies on the textual source parser and its encoding into the Lean sur
 
 ## Project to a host-driven target
 
-`koto target` accepts endpoint source or a portable image and emits Go (`.go`), C++17 (`.hpp`), C# (`.cs`), TypeScript (`.ts`) or WebAssembly (`.wasm`). A source selects the same compact graph as `koto ir`. An image keeps its supplied addresses. Use `-` to read either input from standard input.
+`koto target` accepts endpoint source or a portable image. With a `.koto` file, it builds the same compact graph as `koto ir`. With a `.kir` file, it preserves the instruction addresses in the image. Use `-` to read either format from standard input.
+
+The output extension selects Go (`.go`), C++17 (`.hpp`), C# (`.cs`), TypeScript (`.ts`) or WebAssembly (`.wasm`). For example, generate the referee in TypeScript and check the saved code and certificate against the same source read from standard input.
 
 ```sh
-koto target -o /tmp/referee.ts examples/penalty-kick/referee.koto
-koto target -check -o /tmp/referee.ts - < examples/penalty-kick/referee.koto
-lake build Proof
-lake env lean --run /tmp/referee.ts.proof.lean examples/penalty-kick/referee.koto /tmp/referee.go
+out=$(mktemp -d)
+source=examples/penalty-kick/referee.koto
+koto target -timeout 30m -o "$out/referee.ts" "$source"
+koto target -check -o "$out/referee.ts" - < "$source"
 ```
 
-A source companion checks the original source bytes before rendering the graph proved in the companion. An image companion checks the embedded source and the instruction rows in the supplied image. Both produce the same target when the graphs agree. To recheck the saved target and its companion with `-check`, supply the same kind of input. The source-to-term translation uses the Koto parser.
+The certificate records the checked graph. In the same shell, use Lean to reproduce the TypeScript file and compare it byte for byte. Then change the output extension to render the same referee in Go.
+
+```sh
+lake build Proof
+lake env lean --run "$out/referee.ts.proof.lean" "$source" "$out/replay.ts"
+cmp "$out/referee.ts" "$out/replay.ts"
+lake env lean --run "$out/referee.ts.proof.lean" "$source" "$out/referee.go"
+go build "$out/referee.go"
+```
+
+Two inputs can produce identical code and different certificates. A source certificate checks the original source bytes. An image certificate checks the embedded source and instruction rows. When running `koto target -check`, supply the same kind of input used to generate the files. The translation from source to terms uses the Koto parser.
 
 The driver owns the current address, starting at zero, and the complete host observation. The artifact exposes two functions over signed 32-bit integers.
 

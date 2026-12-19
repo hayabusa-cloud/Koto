@@ -35,7 +35,7 @@ go install code.hybscloud.com/koto/cmd/koto
 koto guide
 ```
 
-`koto guide` が表示する `elan toolchain install` コマンドを実行してから、`koto doctor` で必要なツールが使えることを確認します。
+`koto guide` が表示する `elan toolchain install` コマンドを実行してから、`koto doctor` で必要なツールが使えることを確認します。ソースからのビルドは省略して、[最初の PK](#2-人で行う-pk) に進めます。
 
 ### ソースからインストールする
 
@@ -150,15 +150,16 @@ koto link split.json
 
 | 入力 | コマンド | 生成されるコード |
 | --- | --- | --- |
-| 単独のエンドポイント | `koto ir` の後に `koto target` | ホストが一つずつ操作を進めるエンドポイント |
-| リンク済みの `protocol` の役割 | `koto link -protocol -role` | [ホストが報告した通信相手を照合するクライアント](#go-のサービスと二つのクライアントを生成する)、または `-transport` と `-package` を指定して生成する Go のサービス |
+| 単独のエンドポイント | `koto target` | ホストが操作を一つずつ進めるエンドポイント |
+| リンク済みの `protocol` の役割 | `koto link -protocol -role` | [ホストが報告した通信相手を照合するエンドポイント](#go-のサービスと二つのクライアントを生成する) |
+| `urex` で動かすリンク済みの役割 | `-transport framed` または `-transport stream` を追加 | 通常は Go のコマンド、`-package` を指定するとインポート可能な Go パッケージ |
 | I/O メソッドを持つ Go のホスト | `koto compile` | 各メソッドを直接呼び出す [`Step` メソッド](#メッセージから-go-のメソッドへ) |
 
 ### 移植可能なエンドポイントを書き出す
 
-元の審判とキッカーに戻ります。`koto ir` で各 `.koto` プログラムを移植可能な命令グラフに書き出します。`referee.kir` と `referee.kir.proof.lean` のように、各 `.kir` ファイルは対応する証明書と一緒に保管します。
+`koto target -o striker.ts left.koto` を実行すると、ソースから直接クライアントを生成できます。複数のターゲットで同じ命令グラフを使う場合は、`koto ir` で保存しておきます。各 `.kir` ファイルは対応する Lean の証明書と一緒に保管してください。審判の場合は `referee.kir` と `referee.kir.proof.lean` です。
 
-`-check` を付けると、保存したグラフと証明書を新たに書き出したものと照合できます。`koto target` はファイルの拡張子から出力形式を決めるので、キッカーの同じグラフからブラウザー用のクライアントを 2 種類生成できます。
+元の審判とキッカーのプログラムに戻ります。次のコマンドで両方のグラフを書き出し、`-check` で保存したファイルと再生成した結果を照合します。`koto target` は出力ファイルの拡張子から、生成する言語やバイナリ形式を決めます。
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
@@ -172,6 +173,8 @@ koto target -o striker.ts striker.kir
 koto target -o striker.wasm striker.kir
 koto target -check -o striker.wasm striker.kir
 ```
+
+`koto target -check` には生成時と同じ入力を渡します。ここでは `striker.kir` から `striker.wasm` を生成したので、証明書はこのグラフを検査します。`left.koto` から直接生成すると、[コードが同じでも証明書は異なります](realization/endpoint-ir.md#project-to-a-host-driven-target)。
 
 | 出力先 | 生成コードの使い方 |
 | --- | --- |
@@ -233,7 +236,7 @@ koto guide > AGENTS.md
 +let open = sunA != sunB;
 ```
 
-今度は 2 人とも太陽を選ぶと門は閉じたままです。片方が月に変えると開きます。プレイヤーのグラフはそのまま使えるので、エージェントは変更した門を再リンクし、Go のエンドポイントだけを生成し直して、同じ 4 通りをテストできます。
+今度は 2 人とも太陽を選ぶと門は閉じたままです。片方が月に変えると開きます。エージェントは変更した `gate.koto` を保存済みのプレイヤーのグラフとリンクし、Go のエンドポイントだけを生成し直して、同じクライアントで 4 通りの組み合わせを再テストできます。
 
 ## Go のサービスと二つのクライアントを生成する
 
@@ -242,11 +245,12 @@ koto guide > AGENTS.md
 この設定から、[インポートして使える Go のサービス](realization/ports.md#run-a-role-inside-a-go-service)と[二つのクライアント用エンドポイント](realization/ports.md#portable-linked-endpoints)を生成します。サービスは `urex.Framed` を使い、クライアントの通信は各ホストが受け持ちます。Linux 上で、[リポジトリのルート](#ソースからインストールする)から次のコマンドを実行します。
 
 ```sh
+export LAKE_ARTIFACT_CACHE=true
 out=$(mktemp -d)
 cp examples/framed/go.mod examples/framed/go.sum "$out/"
 round=examples/framed/testdata/award/round.json
 mkdir "$out/award"
-koto link -protocol -role table -transport framed -package award -o "$out/award/table.go" "$round"
+koto link -timeout 30m -protocol -role table -transport framed -package award -o "$out/award/table.go" "$round"
 koto link -protocol -role north -o "$out/north.ts" "$round"
 koto link -protocol -role south -o "$out/south.wasm" "$round"
 koto link -protocol -role south -check -o "$out/south.wasm" "$round"

@@ -35,7 +35,7 @@ go install code.hybscloud.com/koto/cmd/koto
 koto guide
 ```
 
-Ejecuta el comando `elan toolchain install` que muestra `koto guide` y después usa `koto doctor` para comprobar que las herramientas están disponibles.
+Ejecuta el comando `elan toolchain install` que muestra `koto guide` y después usa `koto doctor` para comprobar que las herramientas están disponibles. Ya puedes [jugar la primera ronda](#un-penalti-entre-dos-jugadores) sin compilar Koto desde el código fuente.
 
 ### Desde el código fuente
 
@@ -150,15 +150,16 @@ Las tres rondas pasan las comprobaciones del protocolo. En `split.json`, solo el
 
 | Punto de partida | Comando | Código generado |
 | --- | --- | --- |
-| Un extremo del protocolo | `koto ir` y después `koto target` | Un programa que el anfitrión ejecuta paso a paso |
-| Un rol `protocol` enlazado | `koto link -protocol -role` | Un [cliente que comprueba el interlocutor indicado](#generar-un-servicio-en-go-y-dos-clientes) o un servicio en Go con `-transport` y `-package` |
+| Un extremo del protocolo | `koto target` | Un programa que el anfitrión ejecuta paso a paso |
+| Un rol `protocol` enlazado | `koto link -protocol -role` | Un [extremo que comprueba el interlocutor indicado por el anfitrión](#generar-un-servicio-en-go-y-dos-clientes) |
+| Un rol enlazado que usa `urex` | Añade `-transport framed` o `-transport stream` | Un ejecutable en Go por defecto o un paquete importable si añades `-package` |
 | Un anfitrión en Go con métodos de E/S | `koto compile` | Un [método `Step`](#de-un-mensaje-a-un-método-de-go) que llama directamente a esos métodos |
 
 ### Exportar un extremo portátil
 
-Vuelve al árbitro original y al delantero. Usa `koto ir` para exportar cada programa `.koto` como un grafo de instrucciones portátil. Guarda cada archivo `.kir` junto a su certificado, por ejemplo `referee.kir` y `referee.kir.proof.lean`.
+Puedes generar un cliente directamente del código fuente con `koto target -o striker.ts left.koto`. Para usar el mismo grafo de instrucciones en varios destinos, guárdalo con `koto ir`. Conserva cada archivo `.kir` junto con su certificado de Lean. Para el árbitro, los archivos son `referee.kir` y `referee.kir.proof.lean`.
 
-Con `-check`, Koto compara el grafo y el certificado guardados con una nueva exportación. La extensión del archivo de salida determina el formato que usa `koto target`. Así puedes generar los dos clientes web a partir del mismo grafo del delantero.
+Vuelve a los programas originales del árbitro y del delantero. Los siguientes comandos exportan los dos grafos y usan `-check` para comparar los archivos guardados con una nueva exportación. La extensión del archivo de salida indica a `koto target` qué lenguaje o formato binario debe generar.
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
@@ -172,6 +173,8 @@ koto target -o striker.ts striker.kir
 koto target -o striker.wasm striker.kir
 koto target -check -o striker.wasm striker.kir
 ```
+
+Vuelve a usar la entrada original con `koto target -check`. En este ejemplo, `striker.wasm` se generó a partir de `striker.kir`, por lo que el certificado comprueba ese grafo. Al compilar `left.koto` directamente puedes obtener [el mismo código con un certificado distinto](realization/endpoint-ir.md#project-to-a-host-driven-target).
 
 | Destino | Uso del código generado |
 | --- | --- |
@@ -233,7 +236,7 @@ El cambio se limita a una línea del programa de la puerta.
 +let open = sunA != sunB;
 ```
 
-Ahora la puerta permanece cerrada si los dos eligen el Sol. Si uno cambia a la Luna, se abre. El agente puede enlazar la nueva versión de la puerta con los grafos de los jugadores, regenerar solo el programa en Go y repetir las mismas cuatro pruebas.
+Ahora la puerta permanece cerrada si los dos eligen el Sol. Si uno cambia a la Luna, se abre. El agente puede enlazar la nueva versión de `gate.koto` con los grafos guardados de ambos jugadores, regenerar solo el programa en Go y repetir los cuatro casos con los mismos clientes.
 
 ## Generar un servicio en Go y dos clientes
 
@@ -242,11 +245,12 @@ En el acertijo, intercambiar a los jugadores no cambia el resultado. En este jue
 Usa esa configuración para generar [un servicio en Go que puedas importar](realization/ports.md#run-a-role-inside-a-go-service) y [los dos extremos del lado cliente](realization/ports.md#portable-linked-endpoints). El servicio utiliza `urex.Framed` y el anfitrión de cada cliente se encarga del transporte. Ejecuta los comandos en Linux desde la [raíz del repositorio](#desde-el-código-fuente).
 
 ```sh
+export LAKE_ARTIFACT_CACHE=true
 out=$(mktemp -d)
 cp examples/framed/go.mod examples/framed/go.sum "$out/"
 round=examples/framed/testdata/award/round.json
 mkdir "$out/award"
-koto link -protocol -role table -transport framed -package award -o "$out/award/table.go" "$round"
+koto link -timeout 30m -protocol -role table -transport framed -package award -o "$out/award/table.go" "$round"
 koto link -protocol -role north -o "$out/north.ts" "$round"
 koto link -protocol -role south -o "$out/south.wasm" "$round"
 koto link -protocol -role south -check -o "$out/south.wasm" "$round"

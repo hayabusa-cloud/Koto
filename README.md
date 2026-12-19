@@ -35,7 +35,7 @@ go install code.hybscloud.com/koto/cmd/koto
 koto guide
 ```
 
-Run the `elan toolchain install` command shown by `koto guide`. Then use `koto doctor` to check that the tools are available.
+Run the `elan toolchain install` command shown by `koto guide`. Then use `koto doctor` to check that the tools are available. You can now skip the source build and [play the first round](#a-two-player-penalty-kick).
 
 ### From source
 
@@ -115,7 +115,7 @@ Now assign the programs to their roles in `round.json` and specify who exchanges
 }
 ```
 
-The `peers` list follows the referee’s message order. The striker is the first to send a direction and the first to receive a reply. Since each player sends and receives exactly once, Koto can [infer that both `null` entries refer to the keeper](realization/linking.md#which-peers-follow-from-the-declarations). The [penalty kick guide](examples/penalty-kick/README.md) shows what happens when two assignments fit.
+The `peers` list follows the referee’s message order. The referee reads the striker’s choice first and replies to the striker first. Since each player sends and receives exactly once, Koto can [infer that both `null` entries refer to the keeper](realization/linking.md#which-peers-follow-from-the-declarations). The [penalty kick guide](examples/penalty-kick/README.md) shows what happens when two assignments fit.
 
 Run `koto link` to see the goal. Then have the keeper run the same program as the striker. Both choose left, so the keeper saves the shot.
 
@@ -150,15 +150,16 @@ All three rounds pass the protocol checks, yet in `split.json` only the striker 
 
 | Starting point | Command | Generated code |
 | --- | --- | --- |
-| One endpoint | `koto ir` then `koto target` | An endpoint your host drives one action at a time |
-| A linked `protocol` role | `koto link -protocol -role` | A [client that checks the reported peer](#generate-a-go-service-and-two-clients), or a Go service with `-transport` and `-package` |
+| One endpoint | `koto target` | An endpoint your host drives one action at a time |
+| A linked `protocol` role | `koto link -protocol -role` | An [endpoint that checks the peer reported by the host](#generate-a-go-service-and-two-clients) |
+| A linked role on `urex` | Add `-transport framed` or `-transport stream` | A Go command by default, or an importable package with `-package` |
 | A Go host with existing I/O methods | `koto compile` | A [`Step` method](#from-a-message-to-a-go-method) that calls those methods directly |
 
 ### Export a portable endpoint
 
-Return to the original referee and striker programs. Use `koto ir` to export each `.koto` file as a portable instruction graph. Keep each `.kir` file alongside its certificate. For the referee, these files are `referee.kir` and `referee.kir.proof.lean`.
+You can generate a client directly from source with `koto target -o striker.ts left.koto`. To use the same instruction graph across several targets, save it with `koto ir`. Keep each `.kir` file with its Lean certificate. For the referee, the pair is `referee.kir` and `referee.kir.proof.lean`.
 
-Use `-check` to compare the saved graph and certificate with a fresh export. Then choose an output file for `koto target`. Its extension determines the format, so you can generate both browser clients from one striker graph.
+Return to the original referee and striker programs. The commands below export both graphs and use `-check` to compare the saved files with a fresh export. The output extension tells `koto target` which language or binary format to generate.
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
@@ -172,6 +173,8 @@ koto target -o striker.ts striker.kir
 koto target -o striker.wasm striker.kir
 koto target -check -o striker.wasm striker.kir
 ```
+
+Use the original input again with `koto target -check`. Here, `striker.wasm` came from `striker.kir`, so its certificate checks that graph. Compiling `left.koto` directly can produce [the same code with a different certificate](realization/endpoint-ir.md#project-to-a-host-driven-target).
 
 | Target | Using the generated code |
 | --- | --- |
@@ -233,7 +236,7 @@ The new rule changes one line in the gate’s program.
 +let open = sunA != sunB;
 ```
 
-If both players choose Sun, the gate now stays closed. If one switches to Moon, it opens. The agent can reuse both player graphs, link them with the revised gate, and rerun the four tests. Only the Go endpoint needs to be regenerated.
+If both players choose Sun, the gate now stays closed. If one switches to Moon, it opens. The agent can link the revised `gate.koto` with the saved player graphs, regenerate just the Go endpoint and replay all four cases with the same clients.
 
 ## Generate a Go service and two clients
 
@@ -242,11 +245,12 @@ Swapping the players leaves the puzzle’s outcome unchanged. In the next game, 
 Use that lineup to generate an [importable Go service](realization/ports.md#run-a-role-inside-a-go-service) and [both client endpoints](realization/ports.md#portable-linked-endpoints). The service uses `urex.Framed`, while each client host supplies its own transport. Run these commands on Linux from the [repository root](#from-source).
 
 ```sh
+export LAKE_ARTIFACT_CACHE=true
 out=$(mktemp -d)
 cp examples/framed/go.mod examples/framed/go.sum "$out/"
 round=examples/framed/testdata/award/round.json
 mkdir "$out/award"
-koto link -protocol -role table -transport framed -package award -o "$out/award/table.go" "$round"
+koto link -timeout 30m -protocol -role table -transport framed -package award -o "$out/award/table.go" "$round"
 koto link -protocol -role north -o "$out/north.ts" "$round"
 koto link -protocol -role south -o "$out/south.wasm" "$round"
 koto link -protocol -role south -check -o "$out/south.wasm" "$round"

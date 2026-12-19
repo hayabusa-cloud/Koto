@@ -1,8 +1,16 @@
 # Koto Compiler
 
-The compiler admits `F_seq` for [finite sequencing](correspondence.md), `F_branch` for [received values and conditionals](realization/branching.md), [finite protocols](realization/ports.md) for structured messages and delegation, and [recurring roles](realization/roles.md) for stateful sessions. `koto compile` emits a Go state machine, a Lean certificate, and an evidence record. The machine calls methods on a concrete host, such as a server using `code.hybscloud.com/urex`. The compiler tools themselves use the Go standard library and the pinned Lean toolchain.
+An endpoint describes one participant’s next action and what it still owns. Choose how the generated code will interact with its host.
 
-`koto target` emits endpoint code for a client or server event loop. Both commands accept endpoint source or a portable image. A graph’s Lean companion can replay the source-to-graph claim against the saved file. [Target formats and host interface](realization/endpoint-ir.md#project-to-a-host-driven-target)
+| Starting point | Command | Who drives I/O? |
+| --- | --- | --- |
+| A client or server event loop | [`koto target`](realization/endpoint-ir.md#project-to-a-host-driven-target) | The host reads the next action, performs it and reports the result. |
+| A Go host with concrete methods | [`koto compile`](#concrete-host-contract) | The host calls `Step`, which invokes the bound methods directly. |
+| A group of named `protocol` endpoints | [`koto link -protocol -role`](realization/ports.md#compile-a-linked-role) | The host drives a portable endpoint, or a generated Go worker runs on `urex` with the selected transport. |
+
+Both `koto target` and `koto compile` accept endpoint source or a saved instruction graph. Use [`koto ir`](realization/endpoint-ir.md#export-and-replay) when you want to keep a particular graph and its Lean proof. To generate a linked role, supply the group’s manifest so the compiler can resolve the peers.
+
+The compiler supports [finite sequencing](correspondence.md) (`F_seq`), [received values and conditionals](realization/branching.md) (`F_branch`), [finite protocols](realization/ports.md) with structured messages and delegation, and [recurring roles](realization/roles.md) for stateful sessions. The tools use the Go standard library and the pinned Lean toolchain.
 
 ## Source Language
 
@@ -53,16 +61,16 @@ The frontend rejects duplicate bindings in scope, missing authority, double rele
 
 ## Commands
 
-Run from this repository with Go 1.27+ and `leanprover/lean4:v4.35.0` installed:
+The saved [four-action exchange](examples/compiler/README.md) targets Linux/amd64. From the repository root, use Go 1.27+ and `leanprover/lean4:v4.35.0` to verify its Go file, Lean certificate and JSON record without overwriting them. For another target, [regenerate the exchange](examples/compiler/README.md#run) first.
 
-```bash
-GOWORK=off go build -o /tmp/koto ./cmd/koto
-/tmp/koto --help
-/tmp/koto help compile
-/tmp/koto check examples/compiler/exchange.koto
-GOWORK=off /tmp/koto compile \
+```sh
+out=$(mktemp -d)
+export GOWORK=off LAKE_ARTIFACT_CACHE=true
+go build -o "$out/koto" ./cmd/koto
+"$out/koto" check -timeout 30m examples/compiler/exchange.koto
+"$out/koto" verify -timeout 30m \
   -binding examples/compiler/host.json -host examples/compiler/exchange \
-  -o examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
+  -target examples/compiler/exchange/exchange_koto.go examples/compiler/exchange.koto
 ```
 
 | Command | Checks | Output |
@@ -71,18 +79,19 @@ GOWORK=off /tmp/koto compile \
 | `koto doctor [-json] [-timeout duration]` | Installed Go and pinned Lean/Lake availability | Text or JSON diagnosis |
 | `koto ir [-check] -o endpoint.kir source.koto` | The image matches the local source under its fragment’s rules | Portable image and Lean companion. [In-place export](realization/endpoint-ir.md#export-and-replay) writes only the proof. `-check` reads both files. |
 | `koto check [-json] [flags] source.koto` | Source typing and fragment-specific Lean checks | Text summary or a JSON report with proof identity and either the finite residual or the role’s wire layout and retained resources |
-| `koto compile -binding host.json -host directory -o target.go [flags] source.koto` | Source typing, concrete host signatures, Go structure, and Lean certificate | Go, `.proof.lean`, and `.json` files; text summary |
+| `koto target [-check] -o endpoint.ts source.koto` | Endpoint projection to the [selected target](realization/endpoint-ir.md#project-to-a-host-driven-target) | Go, C++17, C#, TypeScript or WebAssembly and a Lean companion. `-check` compares both files. |
+| `koto compile -binding host.json -host directory -o target.go [flags] source.koto` | Source typing, concrete host signatures, Go structure and Lean certificate | Go, `.proof.lean` and `.json` files plus a text summary |
 | `koto verify -binding host.json -host directory -target target.go [flags] source.koto` | Saved artifacts against current inputs, Go, and Lean | Text summary |
 | `koto link -protocol -role name -o endpoint.ts [-check] network.json` | The role, its peers and register allocation in the [linked protocol](realization/ports.md#portable-linked-endpoints) | Go, C++, C#, TypeScript or WebAssembly and a Lean companion |
 | `koto link -protocol -role name -transport provider [-package name] -o main.go [-check] network.json` | Linked actions, peer names, operands and record capacity for a [native role](realization/ports.md#compile-a-linked-role) | Go command or [importable service](realization/ports.md#run-a-role-inside-a-go-service) and a Lean companion. `-check` compares both files. |
 | `koto trace -events trace.json [flags] source.koto` | Reported execution prefix and exact source/loan residuals with Lean | JSON report |
 | `koto help [command]` | Command lookup | Usage and flags |
 
-`-h` and `--help` also show help, including after a command. Help exits successfully and needs no source file or installed Lean toolchain. Errors go to standard error and exit with status 1; help and successful results go to standard output.
+Run `koto help` for an overview or `koto help compile` for one command. The flags `-h` and `--help` also work after a command. Help requires neither a source file nor Lean. Successful commands write to standard output. Errors go to standard error and set exit status 1.
 
-Put flags before the input. `ir`, `check`, `compile`, `verify` and `trace` accept source, a saved `.kir` image or `-` for standard input. `trace` requires a finite endpoint. `compile` and `verify` both require `-binding` and `-host`. Supply the Go file with `-o` for `compile` and `-target` for `verify`.
+Put flags before the input. `ir`, `check`, `target`, `compile`, `verify` and `trace` accept source, a saved `.kir` image or `-` for standard input. `trace` requires a finite endpoint. Both `compile` and `verify` require `-binding` and `-host`. Supply the Go file with `-o` for `compile` and `-target` for `verify`.
 
-These five commands share a two-minute default `-timeout` for their Go and Lean subprocesses. Koto reads the input and parses any recurring role before starting the timer. In-process work such as Go type checking is not interrupted when the deadline expires. Each subprocess allows up to one additional second for captured pipes to close. [Timeout behavior](tooling.md#timeouts) · [Report formats](tooling.md#machine-readable-results)
+The default `-timeout` for these commands is two minutes. Allow extra time for the first Lean build. The timer covers Go and Lean subprocesses. For `ir`, `check`, `compile`, `verify` and `trace`, Koto reads the input and parses any recurring role before starting the timer. In-process work such as Go type checking can continue past the deadline. Each subprocess allows up to one additional second for captured pipes to close. [Timeout behavior](tooling.md#timeouts) · [Report formats](tooling.md#machine-readable-results)
 
 ### Host Selection
 

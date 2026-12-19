@@ -15,6 +15,8 @@ koto check -timeout 30m examples/penalty-kick/referee.koto
 koto link -timeout 30m examples/penalty-kick/round.json
 ```
 
+In the JSON report, read `messages` in order. The first two entries give the inputs to the scoring rule. The last two show what each player was told.
+
 | From | To | Value | Meaning |
 | --- | --- | --- | --- |
 | striker | referee | `true` | Shot left |
@@ -24,11 +26,13 @@ koto link -timeout 30m examples/penalty-kick/round.json
 
 For a save, copy `round.json` in the same directory, set the keeper’s `source` to `left.koto`, and link the copy. Both players now run separate instances of the same program. Each receives `false`, and all three participants return `false`.
 
-To play all four combinations, run `GOWORK=off go test -v ./examples/penalty-kick` from the repository root. The [conflicting verdicts example](../../README.md#compare-the-verdicts) shows why checking the message types alone can miss a scoring mistake.
+Check the return values in `participants` as well. A referee can return the right answer and still give one player the wrong verdict. The [conflicting verdicts example](../../README.md#compare-the-verdicts) shows a round that passes the protocol checks but fails the scoring rule.
+
+Run `GOWORK=off go test -v ./examples/penalty-kick` from the repository root to compare both replies and all three return values with the expected verdict for all four combinations.
 
 ### Who sends first?
 
-The [round](round.json) lists the referee’s peers in message order. In `["striker", null, "striker", null]`, the striker sends the first direction and receives the first reply. Each player sends and receives once, so the keeper fills the other two positions. In the report, `inferred_actions` is `[2, 4]` for the referee and `[1, 2]` for each player.
+The [round](round.json) lists peers in the order the referee uses them. In `["striker", null, "striker", null]`, the referee reads the striker’s direction first and replies to the striker first. Each player sends and receives once, so the keeper fills the other two positions. In the report, `inferred_actions` is `[2, 4]` for the referee and `[1, 2]` for each player.
 
 Try clearing one named peer at a time in a copy of the round. If you replace the first entry with `null`, either player could send the first direction. If you clear only the third entry, either could receive the first reply. Koto lists both candidates and points to the ambiguous action, 1 or 3. [How Koto infers peers](../../realization/linking.md#which-peers-follow-from-the-declarations)
 

@@ -35,7 +35,7 @@ go install code.hybscloud.com/koto/cmd/koto
 koto guide
 ```
 
-执行 `koto guide` 输出的 `elan toolchain install` 命令，再运行 `koto doctor` 确认工具可用。
+执行 `koto guide` 输出的 `elan toolchain install` 命令，再运行 `koto doctor` 确认工具可用。接下来可以直接[试玩第一轮点球](#双人点球)，跳过从源码构建的步骤。
 
 ### 从源码安装
 
@@ -150,15 +150,16 @@ koto link split.json
 
 | 已有的程序 | 命令 | 生成的代码 |
 | --- | --- | --- |
-| 单个端点 | 先用 `koto ir`，再用 `koto target` | 由宿主逐步驱动的端点 |
-| 已链接的 `protocol` 角色 | `koto link -protocol -role` | [核对宿主所报对端的客户端](#生成-go-服务和两个客户端)，或通过 `-transport` 和 `-package` 生成的 Go 服务 |
+| 单个端点 | `koto target` | 由宿主逐步驱动的端点 |
+| 已链接的 `protocol` 角色 | `koto link -protocol -role` | [核对宿主所报通信对象的端点](#生成-go-服务和两个客户端) |
+| 在 `urex` 上运行的已链接角色 | 加上 `-transport framed` 或 `-transport stream` | 默认生成 Go 命令行程序，加上 `-package` 则生成可导入的 Go 包 |
 | 已有 I/O 方法的 Go 宿主 | `koto compile` | 直接调用这些方法的 [`Step` 方法](#从消息到-go-方法) |
 
 ### 导出可移植端点
 
-回到最初的裁判和射手。用 `koto ir` 把每个 `.koto` 程序导出为可移植的指令图。将每个 `.kir` 文件与对应的证书放在一起，例如 `referee.kir` 和 `referee.kir.proof.lean`。
+运行 `koto target -o striker.ts left.koto` 即可从源码直接生成客户端。如果要用同一份指令图生成多个目标，可以先用 `koto ir` 导出指令图。请将每个 `.kir` 文件和对应的 Lean 证书保存在一起。以裁判为例，这两个文件是 `referee.kir` 和 `referee.kir.proof.lean`。
 
-使用 `-check` 可以将已保存的指令图和证书与重新导出的结果进行比对。`koto target` 根据输出文件的扩展名选择格式，因此同一张射手指令图既能生成 TypeScript 代码，也能生成 WebAssembly 模块。
+回到最初的裁判和射手程序。下面的命令先导出两份指令图，再用 `-check` 将保存的文件与重新导出的结果逐一比对。`koto target` 根据输出文件的扩展名选择目标语言或二进制格式。
 
 ```sh
 koto ir -timeout 30m -o referee.kir referee.koto
@@ -172,6 +173,8 @@ koto target -o striker.ts striker.kir
 koto target -o striker.wasm striker.kir
 koto target -check -o striker.wasm striker.kir
 ```
+
+运行 `koto target -check` 时，请使用生成代码时的输入。这里的 `striker.wasm` 由 `striker.kir` 生成，证书核对的是这份指令图。直接编译 `left.koto` 也可能得到[相同的代码，但证书不同](realization/endpoint-ir.md#project-to-a-host-driven-target)。
 
 | 目标平台 | 如何使用生成的代码 |
 | --- | --- |
@@ -233,7 +236,7 @@ koto guide > AGENTS.md
 +let open = sunA != sunB;
 ```
 
-现在，两人都选太阳时门会保持关闭，其中一人改选月亮，门就会打开。智能体可以把修改后的开门程序与原有的玩家指令图重新链接，沿用原来的四组测试。只有 Go 端点需要重新生成。
+现在，两人都选太阳时，门会保持关闭。如果其中一人改选月亮，门就会打开。智能体可以将修改后的 `gate.koto` 与已保存的玩家指令图重新链接，只重新生成 Go 端点，再用原来的客户端测试全部四种组合。
 
 ## 生成 Go 服务和两个客户端
 
@@ -242,11 +245,12 @@ koto guide > AGENTS.md
 用这份配置生成[可导入的 Go 服务包](realization/ports.md#run-a-role-inside-a-go-service)和[两个客户端端点](realization/ports.md#portable-linked-endpoints)。服务端使用 `urex.Framed`，两个客户端各自由宿主选择传输方式。请在 Linux 上从[仓库根目录](#从源码安装)运行以下命令。
 
 ```sh
+export LAKE_ARTIFACT_CACHE=true
 out=$(mktemp -d)
 cp examples/framed/go.mod examples/framed/go.sum "$out/"
 round=examples/framed/testdata/award/round.json
 mkdir "$out/award"
-koto link -protocol -role table -transport framed -package award -o "$out/award/table.go" "$round"
+koto link -timeout 30m -protocol -role table -transport framed -package award -o "$out/award/table.go" "$round"
 koto link -protocol -role north -o "$out/north.ts" "$round"
 koto link -protocol -role south -o "$out/south.wasm" "$round"
 koto link -protocol -role south -check -o "$out/south.wasm" "$round"
