@@ -84,12 +84,15 @@ type Frame struct {
 type exchangePhase uint8
 
 const (
-	needPayload exchangePhase = iota
+	idle exchangePhase = iota
+	needPayload
 	needReceipt
 	readyToCommit
 )
 
 // Port has one poller. A handoff transfers the port with its compiled role.
+// After an iox control signal, repeat the same call on the same port, even
+// if the previous poll transferred zero bytes.
 type Port struct {
 	log     *CallLog
 	route   []Peer
@@ -130,8 +133,7 @@ func (p *Port) next() (StreamPeer, error) {
 	return StreamPeer{peer.Name, peer.Conn, peer.Receipt}, nil
 }
 
-// SendBool reports the payload bytes written in this poll. After an iox
-// control signal, retry with the same ballot on the same port.
+// SendBool reports the payload bytes written in this poll.
 func (p *Port) SendBool(v bool) (uint64, error) {
 	_, n, err := p.exchange(true, v)
 	return n, err
@@ -163,23 +165,26 @@ func (p *Port) exchange(send, value bool) (received bool, progress uint64, err e
 			}
 		}()
 	}
-	if p.phase != needPayload && (p.sending != send || send && value != (p.buffer[0] == 1)) {
-		return false, 0, fmt.Errorf("retry the pending ballot with its original direction and value")
-	}
-	if p.phase == needPayload {
+	if p.phase == idle {
+		// A full session queue can retain the send before any byte moves.
+		p.sending = send
+		p.phase = needPayload
 		if send {
 			p.buffer[0] = 0
 			if value {
 				p.buffer[0] = 1
 			}
 		}
+	} else if p.sending != send || send && value != (p.buffer[0] == 1) {
+		return false, 0, fmt.Errorf("retry the pending ballot with its original direction and value")
+	}
+	if p.phase == needPayload {
 		n, err := transferByte(peer.Conn, p.buffer[:1:1], send)
 		if n == 1 {
 			progress = 1
 			if p.buffer[0] > 1 {
 				err = fmt.Errorf("invalid ballot byte %d", p.buffer[0])
 			}
-			p.sending = send
 			p.phase = readyToCommit
 			if peer.Receipt {
 				p.phase = needReceipt
@@ -205,7 +210,7 @@ func (p *Port) exchange(send, value bool) (received bool, progress uint64, err e
 		}
 	}
 	v := p.buffer[0] == 1
-	p.phase = needPayload
+	p.phase = idle
 	p.history = p.history.Step(message)
 	p.Frames = append(p.Frames, Frame{Peer: peer.Name, Sent: send, Value: v})
 	return v, progress, nil

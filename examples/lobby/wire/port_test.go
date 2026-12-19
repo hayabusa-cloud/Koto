@@ -133,6 +133,7 @@ func TestEveryBallotCut(t *testing.T) {
 func checkBallot(t *testing.T, send bool, bit byte, receipt bool, dataSignal, ackSignal error) {
 	t.Helper()
 	s := &stream{t, []byteCall{
+		{send, bit, 0, iox.ErrWouldBlock},
 		{send, bit, 0, iox.ErrMore},
 		{send, bit, 1, dataSignal},
 	}}
@@ -154,24 +155,28 @@ func checkBallot(t *testing.T, send bool, bit byte, receipt bool, dataSignal, ac
 		if n != want || err != wantErr || (!send && got != (wantErr == nil && value)) {
 			t.Fatalf("got (%t,%d,%v), expected progress %d and control %v", got, n, err, want, wantErr)
 		}
-		if err != nil && (p.Committed() != 0 || len(p.Frames) != 0) {
+		if err == nil {
+			return
+		}
+		if p.Committed() != 0 || len(p.Frames) != 0 {
 			t.Fatal("published the ballot on a pending poll")
 		}
+		// Even a zero-byte poll can leave the original operation suspended.
+		if n, err := p.SendBool(!value); n != 0 || !iox.IsFailure(err) {
+			t.Fatalf("replaced the pending ballot: %d, %v", n, err)
+		}
+		if send {
+			if _, n, err := p.ReceiveBool(); n != 0 || !iox.IsFailure(err) {
+				t.Fatalf("changed a pending send to a receive: %d, %v", n, err)
+			}
+		}
 	}
+	poll(0, iox.ErrWouldBlock)
 	poll(0, iox.ErrMore)
 	progress := uint64(1)
 	if dataSignal != nil {
 		poll(progress, dataSignal)
 		progress = 0
-		// These calls must preserve the original ballot for its successor.
-		if _, err := p.SendBool(!value); err == nil {
-			t.Fatal("replaced the pending ballot")
-		}
-		if send {
-			if _, _, err := p.ReceiveBool(); err == nil {
-				t.Fatal("changed a pending send to a receive")
-			}
-		}
 	}
 	if receipt {
 		poll(progress, iox.ErrWouldBlock)
