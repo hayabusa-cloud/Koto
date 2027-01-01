@@ -46,15 +46,13 @@ func voteReader(file *ast.File, values *goBindings) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	scope := values.pkg.Scope()
-	for _, name := range []string{"len", "nil", "byte"} {
-		if scope.Lookup(name) != nil {
-			return "", fmt.Errorf("expected predeclared %s in VoteCursor.Step", name)
-		}
+	stepBody := &ast.BlockStmt{List: body}
+	if err := values.predeclared(stepBody); err != nil {
+		return "", err
 	}
 	// The receipt profile already checked the two count fields and the cursor.
 	// Step also returns exactly two flags of the predeclared Boolean type.
-	step := scope.Lookup("VoteStep").Type()
+	step := values.pkg.Scope().Lookup("VoteStep").Type()
 	if step.Underlying().(*types.Struct).NumFields() != 4 {
 		return "", fmt.Errorf("expected the four ballot result fields")
 	}
@@ -68,7 +66,7 @@ func voteReader(file *ast.File, values *goBindings) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	operands, err := byteLiteralPattern("VoteCursor.Step", pattern.Decls[0].(*ast.FuncDecl).Body, &ast.BlockStmt{List: body})
+	operands, err := byteLiteralPattern("VoteCursor.Step", pattern.Decls[0].(*ast.FuncDecl).Body, stepBody)
 	if err != nil {
 		return "", err
 	}

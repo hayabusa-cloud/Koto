@@ -153,6 +153,32 @@ func TestProtocolPackageName(t *testing.T) {
 	}
 }
 
+func TestVoteBindings(t *testing.T) {
+	receipt := protocolExample(t, "vote_end.go")
+	reader := protocolExample(t, "vote.go")
+	for _, tc := range []struct{ family, declaration, conflict string }{
+		{"quic-vote", "type byte = uint8", ""},
+		{"quic-vote", "type uint8 = byte", ""},
+		{"quic-vote-end", "type uint8 = byte", ""},
+		{"quic-vote", "type byte uint8", "byte"},
+		{"quic-vote", "type byte = uint16", "byte"},
+		{"quic-vote", "func len([]byte) int { return 1 }", "len"},
+		{"quic-vote", "var nil = []byte{1}", "nil"},
+		{"quic-vote-end", "const true = false", "true"},
+	} {
+		_, err := refine.Certificate(t.Context(), tc.family,
+			refine.Source{Path: "vote_end.go", Data: []byte(receipt)},
+			refine.Source{Path: "vote.go", Data: []byte(reader + "\n" + tc.declaration)})
+		if tc.conflict == "" {
+			if err != nil {
+				t.Errorf("%s with %s: %v", tc.family, tc.declaration, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "expected predeclared "+tc.conflict+", found declaration at vote.go:") {
+			t.Errorf("%s with %s: expected a binding conflict, got %v", tc.family, tc.declaration, err)
+		}
+	}
+}
+
 func TestVoteReceiptSource(t *testing.T) {
 	receipt := protocolExample(t, "vote_end.go")
 	step := refine.Source{Path: "vote.go", Data: []byte(protocolExample(t, "vote.go"))}
@@ -176,11 +202,10 @@ func TestVoteReaderSource(t *testing.T) {
 		strings.Replace(reader, "if need <= len(first)", "if need < len(first)", 1),
 		strings.Replace(reader, "Yes: head&1 != 0", "Yes: first[0]&1 != 0", 1),
 		strings.Replace(reader, "first, second = second, nil", "first, second = nil, second", 1),
-		reader + "\nfunc len([]byte) int { return 1 }\n",
 	} {
 		if _, err := refine.Certificate(t.Context(), "quic-vote", receipt,
 			refine.Source{Path: "vote.go", Data: []byte(changed)}); err == nil {
-			t.Fatal("accepted a changed span, load or length operation")
+			t.Fatal("accepted a changed span or load")
 		}
 	}
 }
@@ -543,7 +568,7 @@ func TestSourceProofs(t *testing.T) {
 			valid                             bool
 		}{
 			{"64-bit offsets", "amd64", "quic-vote-end", original, reader, true},
-			{"32-bit named modulus", "386", "quic-vote-end", strings.ReplaceAll(original, "9", "widthCount") + "\nconst widthCount = 1 + 8\n", reader, true},
+			{"32-bit named modulus", "386", "quic-vote-end", strings.ReplaceAll(original, "9", "max") + "\nconst max = 1 + 8\n", reader, true},
 			{"eight in both directions", "amd64", "quic-vote-end", strings.ReplaceAll(original, "9", "8"), reader, false},
 			{"subtraction wraps", "amd64", "quic-vote-end", strings.Replace(original, " + 9 - ", " + 0 - ", 1), reader, false},
 			{"64-bit two-span reader", "amd64", "quic-vote", original, reader, true},

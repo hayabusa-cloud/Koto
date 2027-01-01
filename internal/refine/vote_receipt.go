@@ -57,18 +57,22 @@ func receiptArithmetic(expr ast.Expr, inputs map[string]string, values *goBindin
 	return "", fmt.Errorf("unsupported receipt operator %s", op.Op)
 }
 
-func receiptCast(expr ast.Expr, name string) (ast.Expr, error) {
+func (values *goBindings) receiptCast(expr ast.Expr, name string) (ast.Expr, error) {
 	cast, ok := ast.Unparen(expr).(*ast.CallExpr)
 	if !ok || syntax(cast.Fun) != name || len(cast.Args) != 1 || cast.Ellipsis.IsValid() {
 		return nil, fmt.Errorf("expected %s conversion", name)
 	}
-	return cast.Args[0], nil
+	// Only the conversion is fixed. Its operand may use named constants.
+	return cast.Args[0], values.predeclared(cast.Fun)
 }
 
-func receiptEndExpr(stmt ast.Stmt) (ast.Expr, error) {
+func (values *goBindings) receiptEndExpr(stmt ast.Stmt) (ast.Expr, error) {
 	ret, ok := stmt.(*ast.ReturnStmt)
 	if !ok || len(ret.Results) != 2 || syntax(ret.Results[1]) != "true" {
 		return nil, fmt.Errorf("expected a successful field end")
+	}
+	if err := values.predeclared(ret.Results[1]); err != nil {
+		return nil, err
 	}
 	lit, ok := ret.Results[0].(*ast.CompositeLit)
 	if !ok || lit.Type == nil || syntax(lit.Type) != "VoteEnd" || len(lit.Elts) != 1 {
@@ -78,7 +82,7 @@ func receiptEndExpr(stmt ast.Stmt) (ast.Expr, error) {
 	if !ok || syntax(field.Key) != "word" {
 		return nil, fmt.Errorf("expected the end in VoteEnd.word")
 	}
-	return receiptCast(field.Value, "uint8")
+	return values.receiptCast(field.Value, "uint8")
 }
 
 func voteReceipt(file *ast.File, values *goBindings) (string, error) {
@@ -95,11 +99,6 @@ func voteReceipt(file *ast.File, values *goBindings) (string, error) {
 		return "", err
 	}
 	scope := values.pkg.Scope()
-	for _, name := range []string{"uint64", "uint8", "int", "bool", "false", "true"} {
-		if scope.Lookup(name) != nil {
-			return "", fmt.Errorf("expected predeclared %s", name)
-		}
-	}
 	// Reject a pointer-valued Next: field selection could then panic before
 	// any arithmetic ran. The receipt and resumed cursor each hold one byte.
 	for _, f := range []struct {
@@ -127,7 +126,10 @@ func voteReceipt(file *ast.File, values *goBindings) (string, error) {
 	if err != nil || syntax(cond) != "s.Used == 0" || len(body) != 1 || syntax(body[0]) != "return VoteEnd{}, false" {
 		return "", fmt.Errorf("expected an absent receipt for an empty grant")
 	}
-	expr, err := receiptEndExpr(end[2])
+	if err := values.predeclared(end[0], end[1]); err != nil {
+		return "", err
+	}
+	expr, err := values.receiptEndExpr(end[2])
 	if err != nil {
 		return "", err
 	}
@@ -142,7 +144,7 @@ func voteReceipt(file *ast.File, values *goBindings) (string, error) {
 	if !ok || len(ret.Results) != 1 {
 		return "", fmt.Errorf("expected a distance result")
 	}
-	expr, err = receiptCast(ret.Results[0], "int")
+	expr, err = values.receiptCast(ret.Results[0], "int")
 	if err != nil {
 		return "", err
 	}
@@ -153,6 +155,9 @@ func voteReceipt(file *ast.File, values *goBindings) (string, error) {
 	if len(cursor) != 2 || syntax(cursor[0]) != "left := e.Remaining(offset)" ||
 		syntax(cursor[1]) != "return VoteCursor{missing: uint8(left)}, left != 0" {
 		return "", fmt.Errorf("expected Cursor to resume with the nonzero remaining distance")
+	}
+	if err := values.predeclared(cursor[1]); err != nil {
+		return "", err
 	}
 	return strings.NewReplacer("END_EXPR", encoded, "REMAINING_EXPR", decoded,
 		"INT_BITS", strconv.FormatInt(values.intBits, 10)).Replace(receiptProof), nil
