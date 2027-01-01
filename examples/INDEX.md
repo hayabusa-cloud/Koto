@@ -10,6 +10,8 @@ Browse by task or look up a specific proof in the [theorem map](../correspondenc
 
 ## First programs
 
+[Atlas](../realization/atlas.md) turns local observation stacks into a shared writer and independently readable rows.
+
 | Example | What to check |
 | --- | --- |
 | [One penalty kick](penalty-kick/README.md) | Two players choose a side. A referee decides the outcome and reports it to both. |

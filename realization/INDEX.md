@@ -4,6 +4,8 @@ Start with the [compiler](../compiler.md) to generate code, or the [execution gu
 
 ## Source and generated code
 
+[From local observations to a shared protocol](atlas.md) gives the exact criterion for hiding a bounded message behind small tests.
+
 [Choosing a least reader](lookout.md) derives adaptive requests, exact read cost and the information required after a handoff.
 
 [Reading a changing causal world](prism.md) derives safe probes and worker placement when replicas disagree.

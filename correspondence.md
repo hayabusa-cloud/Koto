@@ -4,6 +4,7 @@ The models below state what Koto proves about source terms, endpoints and host o
 
 | What do you need to establish? | Start here |
 | --- | --- |
+| Can one message satisfy several local observation stacks? | [Shared publication, small tests and live replacement](realization/atlas.md) |
 | Can a receiver proceed with a different packet? | [Alternative reports and compiled readiness checks](realization/repair.md) |
 | Can a suspended receiver change instruction arrays? | [Residual program and lifetime preservation](realization/splice.md) |
 | Which requests can depend on placement? | [Guards and reachable observations](realization/page-guards.md) and [when one finite test decides both branches](realization/page-guards.md#when-can-one-finite-test-decide-both-branches) |
