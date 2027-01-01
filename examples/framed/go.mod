@@ -12,7 +12,7 @@ require (
 	code.hybscloud.com/urex v0.3.0
 	code.hybscloud.com/uring v0.1.5
 	code.hybscloud.com/zh2 v0.1.2
-	code.hybscloud.com/zqic v0.1.2
+	code.hybscloud.com/zqic v0.1.3
 )
 
 require (
