@@ -16,8 +16,9 @@ theorem delivered : check header expected false transfer := by decide +kernel
 theorem cancelled : check header (expected.take 1) true stop := by decide +kernel
 
 theorem reservations :
-    charged 1 transfer transferClaims ∧ charged 1 stop stopClaims ∧
-    charged 1 lateStop lateStopClaims := by decide +kernel
+    Routing.check 1 transfer transferClaims transferRoutes transferCut ∧
+    Routing.check 1 stop stopClaims stopRoutes stopCut ∧
+    Routing.check 1 lateStop lateStopClaims lateStopRoutes lateStopCut := by decide +kernel
 
 -- Removing the earlier stop would make the four-byte completion a success.
 def unannounced := lateStop.filter fun (_,e) => match e with
@@ -71,6 +72,13 @@ theorem reject :
     charged 2 transfer transferClaims = false ∧
     check header (expected.take 1) false stop = false := by decide +kernel
 
+open Koto.Framed.Ticket (SafeCuts player)
+
+theorem ticketCuts :
+    SafeCuts header transfer ∧ SafeCuts header stop ∧ SafeCuts header lateStop :=
+  ⟨player delivered,player cancelled,player lateProgress.1⟩
+
+#print axioms ticketCuts
 #print axioms delivered
 #print axioms cancelled
 #print axioms reservations

@@ -2,9 +2,11 @@
 ## explicit; go 1.27
 code.hybscloud.com/atomix
 code.hybscloud.com/atomix/internal/arch
-# code.hybscloud.com/cove v0.2.0
+# code.hybscloud.com/cove v0.3.0
 ## explicit; go 1.27
 code.hybscloud.com/cove
+code.hybscloud.com/cove/expr
+code.hybscloud.com/cove/step
 # code.hybscloud.com/iobuf v0.3.6
 ## explicit; go 1.27
 code.hybscloud.com/iobuf
@@ -12,23 +14,23 @@ code.hybscloud.com/iobuf/internal
 # code.hybscloud.com/iox v0.4.2
 ## explicit; go 1.27
 code.hybscloud.com/iox
-# code.hybscloud.com/kont v0.2.1
+# code.hybscloud.com/kont v0.2.3
 ## explicit; go 1.27
 code.hybscloud.com/kont
 # code.hybscloud.com/lfq v0.2.5
 ## explicit; go 1.27
 code.hybscloud.com/lfq
 code.hybscloud.com/lfq/internal/asm
-# code.hybscloud.com/sess v0.2.1
+# code.hybscloud.com/sess v0.3.0
 ## explicit; go 1.27
 code.hybscloud.com/sess
 # code.hybscloud.com/spin v0.1.8
 ## explicit; go 1.27
 code.hybscloud.com/spin
 code.hybscloud.com/spin/internal/pause
-# code.hybscloud.com/takt v0.3.0
+# code.hybscloud.com/takt v0.3.2
 ## explicit; go 1.27
 code.hybscloud.com/takt
-# code.hybscloud.com/tempo v0.1.2
+# code.hybscloud.com/tempo v0.1.3
 ## explicit; go 1.27
 code.hybscloud.com/tempo

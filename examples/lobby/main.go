@@ -18,6 +18,7 @@ import (
 
 	"code.hybscloud.com/iox"
 	"code.hybscloud.com/koto/examples/lobby/away"
+	"code.hybscloud.com/koto/examples/lobby/internal/input"
 	"code.hybscloud.com/koto/examples/lobby/ready"
 	"code.hybscloud.com/koto/examples/lobby/referee"
 	"code.hybscloud.com/koto/examples/lobby/table"
@@ -95,16 +96,12 @@ type prediction struct {
 		Source          string
 		SourceSHA256    string `json:"source_sha256"`
 		InferredActions []int  `json:"inferred_actions"`
-		Value           wireValue
+		Value           input.Value
 	}
 	Messages []struct {
 		Sender, Recipient string
-		Value             wireValue
+		Value             input.Value
 	}
-}
-type wireValue struct {
-	Type string
-	Bool bool
 }
 type expected struct {
 	value           bool
@@ -120,25 +117,30 @@ func (p prediction) endpoints() (map[string]expected, error) {
 	}
 	out := make(map[string]expected)
 	for _, r := range p.Participants {
-		if _, dup := out[r.Name]; dup || r.Value.Type != "Bool" {
-			return nil, fmt.Errorf("invalid participant %q in prediction", r.Name)
+		if _, dup := out[r.Name]; dup {
+			return nil, fmt.Errorf("duplicate participant %q in prediction", r.Name)
+		}
+		result, ok := r.Value.AsBool()
+		if !ok {
+			return nil, fmt.Errorf("expected a Boolean result for %q", r.Name)
 		}
 		out[r.Name] = expected{
-			value: r.Value.Bool, source: r.Source, sourceSHA256: r.SourceSHA256,
+			value: result, source: r.Source, sourceSHA256: r.SourceSHA256,
 			inferredActions: r.InferredActions,
 		}
 	}
 	for _, m := range p.Messages {
-		if m.Value.Type != "Bool" {
-			return nil, fmt.Errorf("expected a Boolean ballot")
+		ballot, ok := m.Value.AsBool()
+		if !ok {
+			return nil, fmt.Errorf("expected a Boolean ballot from %q to %q", m.Sender, m.Recipient)
 		}
 		tx, from := out[m.Sender]
 		rx, to := out[m.Recipient]
 		if !from || !to || m.Sender == m.Recipient {
 			return nil, fmt.Errorf("invalid predicted wire %s -> %s", m.Sender, m.Recipient)
 		}
-		tx.frames = append(tx.frames, wire.Frame{Peer: m.Recipient, Sent: true, Value: m.Value.Bool})
-		rx.frames = append(rx.frames, wire.Frame{Peer: m.Sender, Value: m.Value.Bool})
+		tx.frames = append(tx.frames, wire.Frame{Peer: m.Recipient, Sent: true, Value: ballot})
+		rx.frames = append(rx.frames, wire.Frame{Peer: m.Sender, Value: ballot})
 		out[m.Sender], out[m.Recipient] = tx, rx
 	}
 	return out, nil
@@ -317,20 +319,20 @@ func readJSON(path string, target any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(b, target)
+	return input.Decode(path, b, target)
 }
 
 // The checked history already contains each endpoint's peers in local order.
 // Resolve its route once, before opening streams or starting rooms.
 func readNetwork(path string, predicted map[string]expected) (network, error) {
-	var input struct {
+	var manifest struct {
 		Format string
 		Roles  []struct {
 			Name, Source string
 			Peers        []*string
 		}
 	}
-	if err := readJSON(path, &input); err != nil {
+	if err := readJSON(path, &manifest); err != nil {
 		return network{}, err
 	}
 	var installed map[string]string
@@ -341,8 +343,8 @@ func readNetwork(path string, predicted map[string]expected) (network, error) {
 			return network{}, err
 		}
 	}
-	n := network{Format: input.Format}
-	for _, r := range input.Roles {
+	n := network{Format: manifest.Format}
+	for _, r := range manifest.Roles {
 		e, found := predicted[r.Name]
 		if predicted != nil && !found {
 			return network{}, fmt.Errorf("missing %q in link result", r.Name)

@@ -26,7 +26,13 @@ cd "$work/lobby"
 
 "$koto" ir -timeout "$proof_timeout" -o referee/original.kir referee/role.koto
 "$koto" ir -timeout "$proof_timeout" -o referee/revised.kir testdata/revision/referee.kir
-"$koto" relocate -timeout "$proof_timeout" -o referee/resume.json referee/original.kir referee/revised.kir
+# Check the intermediate policy offline. Only two machines run in the room.
+resume_tables() {
+    "$koto" relocate -timeout "$proof_timeout" "$@" -via testdata/revision/postpone.koto \
+        -o referee/resume.json referee/original.kir referee/revised.kir
+    "$koto" relocate -timeout "$proof_timeout" "$@" -o referee/back.json referee/revised.kir referee/original.kir
+}
+resume_tables
 
 sed 's/"machine": "Role"/"machine": "Original"/' referee/host.json > referee/original.json
 mkdir referee/revised
@@ -36,7 +42,7 @@ cp testdata/revision/revised/host.go referee/revised/host.go
 "$koto" compile -timeout "$proof_timeout" -binding referee/revised/binding.json -host referee/revised -o referee/revised/machine.go referee/revised.kir
 cp testdata/revision/role.go referee/live.go
 "$koto" compile -timeout "$proof_timeout" -binding referee/original.json -host referee -o referee/role_koto.go referee/original.kir
-"$koto" relocate -timeout "$proof_timeout" -check -host-report referee/role_koto.go.json -o referee/resume.json referee/original.kir referee/revised.kir
+resume_tables -check -host-report referee/role_koto.go.json
 cp testdata/revision/revision_test.go revision_test.go
 
 sed 's@referee/role.koto@referee/original.kir@' split.json > right-away.json

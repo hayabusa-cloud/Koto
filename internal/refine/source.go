@@ -252,7 +252,7 @@ func targetConstants(ctx context.Context, fset *token.FileSet, files []*ast.File
 	cmd.Env = append(cmd.Environ(), "GOTOOLCHAIN=local")
 	data, err := cmd.Output()
 	if err != nil {
-		return "", nil, fmt.Errorf("go env GOARCH: %w", err)
+		return "", nil, fmt.Errorf("go env GOARCH: %w", process.WithContextError(ctx, err))
 	}
 	arch := strings.TrimSpace(string(data))
 	sizes := types.SizesFor("gc", arch)

@@ -1,3 +1,4 @@
+import Proof.Artifact
 import Proof.RoleLowering
 import Proof.PureImage
 
@@ -132,7 +133,7 @@ def render (original : ByteArray) (names : List String) (s : Source) (fuel : Nat
     (_ : admitted names s fuel prefixOnly = true) (args : List String) : IO UInt32 := do
   let [input,outputPath] := args | throw <| IO.userError "supply the source and output paths"
   checkSource input original names s
-  IO.FS.writeFile outputPath ((image names s fuel prefixOnly).compress ++ "\n")
+  Koto.Artifact.writeText outputPath ((image names s fuel prefixOnly).compress ++ "\n")
   return 0
 
 end Koto.RecursiveFunctions.Usage.Roles

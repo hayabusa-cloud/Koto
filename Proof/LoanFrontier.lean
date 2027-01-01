@@ -210,12 +210,74 @@ theorem run_iff {left right : Loans} (s : State)
    transport_run ⟨fun k m => (agrees_iff _).mpr (fun r => (live k m r).symm),
      fun k m => (fresh k m).symm⟩⟩
 
+private theorem filter_eraseDups {α : Type} [BEq α] [LawfulBEq α] (f : α → Bool)
+    (xs : List α) : xs.eraseDups.filter f = (xs.filter f).eraseDups := by
+  match xs with
+  | [] => rfl
+  | a :: as =>
+    rw [List.eraseDups_cons, List.filter_cons, List.filter_cons,
+      filter_eraseDups f (as.filter fun x => !x == a)]
+    split
+    · simp only [List.eraseDups_cons, List.filter_filter, Bool.and_comm]
+    · rename_i h
+      have same : (as.filter fun x => !x == a).filter f = as.filter f := by
+        rw [List.filter_filter]
+        apply List.filter_congr
+        intro x _
+        by_cases e : x = a <;> simp [e, h]
+      rw [same]
+termination_by xs.length
+decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
+
+/-- Traverse the true arm first. Only slots new to the false arm extend
+    the row. A shared suffix can contribute a given slot at most once. -/
+def firstReleases (held : List Resource) : Program → List Resource
+  | .pure _ => []
+  | .seq (.release r) tail => if r ∈ held then [r] else firstReleases held tail
+  | .seq _ tail => firstReleases held tail
+  | .receive yes no =>
+    let left := firstReleases held yes
+    left ++ (firstReleases held no).removeAll left
+
+theorem firstReleases_eq (held : List Resource) (p : Program) :
+    firstReleases held p = (frontier held p).eraseDups := by
+  induction p with
+  | pure => rfl
+  | seq a p ih =>
+    cases a with
+    | release r => by_cases h : r ∈ held <;> simp [firstReleases, frontier, h, ih, List.eraseDups_cons]
+    | _ => exact ih
+  | receive _ _ yes no =>
+    simp only [firstReleases, frontier, yes, no, List.eraseDups_append]
+    rw [List.removeAll, List.removeAll, filter_eraseDups]
+    simp
+
+/-- Every intermediate row is bounded by the inventory of this request. -/
+theorem firstReleases_length_le (held : List Resource) (p : Program) :
+    (firstReleases held p).length ≤ held.length := by
+  have distinct : (firstReleases held p).Nodup := by
+    induction p with
+    | pure => exact .nil
+    | seq a p ih =>
+      cases a with
+      | release r => by_cases h : r ∈ held <;> simp [firstReleases, h, ih]
+      | _ => exact ih
+    | receive y n iy ino =>
+      rw [firstReleases]
+      refine List.pairwise_append.mpr ⟨iy, ino.filter _, ?_⟩
+      intro r hr s hs same
+      subst s
+      simp [List.removeAll, hr] at hs
+  apply distinct.length_le_of_subset
+  rw [firstReleases_eq]
+  exact fun _ h => subset held p (List.mem_eraseDups.mp h)
+
 /-- Empty first-release sets occupy no row. The caller keeps the live key
     inventory for processing terminal reports, including those empty rows. -/
 def rows (loans : Loans) (p : Program) : List Key → List (Key × List Resource)
   | [] => []
   | k::ks =>
-    let held := (frontier (loans k) p).eraseDups
+    let held := firstReleases (loans k) p
     if held.isEmpty then rows loans p ks else (k,held) :: rows loans p ks
 
 def snapshot (loans : Loans) (s : State) := rows loans s.source.program s.lifetime.live
@@ -227,11 +289,11 @@ def install (table : List (Key × List Resource)) (issued : List Key) (fresh : L
 
 private theorem lookup_rows (loans : Loans) (p : Program) (ks : List Key) (k : Key) :
     ((rows loans p ks).lookup k).getD [] =
-      if k ∈ ks then (frontier (loans k) p).eraseDups else [] := by
+      if k ∈ ks then firstReleases (loans k) p else [] := by
   induction ks with
   | nil => simp [rows]
   | cons j ks ih =>
-    cases h : (frontier (loans j) p).eraseDups with
+    cases h : firstReleases (loans j) p with
     | nil => by_cases same : k = j <;> simp_all [rows]
     | cons r rs =>
       by_cases same : k = j
@@ -248,7 +310,7 @@ theorem snapshot_execution (loans : Loans) (s : State) (events : List Event) :
   apply run_iff
   · intro k pending
     by_cases issued : k ∈ s.lifetime.issued
-    · simp only [install,issued,snapshot,lookup_rows,pending,↓reduceIte]
+    · simp only [install,issued,snapshot,lookup_rows,pending,↓reduceIte,firstReleases_eq]
       have h := narrow (large:=loans k) (small:=(frontier (loans k) s.source.program).eraseDups)
         s.source.program (fun _ m => List.mem_eraseDups.mpr m)
         (fun _ m => subset _ _ (List.mem_eraseDups.mp m))

@@ -9,10 +9,14 @@ import (
 	"encoding/binary"
 	"fmt"
 	"strings"
+
+	"code.hybscloud.com/takt"
 )
 
 var KotoEvents []string
 var changes []string
+var routes []string
+var cut string
 
 // Identify the purpose at the call site, independently of the amount
 // the provider actually charged. The two are compared by Lean.
@@ -40,9 +44,14 @@ func KotoTrace(name string) string {
 	if len(claims) != 0 {
 		panic("outstanding reservations")
 	}
+	if cut == "" {
+		panic("missing worker replacement")
+	}
 	history := "def " + name + " : Trace := [\n  " + strings.Join(KotoEvents, ",\n  ") + "]\n" +
-		"def " + name + "Claims : List Change := [\n  " + strings.Join(changes, ",\n  ") + "]\n"
-	KotoEvents, changes = nil, nil
+		"def " + name + "Claims : List Change := [\n  " + strings.Join(changes, ",\n  ") + "]\n" +
+		"def " + name + "Routes : List Routing.Mark := [\n  " + strings.Join(routes, ",\n  ") + "]\n" +
+		"def " + name + "Cut : Routing.Cut := " + cut + "\n"
+	KotoEvents, changes, routes, cut = nil, nil, nil, ""
 	return history
 }
 
@@ -79,14 +88,93 @@ func recordChange(r Reservation, ep Endpoint, use string, booked bool) {
 			panic("resident claim count disagrees with the ticket pool")
 		}
 	}
-	if tickets != len(claims) || ordinary != p.used || control != p.controlUsed ||
+	// Distinct runtimes can hold receipts at the same time. Compare the
+	// current ledger with the observed reservations of this owner alone.
+	observed := 0
+	for key := range claims {
+		if key.ledger == p {
+			observed++
+		}
+	}
+	if tickets != observed || ordinary != p.used || control != p.controlUsed ||
 		!ordinary.fits(p.budget.sub(p.controlReserve)) || !control.fits(p.controlReserve) {
 		panic("reservation charges disagree with the owner budget")
+	}
+	switch {
+	case use == "control" && booked:
+		mark(ep, ".enable")
+	case use == "control":
+		mark(ep, ".retire")
+	case use == "input" && !booked:
+		mark(ep, ".unpin")
 	}
 	changes = append(changes, fmt.Sprintf("⟨%d,%t,.%s,⟨(%d,%d),%d,%d⟩,⟨%d,%d,%d,%d,%d,%d,%d,%d,%d,%d⟩⟩",
 		len(KotoEvents), booked, use, ep.slot, ep.generation, r.slot, r.generation,
 		tickets-controls, controls, ordinary.Bytes, ordinary.Blocks, ordinary.Records, ordinary.Spans,
 		ordinary.Requests, control.Requests, ordinary.Receipts, ordinary.Waiters))
+}
+
+func mark(e Endpoint, signal string) {
+	routes = append(routes, fmt.Sprintf("⟨%d,(%d,%d),%s⟩", len(KotoEvents), e.slot, e.generation, signal))
+}
+
+// Read the installed route. The same completion token may be reused once
+// the target and its cancellation have both been consumed.
+func (r *Runtime) kotoIssue(tok takt.Token) {
+	route, ok := r.routes.Load(tok)
+	if !ok {
+		panic("missing completion route")
+	}
+	r.kotoRoute(".issue", tok, route)
+}
+
+func (r *Runtime) kotoRoute(action string, tok takt.Token, route runtimeCompletionRoute) {
+	e, op := r.kotoRequest(route)
+	mark(e, fmt.Sprintf("%s %d %s", action, tokenID(uint64(tok)), op))
+}
+
+func (r *Runtime) kotoRequest(route runtimeCompletionRoute) (Endpoint, string) {
+	c := r.sends[Conn(route.fd)]
+	if c == nil || c.endpoint.owner.lookup(c.endpoint) == nil {
+		panic("route has no resident")
+	}
+	var op string
+	switch route.kind {
+	case runtimeRouteConnect:
+		op = ".connect"
+	case runtimeRouteRecv:
+		op = ".recv"
+	case runtimeRouteSend:
+		op = ".send"
+	case runtimeRouteCancel:
+		op = fmt.Sprintf("(.cancel %d)", tokenID(uint64(route.cancelPeer)))
+	default:
+		panic("unexpected route for a dialed connection")
+	}
+	return c.endpoint, op
+}
+
+// Inspect the registry independently of the sequence of recorded changes.
+func (r *Runtime) kotoLive() string {
+	var live []string
+	r.routes.ForEach(func(tok takt.Token, route runtimeCompletionRoute) bool {
+		e, op := r.kotoRequest(route)
+		live = append(live, fmt.Sprintf("⟨%d,%s,%s⟩", tokenID(uint64(tok)), KotoLane(e), op))
+		return true
+	})
+	return "[" + strings.Join(live, ",") + "]"
+}
+
+// Bracket one worker replacement and the replay of its last report.
+func (r *Runtime) KotoHandoff() func(*Runtime) {
+	index, outputs, tickets := len(routes), len(KotoEvents), len(changes)
+	prior := r.kotoLive()
+	return func(next *Runtime) {
+		if next != r || len(routes) != index || len(KotoEvents) != outputs || len(changes) != tickets {
+			panic("worker replay changed the I/O owner or advanced its history")
+		}
+		cut = fmt.Sprintf("⟨%d,%s,%s⟩", index, prior, next.kotoLive())
+	}
 }
 
 // Read the endpoint from the connection map before the first send.

@@ -31,12 +31,41 @@ func included(xs, ys []string) bool {
 	return true
 }
 
-func (e *IssuerEntry) derive() error {
-	// Repeated tests consult the same delivery state throughout the call.
-	// Negative tests disappear from a route only after consistency is known.
+// compact projects a closed decision for route extraction only. A read in
+// one arm can disappear and expose a common successor at the parent.
+// Keep the original decision for delivery replay and the certificate.
+func (p *issuerParser) compact(root *decision) *decision {
+	// Without a shared successor no test can be the first one removed.
+	if !p.shared {
+		return root
+	}
+	memo := make(map[*decision]*decision)
+	var visit func(*decision) *decision
+	visit = func(d *decision) *decision {
+		if d == nil || d.site == "" {
+			return d
+		}
+		if v, ok := memo[d]; ok {
+			return v
+		}
+		yes, no := visit(d.yes), visit(d.no)
+		v := d
+		if p.sameDecision(yes, no) {
+			v = no
+		} else if yes != d.yes || no != d.no {
+			v = &decision{site: d.site, yes: yes, no: no}
+		}
+		memo[d] = v
+		return v
+	}
+	return visit(root)
+}
+
+func (e *IssuerEntry) derive(root *decision) error {
+	// Each path tests a site at most once, so all its answers can coexist.
+	// Only positive answers are required in the issued inventory.
 	var loans [][]string
 	var independent []string
-	seen := map[string]bool{}
 	var visit func(*decision, []string) error
 	visit = func(n *decision, present []string) error {
 		if n == nil {
@@ -51,22 +80,12 @@ func (e *IssuerEntry) derive() error {
 			}
 			return nil
 		}
-		if grant, known := seen[n.site]; known {
-			if grant {
-				return visit(n.yes, present)
-			}
-			return visit(n.no, present)
-		}
-		seen[n.site] = true
 		if err := visit(n.yes, append(present, n.site)); err != nil {
 			return err
 		}
-		seen[n.site] = false
-		err := visit(n.no, present)
-		delete(seen, n.site)
-		return err
+		return visit(n.no, present)
 	}
-	if err := visit(e.root, nil); err != nil {
+	if err := visit(root, nil); err != nil {
 		return err
 	}
 	if len(loans) != 0 && independent != nil {
@@ -83,10 +102,11 @@ func (e *IssuerEntry) derive() error {
 	return nil
 }
 
-// WriteCode preserves shared continuations in the certificate. Only numeric
-// site indices and the three closed return constructors enter Lean source.
+// WriteCode keeps the original tests and certifies the compact decision
+// used by the admission and exclusion checkers.
 func (e IssuerEntry) WriteCode(b *strings.Builder, index int, sites map[string]int) {
-	fmt.Fprintf(b, "def issuer%d : Issuer.Code :=\n", index)
+	name := fmt.Sprintf("issuer%d", index)
+	fmt.Fprintf(b, "def %sSource : Issuer.SharedCode :=\n", name)
 	nodes := make(map[*decision]int)
 	var emit func(*decision) int
 	emit = func(n *decision) int {
@@ -95,14 +115,23 @@ func (e IssuerEntry) WriteCode(b *strings.Builder, index int, sites map[string]i
 		}
 		expr := ".ret ." + n.out
 		if n.site != "" {
-			yes, no := emit(n.yes), emit(n.no)
-			expr = fmt.Sprintf(".test %d n%d n%d", sites[n.site], yes, no)
+			if n.yes == n.no {
+				expr = fmt.Sprintf(".shared %d n%d", sites[n.site], emit(n.no))
+			} else {
+				expr = fmt.Sprintf(".test %d n%d n%d", sites[n.site], emit(n.yes), emit(n.no))
+			}
 		}
 		i := len(nodes)
 		nodes[n] = i
-		fmt.Fprintf(b, "  let n%d : Issuer.Code := %s\n", i, expr)
+		fmt.Fprintf(b, "  let n%d : Issuer.SharedCode := %s\n", i, expr)
 		return i
 	}
 	root := emit(e.root)
 	fmt.Fprintf(b, "  n%d\n", root)
+	fmt.Fprintf(b, `def %[1]s : Issuer.Code := %[1]sSource.compact
+theorem %[1]s_eval (d : Issuer.Grants) : %[1]s.eval d = %[1]sSource.expand.eval d :=
+  %[1]sSource.eval_compact d
+theorem %[1]s_basis (out : Issuer.Sink) : %[1]s.basis out = %[1]sSource.expand.basis out :=
+  %[1]sSource.basis_compact (%[1]sSource.fresh_expand [] rfl) out
+`, name)
 }

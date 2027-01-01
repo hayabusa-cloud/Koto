@@ -27,6 +27,80 @@ func (e *bitExpr) lean(b *strings.Builder) {
 	}
 }
 
+func leanBits(b *strings.Builder, exprs []*bitExpr) {
+	b.WriteByte('[')
+	for i, e := range exprs {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		e.lean(b)
+	}
+	b.WriteByte(']')
+}
+
+// Keep the independent contract separate from the transition under test.
+// The shape proof ties the latter to the actual normalized source.
+func (r *Role) writeContracts(b *strings.Builder) {
+	for i, d := range r.reductions {
+		fmt.Fprintf(b, "def before%d : List Expr := ", i)
+		leanBits(b, d.before)
+		fmt.Fprintf(b, "\ndef after%d : List Expr := ", i)
+		leanBits(b, d.after)
+		fmt.Fprintf(b, `
+theorem reduction%[1]d : ∀ bs : Bits, bs.length = %[2]d →
+    before%[1]d.map (Expr.eval bs) = after%[1]d.map (Expr.eval bs) :=
+  (Reduction.agree_iff _ _ _).mp (by decide +kernel)
+#print axioms reduction%[1]d
+theorem size%[1]d : Reduction.NoLarger %[2]d before%[1]d after%[1]d :=
+  (Reduction.check_iff _ _ _).mp (by decide +kernel)
+#print axioms size%[1]d
+`, i, d.width)
+	}
+	s := r.service
+	if s == nil {
+		return
+	}
+	s.writeContract(b)
+	b.WriteString("def replies : List Expr := ")
+	leanBits(b, s.step.result.bits[:s.reply.width])
+	b.WriteString("\ndef successor : List Expr := ")
+	leanBits(b, s.step.result.bits[s.reply.width:])
+	b.WriteString(`
+theorem laws : contract.accepts replies successor = true := by decide +kernel
+theorem service : contract.Implements spec.start.args code :=
+  Contract.implements (s := spec) laws rfl rfl checked
+#print axioms laws
+#print axioms service
+`)
+}
+
+func (s *service) writeContract(b *strings.Builder) {
+	fmt.Fprintf(b, "def contract : Contract := ⟨%d, %d, %d, ", s.state.width, s.input.width, s.reply.width)
+	leanBits(b, s.laws)
+	b.WriteString("⟩\n")
+}
+
+// Only the reference contract and initial bits enter the proof. No trace
+// or implementation of the reference service is needed.
+func (required *Role) writeReference(b *strings.Builder) {
+	b.WriteString("namespace Required\n")
+	required.service.writeContract(b)
+	b.WriteString("def initial : Key := ")
+	required.entries[0].leanKey(b)
+}
+
+func (required *Role) writeRequirement(b *strings.Builder) {
+	required.writeReference(b)
+	b.WriteString(`
+theorem accepted : Required.contract.accepts Candidate.replies Candidate.successor = true :=
+  by decide +kernel
+theorem conforms : Required.contract.Implements initial.args Candidate.code :=
+  Contract.implements (s := Candidate.spec) accepted rfl rfl Candidate.checked
+#print axioms conforms
+end Required
+`)
+}
+
 func (n *roleBody) lean(b *strings.Builder) {
 	if n.op == "finish" {
 		b.WriteString(".finish")
@@ -34,14 +108,9 @@ func (n *roleBody) lean(b *strings.Builder) {
 	}
 	fmt.Fprintf(b, "(.%s ", n.op)
 	if n.op == "become" {
-		fmt.Fprintf(b, "%d [", n.call.label)
-		for i, e := range flatten(n.call.args) {
-			if i != 0 {
-				b.WriteString(", ")
-			}
-			e.lean(b)
-		}
-		b.WriteString("])")
+		fmt.Fprintf(b, "%d ", n.call.label)
+		leanBits(b, flatten(n.call.args))
+		b.WriteByte(')')
 		return
 	}
 	if n.bit != nil {
@@ -57,14 +126,33 @@ func (n *roleBody) lean(b *strings.Builder) {
 }
 
 func (e roleEntry) leanKey(b *strings.Builder) {
-	fmt.Fprintf(b, "⟨%d, [", e.label)
-	for i, v := range e.args {
+	fmt.Fprintf(b, "⟨%d, ", e.label)
+	leanValues(b, e.args)
+	b.WriteString("⟩")
+}
+
+func leanValues(b *strings.Builder, bits []bool) {
+	b.WriteByte('[')
+	for i, v := range bits {
 		if i != 0 {
 			b.WriteString(", ")
 		}
 		fmt.Fprint(b, v)
 	}
-	b.WriteString("]⟩")
+	b.WriteByte(']')
+}
+
+func (r *Role) writeEntries(b *strings.Builder) {
+	b.WriteByte('[')
+	for i, e := range r.entries {
+		if i != 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString("⟨")
+		e.leanKey(b)
+		fmt.Fprintf(b, ", %d⟩", e.pc)
+	}
+	b.WriteByte(']')
 }
 
 func (r *Role) writeFacts(b *strings.Builder, namespace string, code []Instruction) {
@@ -97,32 +185,42 @@ func (r *Role) writeFacts(b *strings.Builder, namespace string, code []Instructi
 	}
 	b.WriteString("], ")
 	r.entries[0].leanKey(b)
-	b.WriteString("⟩\ndef entries : Entries := [")
-	for i, e := range r.entries {
-		if i != 0 {
-			b.WriteString(", ")
-		}
-		b.WriteString("⟨")
-		e.leanKey(b)
-		fmt.Fprintf(b, ", %d⟩", e.pc)
-	}
-	b.WriteString("]\ndef code : Koto.Branch.Code := ")
+	b.WriteString("⟩\ndef entries : Entries := ")
+	r.writeEntries(b)
+	b.WriteString("\ndef code : Koto.Branch.Code := ")
 	b.WriteString(r.Program.LeanCode(code))
 	b.WriteString("\ndef witness : ByteArray := ")
 	WriteSourceBytes(b, r.Source)
-	b.WriteString(`
-theorem checked : check spec code entries = true := by decide +kernel
+	b.WriteByte('\n')
+	writeSlotSchema(b, "spec.owned")
+	fmt.Fprintf(b, `theorem checked : check spec code entries = true := by decide +kernel
 theorem every_prefix (qs : List Poll) :
     ∃ ops next dst, run (source spec) (.again spec.start) qs = some (ops, next) ∧
       run (target code) 0 qs = some (ops, dst) ∧ fits code entries dst next = true :=
   preserves checked qs
+theorem silent_steps : Recursive.budget spec = %[1]d := by decide +kernel
+theorem silent_limit (loans : Koto.Lifetime.Loans) (k : Nat) :
+    Koto.Observation.Distributed (Recursive.fixed spec (Recursive.keys entries) loans)
+      (Recursive.entry spec (Recursive.keys entries)) Recursive.projection (Recursive.Storage code) k ↔
+        %[1]d ≤ k := by
+  rw [← silent_steps]
+  exact Recursive.budget_iff checked schema loans k
+theorem decomposition (loans : Koto.Lifetime.Loans) :
+    Koto.Observation.Distributed (Recursive.fixed spec (Recursive.keys entries) loans)
+      (Recursive.entry spec (Recursive.keys entries)) Recursive.projection (Recursive.Storage code) %[1]d :=
+  (silent_limit loans _).mpr (Nat.le_refl _)
 #print axioms checked
 #print axioms every_prefix
-`)
+#print axioms silent_steps
+#print axioms silent_limit
+#print axioms decomposition
+`, r.MaxSilent)
+	r.writeContracts(b)
 	fmt.Fprintf(b, "end %s\n", namespace)
 }
 
-const roleHeader = `import Proof.Role
+const roleHeader = `import Proof.RoleContract
+import Proof.RoleMinimum
 open Koto.Role
 set_option maxRecDepth 16384
 set_option maxHeartbeats 8000000
@@ -137,16 +235,44 @@ func (r *Role) WriteRoleFacts(b *strings.Builder, index int) {
 // recovered from a Go artifact. Rendering reads the checked graph in Lean.
 func (r *Role) Certificate(code []Instruction, image, render bool) string {
 	var b strings.Builder
+	if r.layout != nil {
+		b.WriteString("import Proof.RoleCompact\n")
+	}
+	if render {
+		b.WriteString("import Proof.EndpointHost\n")
+	}
 	b.WriteString(roleHeader)
-	r.writeFacts(&b, "Recurring", code)
-	b.WriteString("open Recurring\n")
+	entry := "main"
+	if r.required == nil {
+		r.writeFacts(&b, "Recurring", code)
+		b.WriteString("open Recurring\n")
+	} else {
+		// A client can import its original contract and the revision together.
+		r.writeFacts(&b, "Candidate", code)
+		r.required.writeRequirement(&b)
+		b.WriteString("open Candidate\n")
+		entry = "Candidate.replay"
+	}
+	if r.layout != nil {
+		r.writeCompact(&b)
+	}
+	if render {
+		b.WriteString(`theorem driver_history {ext bytes events pc loans h}
+    (made : Koto.EndpointRender.render ext code = .ok bytes)
+    (ran : Koto.EndpointHost.execute ext code.length bytes slots 0 events = some pc)
+    (owner : Koto.Installed.replay loans (Execution.initial spec) events = some h) :
+    Execution.Result spec code entries slots loans events pc h :=
+  Koto.EndpointHost.recurring made checked schema ran owner
+#print axioms driver_history
+`)
+	}
 	switch {
 	case render && image:
-		b.WriteString("def main := Koto.EndpointRender.replay witness code\n")
+		fmt.Fprintf(&b, "def %s := Koto.EndpointRender.replay witness code\n", entry)
 	case render:
-		b.WriteString("def main := Koto.EndpointRender.replaySource witness code\n")
+		fmt.Fprintf(&b, "def %s := Koto.EndpointRender.replaySource witness code\n", entry)
 	case image:
-		b.WriteString("def main := Koto.EndpointImage.replay witness code\n")
+		fmt.Fprintf(&b, "def %s := Koto.EndpointImage.replay witness code\n", entry)
 	}
 	return b.String()
 }

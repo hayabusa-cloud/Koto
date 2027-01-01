@@ -1,13 +1,18 @@
 # Koto Repository Index
 
-Start with [one penalty kick](README.md#a-two-player-penalty-kick), then [follow the keeper](KOTO.md#from-one-kick-to-a-match) across a match.
+Start with [one penalty kick](README.md#a-two-player-penalty-kick), then [follow the keeper](KOTO.md#from-one-kick-to-a-match) across a match. The [examples](examples/INDEX.md) show what to run. The [realization guides](realization/INDEX.md) explain the conditions under which each implementation preserves the protocol.
 
 | Task | Start here |
 | --- | --- |
 | Write and check a participant | [Source syntax](compiler.md#source-language) · [CLI commands](tooling.md#workflow) |
+| Prove a local rule and check a revision | [Declare a service](realization/roles.md#check-a-service) · [Keep the original laws](realization/roles.md#change-an-implementation) |
 | Change a rule with a coding agent | [Choose the context](intake.md#give-a-coding-agent-one-decision) · [Run both versions](examples/penalty-kick/gate.md) · [Measure the work](architecture.md#the-cost-of-a-rule-change) |
 | Find out which participants can communicate | [Infer peers](realization/linking.md) · [Link named roles](tooling.md#inference-and-protocol-linking) |
+| Check a host recording | [Record and replay a vote](examples/lobby/README.md#checking-a-recorded-room) · [Choose a replay command](tooling.md#replay-and-hand-off-work) |
 | Generate code for an application | [Choose a target](README.md#generate-server-and-client-code) · [Build a Go service and two clients](README.md#generate-a-go-service-and-two-clients) |
+| Verify a saved build | [Replay the image and proof](realization/endpoint-ir.md#export-and-replay) · [Check instruction addresses](realization/endpoint-ir.md#check-an-installed-layout) · [Verify generated code](tooling.md#generate-code) |
+| Follow a game rule into Go | [Carry a key between visits](README.md#carry-a-key-between-visits) · [Check the compiled role](examples/framed/README.md#compile-and-run-the-gate) |
+| Change a running game | [Replace a role](realization/role-guards.md) · [Keep pending replies](examples/ports/handoff.md) · [Change routes mid-round](examples/framed/README.md#change-routes-with-an-award-in-flight) |
 | Investigate a pending operation | [Trace a buffer](intake.md#follow-a-buffer-through-an-exchange) · [Inspect a running game](realization/ports.md#check-a-running-game) |
 | Check a formal claim | [Kernel](kernel.md) · [Lean results and assumptions](correspondence.md) · [Run the checks](validation.md) |
 
@@ -16,8 +21,8 @@ Start with [one penalty kick](README.md#a-two-player-penalty-kick), then [follow
 | Document | Purpose |
 |----------|---------|
 | [Finite protocols](realization/ports.md) | Link independently checked participants and follow one token across a handoff |
-| [Systems architecture](architecture.md) | Contract, realization and live-transition architecture, layer responsibilities, and development direction |
-| [Realization interface](realization/contract.md) | Proposed composition/evolution interface, preservation obligations and current evidence |
+| [Systems architecture](architecture.md) | Follow a decision from a local rule to a running host, including pending work at handoff |
+| [Realization interface](realization/contract.md) | Conditions for composing implementations and replacing them during execution |
 | [Kernel](kernel.md) | Core judgment, semantic planes, admission requirements, and companion order |
 | [Notation](notation.md) | Symbols, sorts, judgment expansion, and notation constraints |
 | [Syntax](syntax.md) | Values, computations, sessions, operations, and term grammar |
@@ -39,13 +44,15 @@ Start with [one penalty kick](README.md#a-two-player-penalty-kick), then [follow
 | [Compiler](compiler.md) | Source grammar, CLI, concrete Go bindings, certificates, and trust boundary |
 | [Peer discovery](realization/discovery.md) | Derive [which changes have to wait](realization/discovery.md#which-changes-have-to-wait) and [check the order the host applied](realization/discovery.md#did-the-host-follow-the-plan) |
 | [One answer for two rooms](realization/placement.md) | Choose what each observer sends and recover both reports after a change of plans |
-| [Recurring roles](realization/roles.md) | Named states, finite data, invariants, synchronous turns and live replacement |
+| [Recurring roles](realization/roles.md) | Service contracts, pure reductions, named states, invariants and live replacement |
+| [Changing the scoreboard](realization/role-memory.md) | Retain just enough history to answer a new question after a change of view |
 | [Live role changes](realization/role-guards.md) | Derive when a replacement is safe, which participants must report and which FIFO sizes remain valid |
 | [Compiling a change into branches](realization/role-branches.md) | Ask only the next relevant participant and verify the order and cost of the tests |
 | [Retaining local reports](realization/retained-reports.md) | Decide what a site can forget before the next revision or change of partner |
 | [Replanning a round](realization/exchanges.md) | How later exchanges determine what to save and when to ask again |
 | [Validation](validation.md) | Standalone acceptance, prerequisites, and static checks |
 | [Request lifetimes](realization/lifetime.md) | Checked loan ledger, terminal-event necessity, copied completion batches and urex correspondence |
+| [Outstanding permissions](realization/admission.md) | Check whether delayed grants can still authorize a borrow after the last completion |
 | [Release across lanes](realization/retirement.md) | Derive the required progress of each lender, a minimum-read check and its residual after handoff |
 | [Causal receipts](realization/causality.md) | Determine when one lane’s progress certifies another lane’s terminal events |
 | [Source execution and loans](realization/execution.md) | Coupled preservation, finite trace checker, and capture assumptions |

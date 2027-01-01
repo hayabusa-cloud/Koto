@@ -175,27 +175,34 @@ func TestMove(t *testing.T) {
 	h := new(Table)
 	a := custody.Start[Player](h)
 	b := custody.Start[Court](h)
+	// Each channel has one fixed address for this round.
+	type route struct {
+		peer     string
+		exchange int
+	}
+	var local route
+	transfer := route{"court", 1}
 	type event = map[string]any
 	var player, court []event
-	check := func(log *[]event, worker int, op, peer string, poll func() (uint64, uint32, bool, error), want error, last bool) {
+	check := func(log *[]event, worker int, op string, r route, poll func() (uint64, uint32, bool, error), want error, last bool) {
 		t.Helper()
 		n, v, done, err := poll()
 		if err != want || done != last || last && v != 2 {
 			t.Fatalf("value=%d done=%v error=%v", v, done, err)
 		}
 		e := event{"kind": "poll", "op": op, "worker": worker, "progress": n, "control": "ok"}
-		if peer != "" {
-			e["peer"] = peer
+		if r.peer != "" {
+			e["peer"], e["exchange"] = r.peer, r.exchange
 		}
 		switch {
 		case err == pending:
 			e["control"] = "wouldBlock"
-		case op == "send" && peer == "court":
+		case op == "send" && r.peer == "court":
 			*log = append(*log, event{"kind": "admit", "token": 7, "generation": 1})
 			e["ticket"], e["value"] = 1, h.event
 		case op == "send":
 			e["ticket"], e["value"] = 1, h.reply
-		case op == "recv" && peer == "player":
+		case op == "recv" && r.peer == "player":
 			e["value"] = h.event
 		case op == "recv":
 			e["value"] = h.reply
@@ -204,14 +211,14 @@ func TestMove(t *testing.T) {
 		}
 		*log = append(*log, e)
 	}
-	check(&player, 0, "acquire", "", a.Step, nil, false)
-	check(&player, 0, "send", "court", a.Step, nil, false)
-	check(&court, 0, "recv", "player", b.Step, nil, false)
+	check(&player, 0, "acquire", local, a.Step, nil, false)
+	check(&player, 0, "send", route{"court", 0}, a.Step, nil, false)
+	check(&court, 0, "recv", route{"player", 0}, b.Step, nil, false)
 	if h.event != 6 {
 		t.Fatal(h.event)
 	}
-	check(&player, 0, "delegate", "court", a.Step, pending, false)
-	check(&court, 0, "accept", "player", b.Step, pending, false)
+	check(&player, 0, "delegate", transfer, a.Step, pending, false)
+	check(&court, 0, "accept", route{"player", 1}, b.Step, pending, false)
 	if _, ok := a.Move(new(Table)); ok {
 		t.Fatal("orphaned the loan")
 	}
@@ -224,23 +231,23 @@ func TestMove(t *testing.T) {
 	if _, _, _, err := retired.Step(); err != custody.ErrWorker {
 		t.Fatal("stale ticket")
 	}
-	check(&player, 1, "delegate", "court", a.Step, pending, false)
+	check(&player, 1, "delegate", transfer, a.Step, pending, false)
 	if !h.loan.Settle() {
 		t.Fatal("settlement")
 	}
 	player = append(player, event{"kind": "cqe", "token": 7, "generation": 1, "more": false})
-	check(&player, 1, "delegate", "court", a.Step, nil, false)
-	check(&court, 0, "accept", "player", b.Step, nil, false)
+	check(&player, 1, "delegate", transfer, a.Step, nil, false)
+	check(&court, 0, "accept", route{"player", 1}, b.Step, nil, false)
 	b, ok = b.Move(h)
 	if !ok {
 		t.Fatal("court move")
 	}
 	court = append(court, event{"kind": "move", "worker": 0, "owner": 0})
-	check(&court, 1, "send", "player", b.Step, nil, false)
-	check(&player, 1, "recv", "court", a.Step, nil, false)
-	check(&player, 1, "close", "", a.Step, nil, true)
-	check(&court, 1, "close", "", b.Step, nil, false)
-	check(&court, 1, "release", "", b.Step, nil, true)
+	check(&court, 1, "send", route{"player", 2}, b.Step, nil, false)
+	check(&player, 1, "recv", route{"court", 2}, a.Step, nil, false)
+	check(&player, 1, "close", local, a.Step, nil, true)
+	check(&court, 1, "close", local, b.Step, nil, false)
+	check(&court, 1, "release", local, b.Step, nil, true)
 	if _, ok := h.cell.Acquire(1, 0); !ok {
 		t.Fatal("resource leak")
 	}

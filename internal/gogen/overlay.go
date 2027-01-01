@@ -47,8 +47,9 @@ func parseBuildFlags(flags string) (buildFlags, error) {
 
 // BuildView resolves the module mode and source paths for one Go invocation.
 type BuildView struct {
-	Mod     string
-	overlay map[string]string
+	Mod         string
+	overlayFile string
+	overlay     map[string]string
 }
 
 // Source returns the backing path, or the empty string for a deleted file.
@@ -69,19 +70,26 @@ func ReadBuildView(dir, goflags string) (BuildView, error) {
 	if flags.overlay == "" {
 		return view, nil
 	}
-	absolute := func(path string) string {
-		if filepath.IsAbs(path) {
-			return filepath.Clean(path)
-		}
-		return filepath.Join(dir, path)
+	// Go opens the overlay file as supplied. Cleaning a symlink followed
+	// by ".." here can select a different replacement table.
+	view.overlayFile = flags.overlay
+	if !filepath.IsAbs(view.overlayFile) && dir != "" {
+		view.overlayFile = dir + string(filepath.Separator) + view.overlayFile
 	}
-	data, err := os.ReadFile(absolute(flags.overlay))
+	data, err := os.ReadFile(view.overlayFile)
 	if err != nil {
 		return BuildView{}, fmt.Errorf("host overlay: %w", err)
 	}
 	var overlay struct{ Replace map[string]string }
 	if err := json.Unmarshal(data, &overlay); err != nil {
 		return BuildView{}, fmt.Errorf("host overlay: %w", err)
+	}
+	// Inside the table Go cleans both names relative to its working directory.
+	absolute := func(path string) string {
+		if filepath.IsAbs(path) {
+			return filepath.Clean(path)
+		}
+		return filepath.Join(dir, path)
 	}
 	for from, to := range overlay.Replace {
 		if from == "" {

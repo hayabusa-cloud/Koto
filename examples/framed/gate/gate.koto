@@ -1,0 +1,46 @@
+role Gate {
+  type Visit = (foundKey: Bool, mayEnter: Bool);
+  type Turn = (open: Bool, keep: Bool);
+  fn decide(ready: Bool, allowed: Bool): Turn = Turn(ready && allowed, ready && !allowed);
+  fn enter(held: Bool, v: Visit): Turn = decide(held || v.foundKey, v.mayEnter);
+  reduce enter(false, Visit(true, false));
+  reduce fn holding(v: Visit): Turn = enter(true, v);
+  serve(false, enter) {
+    law access(held, v, t) = t.open == ((held || v.foundKey) && v.mayEnter);
+    law inventory(held, v, t) = t.keep == ((held || v.foundKey) && !t.open);
+  }
+}
+
+go {
+  import (
+    "code.hybscloud.com/kont"
+    "code.hybscloud.com/sess"
+    "code.hybscloud.com/takt"
+    "code.hybscloud.com/tempo"
+  )
+
+  func mayEnter(state tempo.Pair[bool, bool]) bool { return state.Left && state.Right }
+
+  // NewVisit fixes eligibility before the session carries either field.
+  func NewVisit(room Room, foundKey bool) Visit {
+    return Visit{foundKey, mayEnter(room.Observe())}
+  }
+
+  // ReceiveBool expands one session message in the field order of Visit.
+  func (h *Host) ReceiveBool() (bool, uint64, error) {
+    if h.second {
+      h.second = false
+      return h.allowed, 1, nil
+    }
+    if h.receive == nil {
+      _, h.receive = takt.Step(kont.ExprPerform(sess.Recv[Visit]{}))
+    }
+    v, next, err := sess.Advance(h.room, h.receive)
+    h.receive = next
+    if err != nil {
+      return false, 0, err
+    }
+    h.allowed, h.second = v.mayEnter, true
+    return v.foundKey, 1, nil
+  }
+}

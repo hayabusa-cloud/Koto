@@ -1,3 +1,4 @@
+import Proof.Artifact
 import Proof.RoleGrowthResume
 
 /-! Compile the shortest repeating block and check a concrete installation
@@ -73,7 +74,7 @@ def render (original : ByteArray) (names : List String) (s : Source) (p : Growth
   unless old.commutes && current.commutes do
     throw <| IO.userError "a noncommuting plan has no repeating resume block"
   let ext := (System.FilePath.mk output).extension.getD ""
-  IO.FS.writeBinFile output (← IO.ofExcept (native ext (span old current)))
+  Koto.Artifact.writeBytes output (← IO.ofExcept (native ext (span old current)))
   return 0
 
 end Koto.RecursiveFunctions.Usage.Roles.Growth.Resume

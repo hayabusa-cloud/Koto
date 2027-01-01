@@ -10,9 +10,17 @@ import "text/scanner"
 type roleSyntax struct {
 	name   string
 	decls  []roleDecl
+	serve  *serviceSyntax
 	word   []messageSyntax
 	start  *roleExpr
 	states []stateSyntax
+}
+
+type serviceSyntax struct {
+	pos     scanner.Position
+	initial *roleExpr
+	step    string
+	laws    []roleDecl
 }
 
 type roleDecl struct {
@@ -46,7 +54,12 @@ type turnStmt struct {
 	op, name, kind string
 	value          *roleExpr
 	yes, no        []turnStmt
-	releases       []string
+	releases       []releaseSyntax
+}
+
+type releaseSyntax struct {
+	pos  scanner.Position
+	name string
 }
 
 type roleExpr struct {
@@ -62,9 +75,63 @@ func parseRoleSyntax(input *parser) (*roleSyntax, error) {
 	p.expect("role")
 	r := &roleSyntax{name: p.identifier()}
 	p.expect("{")
-	for p.err == nil && (p.text == "type" || p.text == "fn" || p.text == "resource") {
+	for p.err == nil && (p.text == "type" || p.text == "fn" || p.text == "resource" || p.text == "reduce") {
 		r.decls = append(r.decls, p.declaration())
 	}
+	if p.text == "serve" {
+		r.serve = p.service()
+	} else {
+		p.states(r)
+	}
+	p.expect("}")
+	p.hostBlock()
+	if p.tok != scanner.EOF {
+		p.fail("unexpected input after role")
+	}
+	if p.err != nil {
+		return nil, p.err
+	}
+	return r, nil
+}
+
+func (p *roleParser) service() *serviceSyntax {
+	s := &serviceSyntax{pos: p.s.Position}
+	p.next()
+	p.expect("(")
+	s.initial = p.expr(0)
+	p.expect(",")
+	s.step = p.identifier()
+	p.expect(")")
+	if p.text == ";" {
+		p.next()
+		return s
+	}
+	p.expect("{")
+	for p.err == nil && p.text == "law" {
+		d := roleDecl{pos: p.s.Position, op: "law"}
+		p.next()
+		d.name = p.identifier()
+		p.expect("(")
+		for i := range 3 {
+			if i != 0 {
+				p.expect(",")
+			}
+			d.params = append(d.params, fieldSyntax{name: p.identifier()})
+		}
+		p.expect(")")
+		p.expect("=")
+		d.result = p.expr(0)
+		p.expect(";")
+		s.laws = append(s.laws, d)
+	}
+	if len(s.laws) == 0 {
+		p.fail("expected a service law")
+	}
+	p.expect("}")
+	return s
+}
+
+func (p *roleParser) states(r *roleSyntax) {
 	p.expect("session")
 	for p.err == nil && (p.text == "!" || p.text == "?") {
 		m := messageSyntax{pos: p.s.Position, send: p.text == "!"}
@@ -97,14 +164,6 @@ func parseRoleSyntax(input *parser) (*roleSyntax, error) {
 	if len(r.states) == 0 {
 		p.fail("expected a state declaration")
 	}
-	p.expect("}")
-	if p.tok != scanner.EOF {
-		p.fail("unexpected input after role")
-	}
-	if p.err != nil {
-		return nil, p.err
-	}
-	return r, nil
 }
 
 func (p *roleParser) identifier() string {
@@ -148,6 +207,13 @@ func (p *roleParser) declaration() roleDecl {
 	d := roleDecl{pos: p.s.Position, op: p.text}
 	p.next()
 	switch d.op {
+	case "reduce":
+		if p.text == "fn" {
+			fn := p.declaration()
+			fn.op = "reduceFn"
+			return fn
+		}
+		d.result = p.expr(0)
 	case "resource":
 		d.kind = p.text
 		if d.kind != "buffer" && d.kind != "fd" {
@@ -224,8 +290,9 @@ func (p *roleParser) turn() []turnStmt {
 		case "close":
 			p.expect(";")
 			for p.err == nil && p.text == "release" {
+				pos := p.s.Position
 				p.next()
-				s.releases = append(s.releases, p.identifier())
+				s.releases = append(s.releases, releaseSyntax{pos, p.identifier()})
 				p.expect(";")
 			}
 			p.expect("return")

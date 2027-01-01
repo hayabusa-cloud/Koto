@@ -6,14 +6,13 @@ package trace
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"code.hybscloud.com/koto/internal/jsoninput"
 	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/trace/receipts"
 )
@@ -49,12 +48,10 @@ func Handoff(ctx context.Context, path string, data []byte) (string, []string, e
 		Pending []pendingMessage `json:"pending"`
 		Traffic *handoffTraffic  `json:"traffic"`
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&spec); err != nil {
+	if err := jsoninput.ReadNonNull(bytes.NewReader(data), &spec); err != nil {
 		return "", nil, fmt.Errorf("handoff manifest: %w", err)
 	}
-	if dec.Decode(new(any)) != io.EOF || spec.Format != "koto/handoff/1" || len(spec.Ports) == 0 || len(spec.Turns) == 0 {
+	if spec.Format != "koto/handoff/1" || len(spec.Ports) == 0 || len(spec.Turns) == 0 {
 		return "", nil, fmt.Errorf("expected one koto/handoff/1 manifest with ports and turns")
 	}
 	seen := make(map[string]bool)

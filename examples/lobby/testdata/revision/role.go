@@ -18,25 +18,40 @@ type Role struct {
 	revised bool
 }
 
-var Switches atomic.Uint64
+var Switches, Restores atomic.Uint64
 
 //go:embed resume.json
 var resumeJSON []byte
 
-var destinations []*uint32
+//go:embed back.json
+var backJSON []byte
+
+var destinations, original []*uint32
 
 func init() {
 	if err := json.Unmarshal(resumeJSON, &destinations); err != nil {
 		panic(err)
 	}
+	if err := json.Unmarshal(backJSON, &original); err != nil {
+		panic(err)
+	}
 }
 
 func (r *Role) Step(host *Host) (uint64, bool, bool, error) {
-	if !r.revised && len(host.Frames) == 1 {
+	switch committed := host.Committed(); {
+	case !r.revised && committed == 1:
 		if dst := destinations[r.state.position]; dst != nil {
 			r.state.position = *dst
 			r.revised = true
 			Switches.Add(1)
+		}
+	case r.revised && committed == 4:
+		// Both replies committed. Finish close and release on the original
+		// worker at the current continuation, without repeating a send.
+		if dst := original[r.state.position]; dst != nil {
+			r.state.position = *dst
+			r.revised = false
+			Restores.Add(1)
 		}
 	}
 	if r.revised {

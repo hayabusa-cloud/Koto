@@ -1,0 +1,13 @@
+session ?Bool.?Bool.!Bool.end;
+recv Bool as pickedLeft;
+let escaped = reset {
+  let door = shift play {
+    let hit = resume play(pickedLeft);
+    send !hit;
+    return !hit;
+  };
+  recv Bool as trappedLeft;
+  return door == trappedLeft;
+};
+close;
+return escaped;

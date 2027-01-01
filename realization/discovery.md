@@ -4,7 +4,7 @@ Pip visits a gallery with a guide from Grove. Pip would also accept a Lantern gu
 
 Can Pip count on Grove? While both places are occupied, yes. If Bo leaves and the Music guide stays available, Aya can switch to Music and Pip can switch to Lantern. Pip's own preferences never changed.
 
-Run the [gallery](../examples/gallery/pair.json) decisions from the source tree with `koto` on your path.
+Run the four [gallery](../examples/gallery/pair.json) cases from the repository root with the [matching CLI](../tooling.md#build) on `PATH`. Stay in `examples/gallery` for the later commands until the [final replay](#replay-and-host-obligations).
 
 ```sh
 cd examples/gallery
@@ -21,7 +21,9 @@ koto link -discover handoff.json pair.json
 | [Open gallery](../examples/gallery/open.json) | true | true | Lantern and Music now retire in pairs. Garden may keep spare guides without changing Pip's result. |
 | [Handoff](../examples/gallery/handoff.json) | true | false | Keep Grove throughout a specified batch by enforcing the returned waits. |
 
-`current` describes the end of one ordered event prefix. `policy` ranges over every finite population admitted by the declarations, with arbitrary multiplicity. When an action depends on the current answer alone, serialize installation with membership changes or recheck at the point of commitment. A policy guarantee also applies at every successful prefix of the same policy.
+`current` answers for the roster after the supplied events. `policy` asks whether the answer holds for every finite population allowed by the declarations, with arbitrary multiplicity. When an action depends on the current answer alone, serialize installation with membership changes or recheck at the point of commitment. A policy guarantee also applies at every successful prefix of the same policy.
+
+[Order the changes](#which-changes-have-to-wait) · [Check the log](#did-the-host-follow-the-plan) · [Move the observer](#moving-the-observer) · [Read the evidence](#reading-the-result) · [Replay the proofs](#replay-and-host-obligations)
 
 ## Which changes have to wait?
 
@@ -396,7 +398,7 @@ This minimizes the number of distinct participants in the waits, counted as memb
 
 ## Replay and host obligations
 
-From the repository root, export a certificate and replay it against the original files with the pinned Lean toolchain.
+Return to the repository root. Export a certificate and replay it against the original files with the pinned Lean toolchain.
 
 ```sh
 koto link -emit-lean -discover examples/gallery/handoff.json examples/gallery/pair.json > /tmp/Gallery.lean

@@ -216,7 +216,7 @@ theorem fullLength {a b : Cut} (reach : ∃ xs, walk system root xs = some a)
 		b.WriteString(`
 def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "expected one plan output path")
-  IO.FS.writeFile path (Lean.toJson Koto.PoolCertificate.plan).compress
+  Koto.Artifact.writeText path (Lean.toJson Koto.PoolCertificate.plan).compress
 `)
 	}
 	return b.String()

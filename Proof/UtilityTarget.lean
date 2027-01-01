@@ -1,3 +1,4 @@
+import Proof.Artifact
 import Proof.RoleImage
 import Proof.WasmBinary
 
@@ -192,7 +193,7 @@ open RecursiveFunctions.Usage
 
 def save (path : String) (word : List String) : IO UInt32 := do
   let bytes ← IO.ofExcept (render ((System.FilePath.mk path).extension.getD "") word)
-  IO.FS.writeBinFile path bytes
+  Koto.Artifact.writeBytes path bytes
   return 0
 
 def replayIdentity (original : ByteArray) (s : Source) (fuel : Nat)

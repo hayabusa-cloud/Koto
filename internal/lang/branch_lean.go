@@ -5,6 +5,7 @@ package lang
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -38,14 +39,13 @@ func (p Program) LeanResidual(tree *Tree) string {
 
 // LeanTree denotes the original closed program, including both receive outcomes.
 func (p Program) LeanTree(tree *Tree) string {
-	if tree.factored && tree.Next != nil {
+	if tree.Next != nil && tree.NeedsIndexedProof() {
 		// Compact numbers every child after its parents. Name each suffix
 		// once so a trace cut or relocation witness can retain a large tail.
 		code := tree.Compact()
 		var b strings.Builder
 		b.WriteByte('(')
-		for i := len(code) - 1; i >= 0; i-- {
-			row := code[i]
+		for i, row := range slices.Backward(code) {
 			fmt.Fprintf(&b, "let p%d : Koto.Branch.Program := ", i)
 			switch row.Kind {
 			case "return":
@@ -63,57 +63,42 @@ func (p Program) LeanTree(tree *Tree) string {
 	return "(Koto.SharedReceive.expand " + p.LeanResidual(tree) + ")"
 }
 
-// LeanClosed selects the closed program checked by an indexed certificate.
-func (t *Tree) LeanClosed(source string) string {
-	if t.factored {
-		return "ClosedContinuation.closed " + source
-	}
-	if t.pruned {
-		return "UnusedDefinitions.closed " + source
-	}
-	return "GraphAdmission.closed " + source
-}
-
-// LeanSpecialization relates the chosen residual to the original typed source.
-// Its surrounding certificate supplies the Koto namespace.
-func (t *Tree) LeanSpecialization(indexed bool, source, residual, admitted string) string {
+// LeanSpecialization pairs the closed program with its proof of specialization
+// from the admitted source. The surrounding certificate supplies the Koto namespace.
+func (t *Tree) LeanSpecialization(indexed bool, source, residual, admitted string) (program, proof string) {
 	if indexed {
-		if t.factored {
-			return "ClosedContinuation.specialized " + admitted
-		}
-		if t.pruned {
-			return "UnusedDefinitions.specialized " + admitted
-		}
-		return "GraphAdmission.specialized " + admitted
+		// Preserve shared continuations when Lean reconstructs the source.
+		return "ClosedContinuation.closed " + source, "ClosedContinuation.specialized " + admitted
 	}
+	program = "SharedReceive.expand " + residual
 	if t.pruned {
-		return fmt.Sprintf("UnusedDefinitions.source (p := %s) (r := %s) %s (by decide)", source, residual, admitted)
+		return program, fmt.Sprintf("UnusedDefinitions.source (p := %s) (r := %s) %s (by decide)", source, residual, admitted)
 	}
-	return fmt.Sprintf("SharedReceive.source (p := %s) (r := %s) (by decide)", source, residual)
+	return program, fmt.Sprintf("SharedReceive.source (p := %s) (r := %s) (by decide)", source, residual)
 }
 
 func BranchCertificate(p Program, tree *Tree, out BranchResult, code []Instruction) string {
 	var b strings.Builder
 	b.WriteString("import Proof\n" + branchOpens)
-	writeBranchCertificate(&b, "Koto.BranchCertificate", p, tree, out, code, branchLaws)
+	writeBranchCertificate(&b, "Koto.BranchCertificate", p, tree, out, code, true)
 	return b.String()
 }
 
 const branchOpens = "open Koto.Sequence (State Result)\nopen Koto.Branch\n"
 
-func writeBranchCertificate(b *strings.Builder, namespace string, p Program, tree *Tree, out BranchResult, code []Instruction, laws string) {
+func writeBranchCertificate(b *strings.Builder, namespace string, p Program, tree *Tree, out BranchResult, code []Instruction, includeLaws bool) {
 	fmt.Fprintf(b, "namespace %s\n", namespace)
 	b.WriteString("set_option maxRecDepth 16384\nset_option maxHeartbeats 4000000\n")
 	indexed := tree.NeedsIndexedProof()
 	if indexed {
 		b.WriteString("set_option Elab.async false\n")
-		p.WriteAdmittedSource(b)
-		fmt.Fprintf(b, "def program : Program := Koto.%s\n", tree.LeanClosed("source"))
-	} else {
-		fmt.Fprintf(b, "def source : Koto.Surface.Program := %s\n", p.LeanSurface())
-		fmt.Fprintf(b, "def residual : Koto.SharedReceive.Residual := %s\n", p.LeanResidual(tree))
-		b.WriteString("def program : Program := Koto.SharedReceive.expand residual\n")
 	}
+	p.WriteAdmittedSource(b, indexed)
+	if !indexed {
+		fmt.Fprintf(b, "def residual : Koto.SharedReceive.Residual := %s\n", p.LeanResidual(tree))
+	}
+	program, proof := tree.LeanSpecialization(indexed, "source", "residual", "source_accepted")
+	fmt.Fprintf(b, "def program : Program := Koto.%s\n", program)
 	fmt.Fprintf(b, "def initial : State := %s\n", LeanState(p.Resources, p.Session, p.HasSession))
 	fmt.Fprintf(b, "def expected : Result := ⟨.%s, %s⟩\n", strings.ToLower(string(out.Type)), LeanState(out.Resources, out.Session, out.HasSession))
 	if indexed {
@@ -133,8 +118,21 @@ func writeBranchCertificate(b *strings.Builder, namespace string, p Program, tre
 	if indexed {
 		admission = indexedAdmission
 	}
-	fmt.Fprintf(b, admission, tree.LeanSpecialization(indexed, "source", "residual", "source_accepted"))
-	b.WriteString(laws)
+	fmt.Fprintf(b, admission, proof)
+	if p.HasDelimitedControl() {
+		b.WriteString(`theorem frame_refines {replies last} (run : MachineRun target ⟨0, initial⟩ replies last) :
+    ∃ start rest env tree, Koto.Delimited.fromFrames inputs control = some start ∧
+      Koto.Surface.Run ⟨start, [], initial⟩ replies ⟨rest, env, last.state⟩ ∧
+      Koto.Surface.Specializes rest env tree ∧ Represents target last.position tree :=
+  Koto.Delimited.machine_frames frame_source specialized (matchCode_sound represented) run
+#print axioms frame_refines
+`)
+	}
+	if includeLaws {
+		writeSlotSchema(b, "initial.owned")
+		b.WriteString(branchLaws)
+		writeLayoutFacts(b, indexed, code)
+	}
 	fmt.Fprintf(b, "end %s\n", namespace)
 }
 
@@ -194,6 +192,22 @@ theorem source_returns {replies last v} (run : MachineRun target ⟨0, initial�
     ∃ rest env, Koto.Surface.Run ⟨source, [], initial⟩ replies ⟨rest, env, last.state⟩ ∧
       Koto.Surface.Returns rest env v :=
   Koto.Surface.machine_source_return specialized (matchCode_sound represented) run returned
+theorem source_result_iff {replies after v} :
+    (∃ rest env, Koto.Surface.Run ⟨source, [], initial⟩ replies ⟨rest, env, after⟩ ∧
+      Koto.Surface.Returns rest env v) ↔
+    ∃ pc, machineExecute target ⟨0, initial⟩ replies = some ⟨pc, after⟩ ∧
+      target[pc]? = some (.ret v) :=
+  Koto.Surface.return_iff specialized (matchCode_sound represented)
+theorem source_cut : Koto.Surface.Cut slots expected ⟨source, [], initial⟩ {} ⟨target, 0⟩ :=
+  Koto.Surface.entry source_accepted specialized represented schema
+theorem source_exact {events loans snapshot} (plan : Koto.LiveRevision.Plan target events) :
+    (∃ rest ledger, Koto.Surface.History loans ⟨source, [], initial⟩ {} events rest ledger ∧
+      Koto.Surface.owner rest ledger = snapshot) ↔
+    (plan.play slots 0).isSome ∧
+      Koto.Installed.replay loans ⟨initial.owned, {}⟩ events = some snapshot :=
+  source_cut.exact plan
+theorem schedule_exact : Koto.Kernel.ScheduleExact source initial expected program target :=
+  Koto.Kernel.schedule_exact source_accepted specialized represented
 theorem poll_bound {replies last limit remaining}
     (run : MachineRun target ⟨0, initial⟩ replies last)
     (budget : Koto.Sequence.pollBudget limit limit (replies.map Reply.observation) = some remaining) :
@@ -209,45 +223,107 @@ theorem poll_bound {replies last limit remaining}
 #print axioms returned_value
 #print axioms source_refines
 #print axioms source_returns
+#print axioms source_result_iff
+#print axioms source_cut
+#print axioms source_exact
+#print axioms schedule_exact
 #print axioms poll_bound
 `
 
 // ImageCertificate also binds the file supplied to an independent Lean replay.
 func ImageCertificate(e Endpoint, tree *Tree, out BranchResult, code []Instruction) string {
-	return imageCertificate(e, tree, out, code, "Koto.EndpointImage.replay")
+	return imageCertificate(e, tree, out, code, false)
 }
 
 // TargetCertificate binds the renderer to the source bytes or supplied image.
 func TargetCertificate(e Endpoint, tree *Tree, out BranchResult, code []Instruction) string {
-	if e.Image == nil {
-		return imageCertificate(e, tree, out, code, "Koto.EndpointRender.replaySource")
-	}
-	return imageCertificate(e, tree, out, code, "Koto.EndpointRender.replay")
+	return imageCertificate(e, tree, out, code, true)
 }
 
-func imageCertificate(e Endpoint, tree *Tree, out BranchResult, code []Instruction, replay string) string {
+func imageCertificate(e Endpoint, tree *Tree, out BranchResult, code []Instruction, render bool) string {
 	var b strings.Builder
-	b.WriteString(ImageFacts(e, tree, out, code))
+	b.WriteString(BranchCertificate(e.Program, tree, out, code))
+	replay := "Koto.EndpointImage.replay"
+	if render {
+		b.WriteString(driverLaws)
+		replay = "Koto.EndpointRender.replay"
+		if e.Image == nil {
+			replay = "Koto.EndpointRender.replaySource"
+		}
+	}
 	fmt.Fprintf(&b, "def main (args : List String) : IO UInt32 := %s ", replay)
 	WriteSourceBytes(&b, e.Source)
-	b.WriteString(" target args\n")
+	b.WriteString(" Koto.BranchCertificate.target args\n")
 	return b.String()
 }
 
-// ImageFacts proves the source and graph for readers that also check other inputs.
-func ImageFacts(e Endpoint, tree *Tree, out BranchResult, code []Instruction) string {
-	var b strings.Builder
-	b.WriteString(BranchCertificate(e.Program, tree, out, code))
-	b.WriteString("open Koto.BranchCertificate\n")
-	b.WriteString("set_option maxRecDepth 16384\nset_option maxHeartbeats 4000000\n")
+const driverLaws = `namespace Koto.BranchCertificate
+theorem driver_returns {ext bytes replies v k}
+    (made : EndpointRender.render ext target = .ok bytes)
+    (observed : EndpointDriver.observe ext target.length bytes replies = some (EndpointTarget.valueTag v,k)) :
+    k = (replies.map (EndpointDriver.charge (EndpointDriver.storage ext))).sum +
+        ((EndpointDriver.storage ext).header.length + 1) ∧
+    v.type = expected.type ∧ ∃ rest env,
+      Surface.Run ⟨source,[],initial⟩ replies ⟨rest,env,expected.state⟩ ∧ Surface.Returns rest env v :=
+  EndpointDriver.surface_return made specialized accepted represented observed
+theorem driver_admission {ext bytes} (made : EndpointRender.render ext target = .ok bytes)
+    (loans : Lifetime.Loans) (events : List BranchExecution.Event) :
+    ((EndpointHost.execute ext target.length bytes slots 0 events).isSome ∧
+      (Installed.replay loans ⟨initial.owned,{}⟩ events).isSome) ↔
+    (BranchExecution.execute loans (Installed.start program initial) events).isSome :=
+  EndpointHost.admission (state := Installed.start program initial) (out := expected)
+    made ⟨accepted,schema,matchCode_sound represented⟩ loans events
+#print axioms driver_returns
+#print axioms driver_admission
+end Koto.BranchCertificate
+`
+
+// Source and image certificates use the same address contract. A graph
+// with distinct instructions is minimal for the given source. The stronger
+// behavioral minimum also permits a different source to ignore a reply.
+func writeLayoutFacts(b *strings.Builder, indexed bool, code []Instruction) {
 	b.WriteString("theorem image_coverage : ∀ pc < target.length, pc ∈ Koto.EndpointImage.addresses target 0 program := ")
-	if tree.NeedsIndexedProof() {
+	if indexed {
 		b.WriteString("Koto.EndpointImage.covers_iff.mp covered")
 	} else {
 		b.WriteString("Koto.SharedReceive.coverage (p := residual) |>.mp (by decide)")
 	}
-	b.WriteString("\n#print axioms image_coverage\n")
-	return b.String()
+	b.WriteString(`
+theorem image_positions {other : Code} (rep : Represents other 0 program)
+    (covered : Koto.EndpointImage.covers other program = true) :
+    (∀ w, Koto.BehavioralRelocation.follow other 0 w =
+      Koto.BehavioralRelocation.follow target 0 w) ↔ other = target :=
+  Koto.LayoutMap.positions_iff rep (matchCode_sound represented) covered
+    (Koto.EndpointImage.covers_iff.mpr image_coverage)
+#print axioms image_coverage
+#print axioms image_positions
+`)
+	var distinct string
+	if DistinctRows(code) {
+		b.WriteString(`theorem image_distinct : (target.map Koto.SharedReceive.discardEqual).Nodup :=
+  Koto.GraphMinimum.distinct_sound (by decide +kernel)
+theorem image_minimum {other : Code} {entry : Nat} {q : Program} (rep : Represents other entry q)
+    (same : ∀ bits, Koto.EndpointBehavior.observe program bits = Koto.EndpointBehavior.observe q bits) :
+    target.length ≤ other.length :=
+  Koto.GraphMinimum.minimum (matchCode_sound represented) image_coverage image_distinct rep same
+theorem image_round_trip {other : Code} {q : Program} {pc dst : Nat} (rep : Represents other 0 q)
+    (move : (Koto.BehavioralRelocation.table target other program q)[pc]? = some (some dst)) :
+    (Koto.BehavioralRelocation.table other target q program)[dst]? = some (some pc) :=
+  Koto.GraphMinimum.round_trip (matchCode_sound represented) rep image_distinct move
+#print axioms image_minimum
+#print axioms image_round_trip
+`)
+		distinct = "List.Pairwise.imp (fun ne eq => ne (congrArg _ eq)) (List.pairwise_map.mp image_distinct)"
+	} else if DistinctInstructions(code) {
+		distinct = "Koto.GraphMinimum.distinct_sound (by decide +kernel)"
+	} else {
+		return
+	}
+	fmt.Fprintf(b, `theorem image_quotient : Koto.LayoutMap.Quotient target program :=
+  Koto.LayoutMap.quotient (matchCode_sound represented) (Koto.EndpointImage.covers_iff.mpr image_coverage)
+    (%s)
+#print axioms image_quotient
+`, distinct)
 }
 
 // WriteSourceBytes emits a ByteArray preserving the exact input bytes.

@@ -340,7 +340,7 @@ func (p providers) contest(t *testing.T, m tableMachine, arrangement string) tra
 	}
 	n = step(false, iox.ErrWouldBlock)
 	*events = append(*events, event{"kind": "poll", "op": "release", "worker": worker, "control": "wouldBlock", "progress": n})
-	waitForSettlement(t, rt, receipt, nil)
+	waitForSettlement(t, rt, receipt, payloadSize, nil)
 	*events = append(*events, event{"kind": "cqe", "token": 1, "generation": 1, "more": false})
 	log.record("settle", 2)
 	log.poll(0, worker, "release", "", step(true, nil), nil, true)

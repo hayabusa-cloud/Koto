@@ -12,7 +12,7 @@ import (
 
 func TestPureWitness(t *testing.T) {
 	input := `["koto/pure/1",["inst",["tabs",["rec",["arr","Unit",0],0,["app",["lam",0,"()"],1]]],["all",0]]]`
-	cert, err := lang.PureCertificate([]byte(input), 7)
+	cert, err := lang.SpecializationCertificate([]byte(input), 7, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestPureWitness(t *testing.T) {
 		`["koto/pure/1",["lam","()",0]]`, `["koto/pure/1",["all",0]]`, `["koto/pure/1",-1]`,
 		`["koto/pure/1",1.2]`, `["koto/pure/1",["rec","Unit",{},0]]`,
 	} {
-		if _, err := lang.PureCertificate([]byte(input), 7); err == nil {
+		if _, err := lang.SpecializationCertificate([]byte(input), 7, false); err == nil {
 			t.Errorf("accepted malformed pure IR %s", input)
 		}
 	}
@@ -53,5 +53,26 @@ func TestRoleBindingsAndPrefix(t *testing.T) {
 		if _, err := lang.SpecializationCertificate([]byte(bad), 0, true); err == nil {
 			t.Errorf("accepted malformed prefix request %s", bad)
 		}
+	}
+}
+
+func TestCallbackNames(t *testing.T) {
+	const valid = `["koto/roles/1",["\ufffd","�"],["app",1,["app",2,0]]]`
+	body := []byte(valid)
+	for _, bad := range []string{`\ud800`, `\uDFFF`, "\xff"} {
+		input := []byte(strings.Replace(valid, `\ufffd`, bad, 1))
+		if _, err := lang.UtilityTargetCertificate(input, 2, ""); err == nil {
+			t.Errorf("accepted callback name %q", bad)
+		}
+		if _, err := lang.GrowthCertificate(body, input); err == nil {
+			t.Errorf("accepted previous callback name %q", bad)
+		}
+	}
+	routes := []byte(`["koto/routes/1",0,[[["\ud800","\ufffd"],[]]]]`)
+	if _, err := lang.RouteCertificate(body, routes); err == nil || !strings.Contains(err.Error(), "surrogate") {
+		t.Errorf("malformed route binding: %v", err)
+	}
+	if _, err := lang.RouteTransferCertificate(body, routes, []byte(`["koto/routes/1",0,[[null,[]]]]`)); err == nil || !strings.Contains(err.Error(), "surrogate") {
+		t.Errorf("malformed previous route binding: %v", err)
 	}
 }

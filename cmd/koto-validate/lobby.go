@@ -57,7 +57,7 @@ func validateLinks(ctx context.Context, root string, env []string, transport str
 		}
 		for _, role := range []string{"ready", "away", "table", "referee"} {
 			d := "examples/lobby/" + role
-			if err := call(root, os.Stdout, "run", "./cmd/koto", "verify", "-binding", d+"/host.json", "-host", d, "-target", d+"/role_koto.go", d+"/role.koto"); err != nil {
+			if err := call(root, os.Stdout, "run", "./cmd/koto", "check", "-binding", d+"/host.json", "-host", d, "-target", d+"/role_koto.go", d+"/role.koto"); err != nil {
 				return err
 			}
 		}
@@ -250,7 +250,7 @@ func validatePortableLobby(ctx context.Context, root string, env []string, runNa
 		}
 	}
 	d := lobby + "/table"
-	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "verify", "-binding", d+"/host.json", "-host", d, "-target", d+"/role_koto.go", d+"/role.kir"); err != nil {
+	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "check", "-binding", d+"/host.json", "-host", d, "-target", d+"/role_koto.go", d+"/role.kir"); err != nil {
 		return err
 	}
 	manifest, err := link.Read(filepath.Join(demo, "inferred.json"))

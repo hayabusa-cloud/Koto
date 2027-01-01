@@ -67,7 +67,7 @@ jobs:
           lake build Proof.Audit
           for example in examples/{suspension,environment,indices}.lean \
             examples/utility-costs.lean examples/gallery/Admission.lean examples/execution/{retry-policy,handoff}.lean \
-            examples/penalty-kick/inequality.lean; do
+            examples/branching/layout.lean examples/penalty-kick/inequality.lean; do
             lake env lean -DwarningAsError=true "$example"
           done
       - name: Set up client target checks
@@ -86,12 +86,15 @@ jobs:
           go vet ./...
           # The proof-audit job runs this test with its own fresh proof build.
           go test -race -count=1 -timeout 45m -coverpkg=./... -coverprofile="$RUNNER_TEMP/koto.cover" -skip '^TestWholeLibraryAudit$' ./...
-      - name: Play the series and relay across live WebAssembly changes
+      - name: Play through live endpoint changes
         if: matrix.go-version == 'stable'
         run: |
           go build -o "$RUNNER_TEMP/koto" ./cmd/koto
+          PATH="$RUNNER_TEMP:$PATH" node examples/branching/relocate.mjs
           PATH="$RUNNER_TEMP:$PATH" node examples/penalty-kick/series/play.mjs
+          PATH="$RUNNER_TEMP:$PATH" sh examples/penalty-kick/series/check.sh
           PATH="$RUNNER_TEMP:$PATH" node examples/relay/play.mjs
+          PATH="$RUNNER_TEMP:$PATH" node examples/prize/play.mjs
           PATH="$RUNNER_TEMP:$PATH" sh examples/ports/clients.sh
           PATH="$RUNNER_TEMP:$PATH" sh examples/ports/capacity.sh
       - name: Vet and race-test the multiplayer host
@@ -196,6 +199,11 @@ jobs:
           curl -fsSL "https://github.com/hayabusa-cloud/urex/archive/refs/tags/$tag.tar.gz" |
             tar -xz -C "$RUNNER_TEMP/urex" --strip-components=1
           bash "$RUNNER_TEMP/urex/.github/setup-go.sh" 1.27.x
+      - name: Check Go modules and the lobby's bundled sources
+        if: matrix.check == 'runtime'
+        env:
+          GOPROXY: https://proxy.golang.org
+        run: bash examples/check-modules.sh
       - name: Build Koto for the native runtime
         run: |
           go version
@@ -203,10 +211,13 @@ jobs:
           mkdir "$RUNNER_TEMP/koto-bin"
           go build -o "$RUNNER_TEMP/koto-bin/koto" ./cmd/koto
           echo "$RUNNER_TEMP/koto-bin" >> "$GITHUB_PATH"
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         if: matrix.check == 'runtime'
         with:
           node-version: '24'
+      - name: Check the gate rule against the compiled role
+        if: matrix.check == 'runtime'
+        run: sh examples/framed/gate/check.sh
       - name: Exercise live TCP receipts
         if: matrix.check == 'runtime'
         run: |
@@ -217,14 +228,20 @@ jobs:
             exit 1
           fi
           sudo prlimit --pid "$$" --memlock=unlimited:unlimited
-          go -C examples/framed test -race -count=1 -timeout 120s -v .
+          go -C examples/framed test -race -count=1 -timeout 120s -v ./...
           go -C examples/framed mod vendor
+          GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/revision.sh
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/port.sh
+          GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/round.sh
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/award.sh
+          GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/prize.sh
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/native.sh
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/transfer.sh
+          GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/entry.sh
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_REF" == refs/tags/v* ]]; then
+            GOPROXY=https://proxy.golang.org sh examples/framed/award.sh --versions v0.1.2 v0.1.1
             GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/tree.sh 64
+            GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/regroup.sh
           fi
       - name: Replay a room over bounded session queues
         if: matrix.check == 'runtime'

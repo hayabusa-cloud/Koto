@@ -1,0 +1,6 @@
+role Gate {
+  type Visit = (foundKey: Bool, mayEnter: Bool);
+  type Turn = (open: Bool, keep: Bool);
+  fn step(held: Bool, v: Visit): Turn = select(v.mayEnter, Turn(held || v.foundKey, false), Turn(false, held || v.foundKey));
+  serve(false, step);
+}

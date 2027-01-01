@@ -37,7 +37,7 @@ targetable_Ω(D_K) iff
   ∧ ∀m∈conditionalMappings(D_K). witness_Ω(m)↓
 ```
 
-Missing targetability evidence or a missing, ambiguous, or stale host symbol blocks `(C-ELAB)` or emission; it does not reject source formation. Other targets are governed by `../rules/target/mapping.md` and preserve the same Koto judgment. The unindexed `⟦e⟧_C` notation is admissible only where the enclosing declarative derivation is already fixed; compilation domains, roundtrip claims, and closure certificates must display that derivation.
+Missing targetability evidence or a missing, ambiguous, or stale host symbol blocks `(C-ELAB)` or emission. Source formation is unaffected. Other targets are governed by the [target mapping rules](../rules/target/mapping.md) and preserve the same Koto judgment. The unindexed `⟦e⟧_C` notation is admissible only where the enclosing declarative derivation is already fixed. Compilation domains, roundtrip claims, and closure certificates must display that derivation.
 
 ### VI.0  Checked Host Manifest
 
@@ -105,7 +105,7 @@ checkedEmission_Ω(IR,𝓗,g) iff
   ∧ emittedHostUses(g,Ω,𝓗)=requiredHostUses(IR,Ω)
 ```
 
-`WFGoSignature` and `WFHostManifest` are the exact predicates in `../notation/target.md`. `IR-HOST-DIRECT` and `IR-HOST-CHILD` are the least inductive closure over the finite GIR tree. `resolvedHostUses(D_g)` is the finite set of qualified references and full structural signatures recorded by the target typing derivation `D_g`; `targetUseCoherent` makes that projection derivation-independent. Exact equality of the required and emitted sets rejects missing, extra, ambiguous, ill-formed, or stale host references. The manifest, target profile, and host typing derivation are indexed by the same `(C-EMIT)` inputs. Inverse recognition is checked separately by `closure_certificate_K`; it cannot occur inside the forward predicate used to define `compilerDomain(Ω,𝓗)`.
+`WFGoSignature` and `WFHostManifest` are the exact predicates in the [target notation](../notation/target.md). `IR-HOST-DIRECT` and `IR-HOST-CHILD` are the least inductive closure over the finite GIR tree. `resolvedHostUses(D_g)` is the finite set of qualified references and full structural signatures recorded by the target typing derivation `D_g`. `targetUseCoherent` makes that projection derivation-independent. Exact equality of the required and emitted sets rejects missing, extra, ambiguous, ill-formed, or stale host references. The manifest, target profile, and host typing derivation are indexed by the same `(C-EMIT)` inputs. Inverse recognition is checked separately by `closure_certificate_K`. It cannot occur inside the forward predicate used to define `compilerDomain(Ω,𝓗)`.
 
 ### VI.1  Term Compilation
 
@@ -350,8 +350,8 @@ Without `emptyWitness_Ω`, bottom-type emission is blocked. A nullable or zero p
 ⟦HandlerF[α,τ]⟧_K           = [H kont.Handler[H, ⟦τ⟧_T]]          (CK-HANDLER)
 ⟦DispatcherF[α]⟧_K          = [D takt.Dispatcher[D]]               (CK-DISP)
 ⟦BackendF[α]⟧_K             = [B takt.Backend[B]]                   (CK-BACK)
-⟦Ambient⟧_K                  = cove.Ambient                           (CK-AMBIENT)
-⟦Focus⟧_K                    = cove.Focus                             (CK-FOCUS)
+⟦Ambient⟧_K                  = any with Ambient evidence                  (CK-AMBIENT)
+⟦Focus⟧_K                    = any with Focus evidence                    (CK-FOCUS)
 ```
 
 `O`, `H`, `D`, and `B` are fresh Target_K names for the compiled source self-type variable `α`; they do not denote source types or operation footprints.
@@ -377,17 +377,17 @@ directKontHandler_Ω(D_m,h)
   default       ↦  panic("unreachable Koto handler operation")
 ```
 
-The direct image is exhaustive: `true` resumes and `false` terminates. The general images use the exact `clausesIR_Ω` expansion from `../notation/target.md` and implement `TM-RETURN-*`, `TM-HANDLE-*`, `TM-POLICY-*`, and `TM-SUSPEND`. Thus deep handler and retry-policy tails reinstall one delimiter, shallow tails stay raw, stopping policy arms discharge only checked identity tails, and residual effects retain the complete outer stack.
+The direct image covers both cases. `true` resumes and `false` terminates. The general images use the exact `clausesIR_Ω` expansion from the [target notation](../notation/target.md) and implement `TM-RETURN-*`, `TM-HANDLE-*`, `TM-POLICY-*`, and `TM-SUSPEND`. Thus deep handler and retry-policy tails reinstall one delimiter, shallow tails stay raw, stopping policy arms discharge only checked identity tails, and residual effects retain the complete outer stack.
 
 ### VI.8  Endpoint-Control Compilation
 
 ```text
 KOutcome[E] = tagged { OK | WouldBlock | More | Failure(E) }
 KPolicyFrontier[A,E] = Completed(A) | Stopped(A,KOutcome[E])
-KFrontier[C,A] = Done(A,cove.SuspensionView[C,A])
-               | Suspended(cove.SuspensionView[C,A])
-KIndexedFrontier[C,A] = DoneAt(A,cove.IndexedSuspensionView[C,A])
-                       | SuspendedAt(cove.IndexedSuspensionView[C,A])
+KFrontier[C,A] = Done(A,step.View[C,A])
+               | Suspended(step.View[C,A])
+KIndexedFrontier[C,A] = DoneAt(A,world.Frontier[C,A])
+                       | SuspendedAt(world.Frontier[C,A])
 
 ⟦Outcome[τ]⟧_T                 = KOutcome[⟦τ⟧_T]
 ⟦PolicyFrontier[τ₁,τ₂]⟧_T        = KPolicyFrontier[⟦τ₁⟧_T,⟦τ₂⟧_T]
@@ -406,8 +406,8 @@ witness_Ω(outcomeJoin_{Π,W_J} :
 ⟦match_o e {…}⟧_C             = exhaustive typed switch over KOutcome
                                                                     (CO-MATCH)
 
-decodePair_Ω(a,s) = Done(a,s)       when s.Suspension = nil
-decodePair_Ω(z,s) = Suspended(s)    when s.Suspension ≠ nil
+decodePair_Ω(a,s) = Done(a,s)       when s.Completed()
+decodePair_Ω(z,s) = Suspended(s)    when ¬s.Completed()
 decodeIndexed_Ω(a,s) = DoneAt(a,s)  when s.Completed()
 decodeIndexed_Ω(z,s) = SuspendedAt(s) when ¬s.Completed()
 ```
@@ -459,27 +459,27 @@ instResource_Ω(SQE[Ring])      = uring.SQEContext                      (CT-SQE)
 instShadow_Ω(Ring)             = uring.CQEView                         (CT-CQE)
 instShadow_Ω(IoVecReg)         = iobuf.IoVec under backingLifetime_Ω   (CT-IOVEC-SHADOW)
 ⟦Req[τ_c]⟧_T                   = cove.Req[⟦τ_c⟧_T]                       (CT-REQ)
-⟦ReqExpr[τ_c]⟧_T               = cove.ReqExpr[⟦τ_c⟧_T]                   (CT-REQ-EXPR)
-⟦World[τ_c]⟧_T                 = ⟦τ_c⟧_T under cove.World constraint     (CT-WORLD)
+⟦ReqExpr[τ_c]⟧_T               = expr.Req[⟦τ_c⟧_T]                        (CT-REQ-EXPR)
+⟦World[τ_c]⟧_T                 = ⟦τ_c⟧_T with world evidence in χ         (CT-WORLD)
 ⟦StepIndex⟧_T                = kont.StepIndex                         (CT-STEP-INDEX)
-⟦Preorder[τ_c]⟧_T              = cove.Preorder[⟦τ_c⟧_T]                  (CT-PREORDER)
-⟦Transition[τ_c]⟧_T            = cove.Transition[⟦τ_c⟧_T]                (CT-TRANSITION)
-⟦Forcing[τ_c]⟧_T               = cove.Forcing[⟦τ_c⟧_T]                   (CT-FORCING)
-⟦ForcingExpr[τ_c]⟧_T           = cove.ForcingExpr[⟦τ_c⟧_T]               (CT-FORCING-EXPR)
-⟦Relation[τ_c,τ_a]⟧_T            = cove.Relation[⟦τ_c⟧_T, ⟦τ_a⟧_T]           (CT-REL)
-⟦IndexedView[τ_c,τ_a]⟧_T         = cove.IndexedView[⟦τ_c⟧_T, ⟦τ_a⟧_T]        (CT-IVIEW)
+⟦Preorder[τ_c]⟧_T              = world.Preorder[⟦τ_c⟧_T]                  (CT-PREORDER)
+⟦Transition[τ_c]⟧_T            = ⟦τ_c × τ_c⟧_T                            (CT-TRANSITION)
+⟦Forcing[τ_c]⟧_T               = world.Forcing[⟦τ_c⟧_T]                   (CT-FORCING)
+⟦ForcingExpr[τ_c]⟧_T           = world.Forcing[⟦τ_c⟧_T]                   (CT-FORCING-EXPR)
+⟦Relation[τ_c,τ_a]⟧_T            = world.Relation[⟦τ_c⟧_T, ⟦τ_a⟧_T]       (CT-REL)
+⟦IndexedView[τ_c,τ_a]⟧_T         = cove.View[world.Point[⟦τ_c⟧_T], ⟦τ_a⟧_T] (CT-IVIEW)
 ⟦Rule[τ_c]⟧_T                  = cove.Rule[⟦τ_c⟧_T]                      (CT-RULE)
-⟦RuleExpr[τ_c]⟧_T              = cove.RuleExpr[⟦τ_c⟧_T]                  (CT-RULE-EXPR)
+⟦RuleExpr[τ_c]⟧_T              = cove.Rule[⟦τ_c⟧_T]                       (CT-RULE-EXPR)
 ⟦View[τ_c,τ_a]⟧_T                = cove.View[⟦τ_c⟧_T, ⟦τ_a⟧_T]               (CT-VIEW)
 ⟦Checked[τ_c,τ_a]⟧_T             = cove.Checked[⟦τ_c⟧_T, ⟦τ_a⟧_T]            (CT-CHECKED)
-⟦CheckedExpr[τ_c,τ_a]⟧_T         = cove.CheckedExpr[⟦τ_c⟧_T, ⟦τ_a⟧_T]        (CT-CHECKED-EXPR)
+⟦CheckedExpr[τ_c,τ_a]⟧_T         = cove.Checked[⟦τ_c⟧_T, ⟦τ_a⟧_T]         (CT-CHECKED-EXPR)
 ⟦Guarded[τ_c,τ_a]⟧_T             = cove.Guarded[⟦τ_c⟧_T, ⟦τ_a⟧_T]            (CT-GUARDED)
-⟦GuardedExpr[τ_c,τ_a]⟧_T         = cove.GuardedExpr[⟦τ_c⟧_T, ⟦τ_a⟧_T]        (CT-GUARDED-EXPR)
-⟦SuspensionView[τ_c,τ_a;Δ]⟧_T    = cove.SuspensionView[⟦τ_c⟧_T,⟦τ_a⟧_T]
+⟦GuardedExpr[τ_c,τ_a]⟧_T         = cove.Guarded[⟦τ_c⟧_T, ⟦τ_a⟧_T]         (CT-GUARDED-EXPR)
+⟦SuspensionView[τ_c,τ_a;Δ]⟧_T    = step.View[⟦τ_c⟧_T,⟦τ_a⟧_T]
                                 with erased row proof Δ and checked
                                 actionSessCap / suspSessCap erasure       (CT-SVIEW)
 ⟦IndexedSuspensionView[τ_c,τ_a;Δ]⟧_T
-                              = cove.IndexedSuspensionView[⟦τ_c⟧_T,⟦τ_a⟧_T]
+                              = world.Frontier[⟦τ_c⟧_T,⟦τ_a⟧_T]
                                 with erased row proof Δ and checked
                                 actionSessCap / suspSessCap erasure       (CT-ISVIEW)
 ⟦Resumed[τ_r]⟧_T               = kont.Resumed under resumeWitness_Ω[τ_r]  (CT-RESUMED)
@@ -536,32 +536,34 @@ For the current ring profile, manifest bindings use actual `uring` operations su
 
 ### VI.11  Contextual Compilation
 
+Use `code.hybscloud.com/cove` and its `expr`, `step` and `world` subpackages. Write `C = ⟦τ_c⟧_T` and `A = ⟦τ_a⟧_T`. Each right-hand side uses operands bound once in source evaluation order. In particular, bind the context before calling a predicate, and bind a projection before its pullback operand. The notation `⟨…⟩` packs the source product according to CT-PROD.
+
 ```
 ⟦observe(c,v)⟧_C            = cove.Observe(⟦c⟧, ⟦v⟧)                (CCV-OBSERVE)
 ⟦extract v⟧_C               = ⟦v⟧.Extract()                          (CCV-EXTRACT)
 ⟦duplicate v⟧_C             = cove.Duplicate(⟦v⟧)                   (CCV-DUPLICATE)
 ⟦extend v f⟧_C              = cove.Extend(⟦v⟧, ⟦f⟧)                (CCV-EXTEND)
-⟦need(c,r)⟧_C               = cove.Need(⟦c⟧, ⟦r⟧)                  (CCV-NEED)
-⟦needExpr(c,χ)⟧_C           = cove.NeedExpr(⟦c⟧, ⟦χ⟧)              (CCV-NEED-EXPR)
-⟦reqTrue[τ_c]⟧_C            = cove.ExprTrue[⟦τ_c⟧_T]()              (CCV-REQ-TRUE)
-⟦reqFalse[τ_c]⟧_C           = cove.ExprFalse[⟦τ_c⟧_T]()             (CCV-REQ-FALSE)
-⟦reqAtom[τ_c](p)⟧_C         = cove.ExprAtom[⟦τ_c⟧_T](⟦p⟧)          (CCV-REQ-ATOM)
-⟦reqAll(χ₁,…,χₙ)⟧_C         = cove.ExprAll(⟦χ₁⟧,…,⟦χₙ⟧)          (CCV-REQ-ALL)
-⟦reqAny(χ₁,…,χₙ)⟧_C         = cove.ExprAny(⟦χ₁⟧,…,⟦χₙ⟧)          (CCV-REQ-ANY)
-⟦reqNot χ⟧_C                = cove.ExprNot(⟦χ⟧)                    (CCV-REQ-NOT)
+⟦need(c,r)⟧_C               = ⟦r⟧(⟦c⟧)                             (CCV-NEED)
+⟦needExpr(c,χ)⟧_C           = ⟦χ⟧.Eval(⟦c⟧)                        (CCV-NEED-EXPR)
+⟦reqTrue[τ_c]⟧_C            = expr.True[C]()                       (CCV-REQ-TRUE)
+⟦reqFalse[τ_c]⟧_C           = expr.False[C]()                      (CCV-REQ-FALSE)
+⟦reqAtom[τ_c](p)⟧_C         = expr.Atom[C](⟦p⟧)                    (CCV-REQ-ATOM)
+⟦reqAll(χ₁,…,χₙ)⟧_C         = expr.All[C](⟦χ₁⟧,…,⟦χₙ⟧)             (CCV-REQ-ALL)
+⟦reqAny(χ₁,…,χₙ)⟧_C         = expr.Any[C](⟦χ₁⟧,…,⟦χₙ⟧)             (CCV-REQ-ANY)
+⟦reqNot χ⟧_C                = expr.Not(⟦χ⟧)                        (CCV-REQ-NOT)
 ⟦pullback(f,r)⟧_C           = cove.Pullback(⟦r⟧, ⟦f⟧)              (CCV-PULLBACK)
-⟦exprPullback(f,χ)⟧_C       = cove.ExprPullback(⟦χ⟧, ⟦f⟧)          (CCV-PULLBACK-E)
+⟦exprPullback(f,χ)⟧_C       = expr.Pullback(⟦χ⟧, ⟦f⟧)              (CCV-PULLBACK-E)
 ⟦reportOK n⟧_C              = cove.Report{Checked: ⟦n⟧}            (CCV-REPORT-OK)
 ⟦reportErr(ℓ,n)⟧_C          = cove.Report{Failed: cove.RuleError(ℓ),
                                            Checked: ⟦n⟧}            (CCV-REPORT-ERR)
 ⟦require(ℓ,r)⟧_C            = cove.Require(ℓ, ⟦r⟧)                 (CCV-REQUIRE)
-⟦requireExpr(ℓ,χ)⟧_C        = cove.RequireExpr(ℓ, ⟦χ⟧)             (CCV-REQUIRE-EXPR)
+⟦requireExpr(ℓ,χ)⟧_C        = cove.Require(ℓ, ⟦χ⟧.Predicate())     (CCV-REQUIRE-EXPR)
 ⟦checkRule(c,rule)⟧_C       = cove.CheckRule(⟦c⟧, ⟦rule⟧)          (CCV-CHECK-RULE)
-⟦checkRuleExpr(c,rule)⟧_C   = cove.CheckRuleExpr(⟦c⟧, ⟦rule⟧)      (CCV-CHECK-RULE-EXPR)
+⟦checkRuleExpr(c,rule)⟧_C   = cove.CheckRule(⟦c⟧, ⟦rule⟧)          (CCV-CHECK-RULE-EXPR)
 ⟦guardReq(r,v)⟧_C           = cove.Guard(⟦r⟧, ⟦v⟧)                (CCV-GUARD-REQ)
-⟦guardReqExpr(χ,v)⟧_C       = cove.GuardExpr(⟦χ⟧, ⟦v⟧)            (CCV-GUARD-REQ-EXPR)
+⟦guardReqExpr(χ,v)⟧_C       = cove.Guard(⟦χ⟧.Predicate(), ⟦v⟧)     (CCV-GUARD-REQ-EXPR)
 ⟦guardRule(rule,v)⟧_C       = cove.GuardRule(⟦rule⟧, ⟦v⟧)         (CCV-GUARD-RULE)
-⟦guardRuleExpr(rule,v)⟧_C   = cove.GuardRuleExpr(⟦rule⟧, ⟦v⟧)     (CCV-GUARD-RULE-EXPR)
+⟦guardRuleExpr(rule,v)⟧_C   = cove.GuardRule(⟦rule⟧, ⟦v⟧)          (CCV-GUARD-RULE-EXPR)
 ⟦check(x,c)⟧_C              = ⟦x⟧.Check(⟦c⟧)                      (CCV-CHECK)
 ⟦intoView(x,c)⟧_C           = let x₀=⟦x⟧ in decodeCheckedView_Ω(
                                  x₀, x₀.IntoView(⟦c⟧))
@@ -570,37 +572,48 @@ For the current ring profile, manifest bindings use actual `uring` operations su
                                  x₀, x₀.IntoView(⟦c⟧))
   when x : Guarded[τ_c,τ_a] or GuardedExpr[τ_c,τ_a]                 (CCV-INTO-VIEW-GUARDED)
 ⟦mapChecked(x,f)⟧_C         = cove.MapChecked(⟦x⟧, ⟦f⟧)           (CCV-MAP-CHECKED)
-⟦mapCheckedExpr(x,f)⟧_C     = cove.MapCheckedExpr(⟦x⟧, ⟦f⟧)       (CCV-MAP-CHECKED-EXPR)
+⟦mapCheckedExpr(x,f)⟧_C     = cove.MapChecked(⟦x⟧, ⟦f⟧)            (CCV-MAP-CHECKED-EXPR)
 ⟦mapGuarded(x,f)⟧_C         = cove.MapGuarded(⟦x⟧, ⟦f⟧)           (CCV-MAP-GUARDED)
-⟦mapGuardedExpr(x,f)⟧_C     = cove.MapGuardedExpr(⟦x⟧, ⟦f⟧)       (CCV-MAP-GUARDED-EXPR)
-⟦reflectReq χ⟧_C            = cove.ReflectReq(⟦χ⟧)                 (CCV-REFLECT-REQ)
-⟦quoteReq r⟧_C              = cove.ReifyReq(⟦r⟧)
+⟦mapGuardedExpr(x,f)⟧_C     = cove.MapGuarded(⟦x⟧, ⟦f⟧)            (CCV-MAP-GUARDED-EXPR)
+⟦reflectReq χ⟧_C            = ⟦χ⟧.Predicate()                      (CCV-REFLECT-REQ)
+⟦quoteReq r⟧_C              = expr.Atom[C](⟦r⟧)
   when witness_Ω(⟦r⟧ ≠ nil_host)                                  (CCV-QUOTE-REQ)
-⟦force(leq,r)⟧_C            = cove.Force(⟦leq⟧, ⟦r⟧)               (CCV-FORCE)
-⟦forceExpr(leq,χ)⟧_C        = cove.ForceExpr(⟦leq⟧, ⟦χ⟧)           (CCV-FORCE-EXPR)
-⟦transition(c,c')⟧_C        = cove.Transition[typeof(⟦c⟧)]{Before: ⟦c⟧, After: ⟦c'⟧}
-                                                                         (CCV-TRANSITION)
-⟦checkTransition(leq,t)⟧_C  = cove.CheckTransition(⟦leq⟧, ⟦t⟧)      (CCV-CHECK-TRANSITION)
+⟦force(leq,r)⟧_C            = world.Force(⟦leq⟧, ⟦r⟧)              (CCV-FORCE)
+⟦forceExpr(leq,χ)⟧_C        = world.Force(⟦leq⟧, ⟦χ⟧.Predicate())  (CCV-FORCE-EXPR)
+⟦transition(c,c')⟧_C        = ⟨⟦c⟧, ⟦c'⟧⟩                          (CCV-TRANSITION)
+⟦checkTransition(leq,t)⟧_C  = ⟦leq⟧(⟦t⟧.Fst, ⟦t⟧.Snd)              (CCV-CHECK-TRANSITION)
 ⟦checkInvariantTransition(leq,r,t)⟧_C                         (CCV-CHECK-INVARIANT-TRANSITION)
-                             = cove.CheckInvariantTransition(⟦leq⟧, ⟦r⟧, ⟦t⟧)
-⟦relate(leq,p)⟧_C           = cove.Relate(⟦leq⟧, ⟦p⟧)              (CCV-RELATE)
-⟦later rel⟧_C               = cove.Later(⟦rel⟧)                    (CCV-LATER)
-⟦observeIndexed(c,n,v)⟧_C   = cove.ObserveIndexed(⟦c⟧, ⟦n⟧, ⟦v⟧)  (CCV-OBSERVE-INDEXED)
-⟦stepObserve(c,ξ)⟧_C        = decodePair_Ω(cove.StepExprWith(⟦c⟧, ⟦ξ⟧_E))
+                             = world.Force(⟦leq⟧, ⟦r⟧).HoldsAcross(⟦t⟧.Fst, ⟦t⟧.Snd)
+⟦relate(leq,p)⟧_C           = world.Relate(⟦leq⟧, indexed_Ω(⟦p⟧))        (CCV-RELATE)
+⟦later rel⟧_C               = world.Later(⟦rel⟧)                         (CCV-LATER)
+⟦observeIndexed(c,n,v)⟧_C   = cove.Observe(world.Point[C]{World: ⟦c⟧, Index: ⟦n⟧}, ⟦v⟧)
+                                                                         (CCV-OBSERVE-INDEXED)
+⟦stepObserve(c,ξ)⟧_C        = decodePair_Ω(step.StartExpr(⟦c⟧, ⟦ξ⟧_E))
                                                                          (CCV-OBS-SUSP)
 ⟦stepObserveIndexed(c,n,ξ)⟧_C
-                             = decodeIndexed_Ω(
-                                 cove.StepExprWithIndex(⟦c⟧, ⟦n⟧, ⟦ξ⟧_E))
-                                                                         (CCV-OBS-SUSP-I)
+  = let (a,h) = kont.StepExpr(⟦ξ⟧_E) in
+    decodeIndexed_Ω(a, world.Observe(order_Ω, world.Point[C]{World: ⟦c⟧, Index: ⟦n⟧}, h))
+    when witness_Ω(order_Ω is fixed for this trace before stepping)↓     (CCV-OBS-SUSP-I)
 ⟦resumeTo(leq,s,x,c')⟧_C
-  = decodeIndexed_Ω(
-      ⟦s⟧.ResumeTo(⟦leq⟧, resumePayload_R(⟦x⟧), ⟦c'⟧))             (CCV-RESUME-TO)
+  = decodeIndexed_Ω(⟦s⟧.ResumeTo(resumePayload_R(⟦x⟧), ⟦c'⟧))
+    when witness_Ω(leq realizes the order bound to s)↓                   (CCV-RESUME-TO)
 ⟦checkCompletedRelation(s,v,rel)⟧_C
-                             = cove.CheckCompletedRelation(⟦s⟧, ⟦v⟧, ⟦rel⟧)
-                                                                         (CCV-CHECK-COMPLETED-REL)
+  = ⟦rel⟧.CheckCompleted(⟦s⟧, ⟦v⟧)                                       (CCV-CHECK-COMPLETED-REL)
 ```
 
-The target adapters are total discriminators:
+The relation adapter takes a bound predicate and returns a predicate on indexed views.
+
+```text
+indexed_Ω(p) = func(v cove.View[world.Point[C], A]) bool {
+    return p(⟨v.Ctx.World, v.Ctx.Index, v.Value⟩)
+}
+```
+
+Before stepping, the Go profile supplies a stable, non-nil `order_Ω : world.Preorder[C]` with evidence of reflexivity and transitivity. The witness ties that binding to every `leq` used to resume this trace, including its successors. Check the binding by provenance. Go function values cannot establish equality of preorders. This profile cannot directly translate a trace that chooses its order from a later reply or changes it between resumptions. An associated Kripke proof also needs evidence that the relation uses the same order.
+
+Keep the result with the constructed frontier. An immediate return can complete at zero credit. A pending frontier at zero credit cannot dispatch. For a resumption, establish positive credit, the successor edge and the reply witness before consuming the claim. The successor spends exactly one credit even on completion. `CheckCompleted` borrows the frontier and tests the supplied value at its point only on completion. A pending frontier returns false. A zero Go frontier is invalid.
+
+The target adapters discriminate the checked and guarded results.
 
 ```text
 decodeCheckedView_Ω(x,v,true)   = inr v
@@ -613,11 +626,9 @@ witness_Ω(decodeGuardedView_Ω preserves P-COEFFECT-FOCUS)↓
 
 The rejected branches ignore `z`; a host zero placeholder is never interpreted as a source `View[τ_c,τ_a]`. The compiler evaluates `x` once. The success branch makes `x₀` dead and transfers its focus to the returned view; the failure branch returns `x₀`. Target admission requires the same exact branch authority flow as the source sum, so neither branch may retain both values or discard both.
 
-Labels `ℓ` compile to host string constants.
+Labels `ℓ` compile to nonempty host string constants. The source derivation selects the `cove.Checked` or `cove.Guarded` receiver and records whether its policy came from an expression. Projection to a predicate erases the tree. Keep the original expression for any subsequent structural inspection.
 
-`Check` and `IntoView` compilation is receiver-typed. The source typing derivation selects exactly one concrete cove receiver method among `Checked`, `CheckedExpr`, `Guarded`, and `GuardedExpr`; no dynamic overloading is assumed.
-
-`quoteReq`/`ReifyReq` is a lossy quotation bridge: it emits one `ExprAtom` and does not reconstruct Boolean/pullback structure after closure reflection. A host nil requirement is rejected unless `NilReqAsTrue_Ω` is selected before quotation. `preorderHolds`, `forcingHolds`, `forcingMonotoneAt`, and `holds` are `Meta_K` observations and have no source-compilation clauses.
+`quoteReq` emits one `expr.Atom`, including after reflection. Only the explicit `NilReqAsTrue_Ω` adapter may normalize an omitted predicate with `cove.OrDefault(r, cove.True[C]())` before quotation. Reject missing required predicates and unset trees. `preorderHolds`, `forcingHolds`, `forcingMonotoneAt` and `holds` remain `Meta_K` observations.
 
 `resumePayload_R` consumes `Resumed[R]`, checks the `resumeWitness_Ω[R]` selected by the suspension result type, and only then erases the payload to `kont.Resumed`. An unchecked host assertion is not a valid source compilation.
 

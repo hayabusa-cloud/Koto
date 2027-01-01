@@ -10,28 +10,30 @@ import (
 	"code.hybscloud.com/koto/internal/lang"
 )
 
-func branchCertificate(endpoint lang.Endpoint, cursor *sourceCursor, out lang.BranchResult, requests []request, loans map[Key][]lang.Resource, events []string, state ledger, result Result, policy *retryPolicy) string {
+func writeEvents(b *strings.Builder, requests []request, loans map[Key][]lang.Resource, events []string) {
+	variable := "q"
+	if len(requests) == 0 {
+		variable = "_"
+	}
+	fmt.Fprintf(b, "def loans : Lifetime.Loans := fun %s => ", variable)
+	for _, q := range requests {
+		fmt.Fprintf(b, "if q = %s then %s else ", leanKey(q.Key), list(loans[q.Key], lang.LeanResource))
+	}
+	b.WriteString("[]\n")
+	fmt.Fprintf(b, "def events : List BranchExecution.Event := [%s]\n", strings.Join(events, ", "))
+}
+
+func branchCertificate(endpoint lang.Endpoint, cursor *sourceCursor, out lang.BranchResult, requests []request, loans map[Key][]lang.Resource, events []string, state ledger, result Result, decision bool) string {
 	var b strings.Builder
 	p := endpoint.Program
-	if endpoint.Image != nil && policy != nil {
-		b.WriteString(lang.ImageFacts(endpoint, cursor.tree, out, cursor.code))
-	} else if endpoint.Image != nil {
+	if endpoint.Image != nil && !decision {
 		b.WriteString(lang.ImageCertificate(endpoint, cursor.tree, out, cursor.code))
 	} else {
 		b.WriteString(lang.BranchCertificate(p, cursor.tree, out, cursor.code))
 	}
 	b.WriteString("namespace Koto.BranchTraceCertificate\n")
 	b.WriteString("set_option maxRecDepth 16384\nset_option maxHeartbeats 4000000\n")
-	variable := "q"
-	if len(requests) == 0 {
-		variable = "_"
-	}
-	fmt.Fprintf(&b, "def loans : Lifetime.Loans := fun %s => ", variable)
-	for _, q := range requests {
-		fmt.Fprintf(&b, "if q = %s then %s else ", leanKey(q.Key), list(loans[q.Key], lang.LeanResource))
-	}
-	b.WriteString("[]\n")
-	fmt.Fprintf(&b, "def events : List BranchExecution.Event := [%s]\n", strings.Join(events, ", "))
+	writeEvents(&b, requests, loans, events)
 	fmt.Fprintf(&b, "def finalState : BranchExecution.State := ⟨⟨%s, %s⟩,\n", p.LeanTree(cursor.current), lang.LeanState(result.Residual.Resources, result.Residual.Session, result.Residual.HasSession))
 	fmt.Fprintf(&b, "  { issued := %s, live := %s, results := %s, cancellations := %s, retired := %s }⟩\n",
 		list(state.issued, leanKey), list(state.live, leanKey), list(state.results, leanKey), list(state.cancellations, leanKey), list(state.retired, lang.LeanResource))
@@ -47,15 +49,39 @@ theorem safe : finalState.source.state.WF ∧
 theorem graph_replay : Branch.machineExecute BranchCertificate.target ⟨0, BranchCertificate.initial⟩ replies = some finalMachine := by decide
 theorem lowered : Branch.MachineRun BranchCertificate.target ⟨0, BranchCertificate.initial⟩ replies finalMachine :=
   Branch.machineExecute_iff.mp graph_replay
+theorem recorded :
+    Kernel.Recorded loans BranchCertificate.slots BranchCertificate.expected BranchCertificate.target 0
+      (Installed.start BranchCertificate.program BranchCertificate.initial) events finalState finalMachine.position :=
+  Kernel.recorded ⟨BranchCertificate.accepted, BranchCertificate.schema,
+      Branch.matchCode_sound BranchCertificate.represented⟩
+    (BranchExecution.execute_iff.mp replay) lowered
+theorem release_kinds (alt : Installed.Slots) :
+    Installed.SamePlans BranchCertificate.target finalMachine.position BranchCertificate.slots alt ↔
+      Installed.Covers alt finalState.source.state.owned BranchCertificate.expected.state.owned :=
+  Installed.release_iff recorded.2.2.2.1 alt
 theorem source_run : ∃ rest env, Surface.Run ⟨BranchCertificate.source, [], BranchCertificate.initial⟩ replies
     ⟨rest, env, finalState.source.state⟩ ∧ Surface.Specializes rest env finalState.source.program :=
   Surface.Specializes.source_run (BranchExecution.execute_iff.mp replay).source_run
     (Surface.specialize_sound BranchCertificate.specialized)
+def sourceStart : Surface.Config := ⟨BranchCertificate.source, [], BranchCertificate.initial⟩
+private def recovery := Surface.restore (Surface.recorded (c := sourceStart)
+  (reserved := BranchCertificate.reserved) (Surface.check_iff.mp BranchCertificate.source_accepted)
+  (Surface.specialize_sound BranchCertificate.specialized)
+  (BranchExecution.execute_iff.mp replay) recorded.2.2.2.1)
+def checkpoint := recovery.val
+theorem source_checkpoint :
+    Surface.Restored BranchCertificate.reserved BranchCertificate.expected BranchCertificate.slots
+      sourceStart events finalState ⟨BranchCertificate.target,finalMachine.position⟩ checkpoint :=
+  recovery.property
+def acceptsEdit := Surface.acceptsEdit BranchCertificate.reserved BranchCertificate.expected checkpoint
 #print axioms replay
 #print axioms safe
 #print axioms graph_replay
 #print axioms lowered
+#print axioms recorded
+#print axioms release_kinds
 #print axioms source_run
+#print axioms source_checkpoint
 `)
 	fmt.Fprintf(&b, "theorem completion : (finalState.source.program.depth == 0) = %t ∧ finalState.lifetime.live.isEmpty = %t := by decide\n", result.SourceDone, result.RequestsDrained)
 	b.WriteString("#print axioms completion\n")

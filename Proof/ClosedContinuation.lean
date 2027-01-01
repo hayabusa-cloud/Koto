@@ -1,8 +1,7 @@
 import Proof.UnusedDefinitions
 
-/-! A continuation that already specializes in the empty scalar environment
-can be reused after any earlier replies. Both sends preceding that cut remain
-in the finite endpoint. -/
+/-! A receive continuation can be shared across earlier replies that agree
+on the names it still reads. Sends preceding that cut retain their values. -/
 namespace Koto.ClosedContinuation
 
 open Surface (Program Env Expr Specializes)
@@ -57,16 +56,126 @@ def Prepared.apply : Prepared → Env → Option Branch.Program
 private theorem apply_open (f : Env → Option Branch.Program) (env : Env) :
     (Prepared.openEnv f).apply env = f env := rfl
 
-private def factor (f : Env → Option Branch.Program) : Prepared :=
+private theorem expr_bound {ctx ty name} {e : Expr} (ok : e.infer ctx = some ty)
+    (read : SharedReceive.readsExpr e name = true) : ∃ t, Surface.lookupType name ctx = some t := by
+  induction e generalizing ty with
+  | literal => contradiction
+  | var key =>
+    simp [SharedReceive.readsExpr] at read
+    subst key
+    exact ⟨ty, ok⟩
+  | choose e y n ie iy ino =>
+    simp only [Expr.infer] at ok
+    split at ok
+    next tests =>
+      simp only [SharedReceive.readsExpr, Bool.or_eq_true] at read
+      rcases read with (h | h) | h
+      · exact ie tests.1 h
+      · exact iy tests.2.1 h
+      · exact ino tests.2.2 h
+    next => contradiction
+
+theorem read_bound {ctx p forbidden s out name} (typed : Surface.Typed forbidden ctx p s out)
+    (read : SharedReceive.reads p name = true) : ∃ t, Surface.lookupType name ctx = some t := by
+  induction typed with
+  | pure he => exact expr_bound he read
+  | action _ _ ih => exact ih read
+  | send he _ _ ih =>
+    simp only [SharedReceive.reads, Bool.or_eq_true] at read
+    exact read.elim (expr_bound he) ih
+  | receive _ _ _ ih =>
+    simp [SharedReceive.reads] at read
+    simpa [Surface.lookupType, Ne.symm read.1] using ih read.2
+  | define _ he _ ih =>
+    simp [SharedReceive.reads] at read
+    rcases read with h | ⟨ne, h⟩
+    · exact expr_bound he h
+    · simpa [Surface.lookupType, Ne.symm ne] using ih h
+  | branch he _ _ iy ino =>
+    simp only [SharedReceive.reads, Bool.or_eq_true] at read
+    rcases read with (h | h) | h
+    · exact expr_bound he h
+    · exact iy h
+    · exact ino h
+
+/-- With a fixed lexical type per name, Unit and false can share a bit.
+    The names may be enumerated in any fixed order at a receive. -/
+def key (names : List String) (env : Env) : List Bool :=
+  names.map fun name => Surface.lookup name env == some (.bool true)
+
+theorem key_exact {ctx p forbidden s out l r names}
+    (typed : Surface.Typed forbidden ctx p s out)
+    (left : Surface.EnvModels l ctx) (right : Surface.EnvModels r ctx)
+    (live : ∀ n, n ∈ names ↔ SharedReceive.reads p n = true) :
+    key names l = key names r ↔ SharedReceive.Agree l r (SharedReceive.reads p) := by
+  rw [key, key, List.map_inj_left]
+  constructor
+  · intro same n read
+    obtain ⟨ty, found⟩ := read_bound typed read
+    obtain ⟨x, hx, tx⟩ := left n ty found
+    obtain ⟨y, hy, ty'⟩ := right n ty found
+    have bit := same n ((live n).mpr read)
+    have eq := tx.trans ty'.symm
+    rw [hx, hy] at bit ⊢
+    cases x <;> cases y <;> try rfl
+    · cases eq
+    · cases eq
+    · rename_i b c
+      cases b <;> cases c <;> first | rfl | contradiction
+  · intro agree n member
+    rw [agree n ((live n).mp member)]
+
+theorem key_specializes {ctx p forbidden s out l r names}
+    (typed : Surface.Typed forbidden ctx p s out)
+    (left : Surface.EnvModels l ctx) (right : Surface.EnvModels r ctx)
+    (live : ∀ n, n ∈ names ↔ SharedReceive.reads p n = true)
+    (same : key names l = key names r) :
+    Surface.specialize p l = Surface.specialize p r :=
+  SharedReceive.specialize_congr p ((key_exact typed left right live).mp same)
+
+def project (p : Program) (env : Env) : Env :=
+  env.filter fun entry => SharedReceive.reads p entry.1
+
+/-- Force the projection before applying the suffix. Otherwise the kernel
+    retains a different suspended filter for each earlier reply history. -/
+private def select (p : Program) : Env → (Env → α) → α
+  | [], f => f []
+  | (name, v) :: rest, f =>
+    if SharedReceive.reads p name then select p rest (fun env => f ((name, v) :: env))
+    else select p rest f
+
+private theorem select_eq (p : Program) (env : Env) (f : Env → α) :
+    select p env f = f (project p env) := by
+  induction env generalizing f with
+  | nil => rfl
+  | cons entry rest ih =>
+    rcases entry with ⟨name, v⟩
+    cases h : SharedReceive.reads p name <;> simp [select, project, h, ih]
+
+theorem project_eq (p : Program) (env : Env) :
+    Surface.specialize p (project p env) = Surface.specialize p env := by
+  apply SharedReceive.specialize_congr
+  intro name live
+  induction env with
+  | nil => rfl
+  | cons entry rest ih =>
+    rcases entry with ⟨key, v⟩
+    by_cases same : name = key
+    · subst key
+      simp [project, live, Surface.lookup]
+    · unfold project at *
+      cases h : SharedReceive.reads p key <;> simp [h, Surface.lookup, same, ih]
+
+private def factor (p : Program) (f : Env → Option Branch.Program) : Prepared :=
   match f [] with
   | some b => .closed b
-  | none => .openEnv f
+  | none => .openEnv fun env => select p env f
 
 private theorem factor_eq {p : Program} {f : Env → Option Branch.Program}
     (correct : ∀ env, f env = Surface.specialize p env) (env : Env) :
-    (factor f).apply env = Surface.specialize p env := by
+    (factor p f).apply env = Surface.specialize p env := by
   cases h : f [] with
-  | none => simpa [factor, h, Prepared.apply] using correct env
+  | none => simp [factor, h, Prepared.apply, select_eq, correct, project_eq]
   | some b =>
     have initial := Surface.specialize_sound ((correct []).symm.trans h)
     simpa [factor, h, Prepared.apply] using (Surface.specialize_complete (extend initial env)).symm
@@ -88,7 +197,7 @@ def prepare : Program → Prepared
   | .receive .bool name p =>
     let k := prepare p
     let read := SharedReceive.reads p name
-    factor fun env => do
+    factor (.receive .bool name p) fun env => do
       let y ← k.apply ((name,.bool true) :: env)
       if read then (k.apply ((name,.bool false) :: env)).map (.receive y)
       else return .receive y y

@@ -35,6 +35,60 @@ This body consumes two Boolean receives and one Boolean send. Its local definiti
 
 The frontend and Lean source checker check both arms, including an arm with a constant condition. Their return types, remaining owned resources and local session frontiers must agree. This is local computation over received data; it does not add a wire-level session-choice or distributed knowledge-of-choice theorem.
 
+## Control a saved computation
+
+In a [trap room](../examples/branching/trap.koto), the player chooses a door. The room then reveals which door was trapped. The room rule reports a hit. The player needs the opposite answer, whether they escaped.
+
+```text
+session ?Bool.?Bool.!Bool.end;
+recv Bool as pickedLeft;
+let escaped = reset {
+  let door = shift play {
+    let hit = resume play(pickedLeft);
+    send !hit;
+    return !hit;
+  };
+  recv Bool as trappedLeft;
+  return door == trappedLeft;
+};
+close;
+return escaped;
+```
+
+At `shift play`, the saved computation starts with the second receive and ends at the closing brace of `reset`. Calling `resume play(pickedLeft)` supplies the value of `door`. Once the second receive commits, the comparison returns to the clause as `hit`. The clause sends the verdict and returns it to the caller as `escaped`. The caller closes the session.
+
+If the send has to wait, the next poll offers the same verdict. The compiled graph has the same actions and returns as two receives followed by a send of `pickedLeft != trappedLeft`, a close and a return of that same Boolean. No runtime operation saves a stack. [Check the graph on five targets](../validation.md#native-targets).
+
+```sh
+koto check examples/branching/trap.koto
+koto link examples/branching/trap.json
+koto link -fifo examples/branching/trap.json
+koto compile -o trap.go examples/branching/trap.koto
+```
+
+The [lineup](../examples/branching/trap.json) gives the judge two sources of Boolean messages. The [player](../examples/branching/player.koto) picks the left door (`true`). The [room](../examples/branching/room.koto) traps the right door (`false`). Both the judge and the player return `true`. The FIFO run needs one slot per directed channel. Change the room to `send true;` and both return `false`. The judge stays the same.
+
+Try replacing the clause with `return false;`. Koto rejects the change because the saved code still owes a receive. A purely local decision can end early. For example, a player who withdraws can skip a vote calculation while the enclosing endpoint still sends one answer.
+
+```text
+session ?Bool.!Bool.end;
+recv Bool as withdrawn;
+let accepted = reset {
+  let vote = shift decide {
+    if withdrawn { return false; }
+    return resume decide(true);
+  };
+  return vote;
+};
+send accepted;
+close;
+return accepted;
+```
+
+The type of the argument to `resume` is the type of the binding at `shift`. The answer from `resume`, the clause result and the result of `reset` must agree. Either type may be `Bool` or `Unit`. A continuation name can appear only in a direct resumption in its own clause. A nested reset starts a fresh scope. When it returns, the outer clause retains exactly the permission it held on entry.
+
+The frontend expands each resumption into ordinary bindings and branches within the finite elaboration budget. A clause can perform session actions before or after resuming. The endpoint checker verifies the resulting order. A reset leaves outer resources in place, so move or release them in the surrounding code. See the [proof correspondence](../correspondence.md#delimited-endpoints).
+
 ## Passing arguments to a common continuation
 
 A vote can determine both the value sent to a peer and which outstanding buffer can retire first. Both paths can use the same authored body.
@@ -79,9 +133,11 @@ Typed(p_true,mid,out)   Typed(p_false,mid,out)
 Typed(receive p_true p_false,s,out)
 ```
 
-`Action`, `State`, `Value` and `Result` are the existing sequencing carriers. `out` records result type and exact residual resource/session state. A `Reply` contains the existing progress/control observation and a Boolean receive value. Only a successful receive uses that value; other actions and noncommitting polls ignore it. Noncommitting observations preserve the current source state, even when physical progress is nonzero. The host must retain that progress.
+Sequencing and branching share `Action`, `State`, `Value` and `Result`. The result `out` records the return type, remaining resources and session frontier. A `Reply` pairs a progress and control observation with a Boolean. Only a successful Boolean receive reads that value. A noncommitting poll leaves the source state unchanged. The host must still retain any physical progress.
 
-The model inhabits the existing value, authority, session and observation planes. It adds no kernel plane or control outcome. `embed` translates every old sequencing term; `check_embed` proves that its checker result is unchanged. The [conservativity proofs](../Proof/Conservativity.lean) extend this connection through composition and coupled execution, as detailed below. The [surface connection](specialization.md) checks specialization against named bindings and conditionals and proves finite source execution correspondence. It also checks static source admission before specialization. Broader calculus soundness and parsing remain separate correspondence obligations.
+Branching uses the same value, authority, session and observation planes and the same control outcomes as sequencing. `embed` translates each sequencing term into the branching model. `check_embed` proves that both checkers give the same result. The [conservativity proofs](../Proof/Conservativity.lean) extend this agreement to composition and coupled execution.
+
+The [surface model](specialization.md) checks named bindings and both arms of a conditional before specialization. It relates the resulting tree to finite source executions. Parsing and soundness for the full calculus remain separate proof obligations.
 
 ## Control Graph and Proofs
 
@@ -90,7 +146,7 @@ The selected graph contains return instructions, concrete actions with a next ad
 | `Koto.Branch` theorem | Guarantee |
 |-----------------------|-----------|
 | `check_iff` | Executable checking exactly matches well-formed initial authority and declarative typing |
-| `check_embed` | Existing sequencing checking is preserved by embedding |
+| `check_embed` | Embedding preserves the sequencing checker’s result |
 | `embed_injective`, `embed_then`, `depth_embed` | Embedding preserves distinct programs, sequential composition and exact action depth |
 | `Step.preserves`, `Step.noncommitting` | Source steps preserve typing and ownership validity; noncommitting steps retain the configuration |
 | `matchCode_iff` | Graph checking exactly matches the structural representation relation |
@@ -104,6 +160,10 @@ The selected graph contains return instructions, concrete actions with a next ad
 
 The module includes checked rejection cases for reversed receive edges and unequal branch residuals, and a proof that both received Booleans select the corresponding source value. All accepted declarations enter the product's whole-library axiom audit.
 
+Each [finite branch certificate](../examples/branching/echo.kir.proof.lean) numbers resources in declaration order, starting at zero. `Koto.BranchCertificate.schema` proves that each number identifies the declared kind of resource. A release keeps that number even when earlier slots have retired.
+
+`Koto.BranchCertificate.schedule_exact` connects the checked source, its specialization and the emitted table. Use the certificate’s `slots` and `schema` with a codec that recovers the Boolean reply to compare the interpreter with the installed worker and its I/O owner. The [comparison](../correspondence.md#changing-workers-between-source-steps) covers retries, pending loans and subsequent checked replacements. It counts one abstract instruction read per poll, including retries, and none for owner events.
+
 In namespace `Koto.BranchExecution`, `advance_embed` and `execute_embed` prove that embedded sequencing reports produce exactly the same optional result:
 
 ```text
@@ -115,11 +175,13 @@ This equality preserves rejection as well as successful residuals, including the
 
 ## Go Realization
 
-Specialization allows up to 4,096 distinct residual nodes, 4,096 relevant Boolean forks and 4,096 nodes on one path. The frontend also bounds its expansion of unshared lexical branches. When a bound Boolean is absent from its continuation, both replies lead to the same node. The receive still consumes one committed host action. The source checker validates both arms and every local definition before specialization. [Sharing proof](../Proof/SharedReceive.lean)
+Koto checks both arms and every local definition, then works backward from actions, branch conditions and the return value. If a received bit contributes only to unused definitions, both replies share one continuation. The receive still consumes one committed host action. [Sharing proof](../Proof/SharedReceive.lean) · [Typed erasure](../Proof/UnusedDefinitions.lean)
 
-If construction reaches the limit, Koto works backward from the operations, branch conditions and return value. When a received bit feeds only unused scalar definitions, Koto can share the continuation for its two replies. For example, a referee that receives 16 practice votes, computes an unused preview of each, then closes and returns Unit needs 18 instructions. If it returns the last preview, the last vote still selects the result. Several votes kept for later sends can still exhaust the budget. [Typed erasure](../Proof/UnusedDefinitions.lean)
+For example, a referee receives 16 practice votes, computes a preview of each, then closes and returns Unit. The graph needs 18 instructions. If the referee returns the last preview, only the final vote selects the result. Keeping many votes for later sends can still exhaust the construction budget. Specialization allows up to 4,096 distinct residual nodes, 4,096 relevant Boolean forks and 4,096 nodes on one path. The frontend also bounds its expansion of unshared lexical branches.
 
 A referee can also forward each vote as it arrives. In each round, `recv Bool as vote; send vote;` needs one receive and two possible sends. Once the send commits, the next round begins at the same address for either vote. Sixteen rounds with fresh names, followed by `close; return ();`, fit in 50 instructions. If an earlier vote determines a later send or which buffer to release, the compiler keeps those possibilities distinct for as long as they matter. [Executable examples](../internal/lang/branch_test.go) · [Specialization law](specialization.md#checked-connection)
+
+Now [save the first vote](../internal/lang/control_test.go) in a continuation, forward 40 more votes and return the first one. Each later send can still rejoin the next round. Only the first vote matters at the end, so the graph has one initial receive and two copies of the relay. That gives `1 + 2 × (3 × 40 + 2) = 245` instructions. The [image proof](endpoint-ir.md#instruction-count) checks whether a smaller table could give the same answers.
 
 The generated machine stores one `uint32` program counter. Values that remain relevant across polls are represented by the selected control path; host calls receive concrete values. Each poll attempts at most one host action. A final successful action returns its branch result immediately. Later polls return that same result without another host call. No runtime syntax tree, closure, interface dispatch or Koto dependency is introduced.
 
@@ -129,6 +191,6 @@ Both generated and independent direct example executions are tested for matching
 
 ## Tool Coverage
 
-`fmt` parses branching source. `check`, `compile`, `verify` and `trace` also accept a saved finite graph. `check -json` reports `koto/check/2` with `fragment: F_branch`, `graph_nodes` and `result_type`. The result can depend on the replies. `compile` records `koto/F_branch/3` for branching source and `koto/ir-go/1` for a finite image. [Report formats](../tooling.md#machine-readable-results)
+`fmt` parses branching source. `check`, `compile` and `trace` also accept a saved finite graph. `check -json` reports `koto/check/2` with `fragment: F_branch`, `graph_nodes` and `result_type`. The result can depend on the replies. `compile` records `koto/F_branch/3` for branching source and `koto/ir-go/1` for a finite image. [Report formats](../tooling.md#machine-readable-results)
 
 `trace` checks [received values and resource loans](execution.md#branching-traces) together and reports `koto/execution/2`. The proof library supplies finite composition, framing and conditional polling bounds for the extension. General concurrent composition and live transitions remain open. Physical capture, terminal failures, scheduling and deadlines remain host obligations.

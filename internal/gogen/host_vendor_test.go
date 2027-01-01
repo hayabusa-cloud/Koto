@@ -19,7 +19,7 @@ func TestHostVendorSelection(t *testing.T) {
 	t.Setenv("GOMODCACHE", t.TempDir())
 	p := program(t, "session end; close; return ();")
 	b := binding(t, p)
-	code, err := gogen.Generate(p, b)
+	code, err := gogen.GenerateDirect(p, b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,10 +36,10 @@ func TestHostVendorSelection(t *testing.T) {
 			t.Setenv("GOFLAGS", tc.flags)
 			dir := t.TempDir()
 			files := map[string]string{
-				"go.mod":             "module test.local/host\ngo 1.26.0\nrequire test.local/dependency v1.0.0\n",
+				"go.mod":             "module test.local/host\ngo 1.27\nrequire test.local/dependency v1.0.0\n",
 				"host.go":            "package host\nimport \"test.local/dependency\"\ntype Host struct{}\nfunc (*Host) Close() (uint64,error) { return dependency.Progress,nil }\n",
 				"machine.go":         string(code),
-				"vendor/modules.txt": "# test.local/dependency v1.0.0\n## explicit; go 1.26.0\ntest.local/dependency\n",
+				"vendor/modules.txt": "# test.local/dependency v1.0.0\n## explicit; go 1.27\ntest.local/dependency\n",
 				"vendor/test.local/dependency/dependency.go": "package dependency\nconst Progress uint64 = 1\n",
 			}
 			for name, data := range files {
@@ -81,15 +81,15 @@ func TestHostModuleUpdatesRemainDisabled(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=vendor '--mod=mod'")
 	p := program(t, "session end; close; return ();")
 	b := binding(t, p)
-	code, err := gogen.Generate(p, b)
+	code, err := gogen.GenerateDirect(p, b)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
 	files := map[string]string{
-		"go.mod":                   "module test.local/host\ngo 1.26.0\nreplace test.local/dependency => ./dependency\n",
+		"go.mod":                   "module test.local/host\ngo 1.27\nreplace test.local/dependency => ./dependency\n",
 		"host.go":                  "package host\nimport \"test.local/dependency\"\ntype Host struct{}\nfunc (*Host) Close() (uint64,error) { return dependency.Progress,nil }\n",
-		"dependency/go.mod":        "module test.local/dependency\ngo 1.26.0\n",
+		"dependency/go.mod":        "module test.local/dependency\ngo 1.27\n",
 		"dependency/dependency.go": "package dependency\nconst Progress uint64 = 1\n",
 	}
 	for name, data := range files {

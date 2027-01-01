@@ -57,20 +57,23 @@ func testLinked(t *testing.T, root string, extensions []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := link.PrepareClient(path, "table")
+	client, err := link.PrepareClient(path, "table", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	input := t.TempDir()
 	write(t, input, "Table.lean", client.Proof)
 	const ok = `c.KotoOffer() == 2 && c.KotoPeer() == 2 && c.KotoCommitAt(0, 3, 3) == 0 &&
-        c.KotoPosition() == 0 && c.KotoCommitAt(0, 2, north) == 1 &&
+        c.KotoExchange() == 0 && c.KotoCommitExchange(1, 2, 3) == 0 && c.KotoCommitExchange(0, 3, 3) == 0 &&
+        c.KotoPosition() == 0 && c.KotoCommitExchange(0, 2, north) == 1 &&
         c.KotoPeer() == 3 && c.KotoCommit(2, north) == 0 && c.KotoCommitAt(0, 3, 3) == 0 &&
-        c.KotoPosition() == 1 && c.KotoCommitAt(1, 3, south) == 1 &&
+        c.KotoPosition() == 1 && c.KotoExchange() == 1 && c.KotoCommitAt(1, 3, south) == 1 &&
+        c.KotoCommitExchange(c.KotoExchange(), 0, 0) == 0 &&
         c.KotoPeer() == 0 && c.KotoOffer() == 5 && c.KotoCommit(2, 0) == 0 && c.KotoCommit(0, 0) == 1 &&
         c.KotoPeer() == 2 && c.KotoValue() == winner && c.KotoCommitAt(0, 2, north) == 0 &&
-        c.KotoCommit(3, 0) == 0 && c.KotoCommitAt(3, 2, 0) == 1 &&
-        c.KotoPeer() == 3 && c.KotoValue() == winner && c.KotoCommit(3, 0) == 1 &&
+        c.KotoExchange() == 2 && c.KotoCommitExchange(0, 2, 0) == 0 &&
+        c.KotoCommit(3, 0) == 0 && c.KotoCommitExchange(2, 2, 0) == 1 &&
+        c.KotoPeer() == 3 && c.KotoExchange() == 3 && c.KotoValue() == winner && c.KotoCommit(3, 0) == 1 &&
         c.KotoPeer() == 0 && c.KotoOffer() == 3 && c.KotoCommit(0, 0) == 1 &&
         c.KotoPeer() == 0 && c.KotoOffer() == 4 && c.KotoCommit(0, 0) == 1 &&
         c.KotoPeer() == 0 && c.KotoOffer() == 0 && c.KotoCommit(0, 0) == 0 && c.KotoValue() == winner`
@@ -85,6 +88,11 @@ func testLinked(t *testing.T, root string, extensions []string) {
 			checks = append(checks, bind.Replace(ok))
 		}
 	}
+	// The same bad rank that was harmless on a stale route is terminal
+	// when it belongs to the pending receive.
+	checks = append(checks, `c.KotoCommitExchange(0, 2, 3) == 0 &&
+        c.KotoPosition() != 0 && c.KotoCommitExchange(0, 2, 1) == 0 &&
+        c.KotoCommitExchange(c.KotoExchange(), 0, 0) == 0`)
 	for _, ext := range extensions {
 		t.Run(ext, func(t *testing.T) {
 			dir := t.TempDir()
@@ -103,7 +111,7 @@ func testLinkedPair(t *testing.T, root string) {
 	}
 	run(t, dir, "go", "mod", "init", "example.org/linked")
 	run(t, dir, "go", "mod", "edit", "-require=code.hybscloud.com/koto@v0.0.0", "-replace=code.hybscloud.com/koto="+source)
-	for _, file := range []string{"table.go", "linked_test.go"} {
+	for _, file := range []string{"table.go", "linked_test.go", "exchange_test.go"} {
 		b, err := os.ReadFile(filepath.Join("../ports/testdata", file))
 		if err != nil {
 			t.Fatal(err)
@@ -112,7 +120,7 @@ func testLinkedPair(t *testing.T, root string) {
 	}
 	path := filepath.Join(source, "examples/ports/pair.json")
 	for _, role := range []string{"player", "court"} {
-		client, err := link.PrepareClient(path, role)
+		client, err := link.PrepareClient(path, role, role)
 		if err != nil {
 			t.Fatal(err)
 		}

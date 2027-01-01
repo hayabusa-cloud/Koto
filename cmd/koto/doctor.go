@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -26,10 +27,7 @@ func doctor(args []string) error {
 	timeout := flags.Duration("timeout", 10*time.Second, "combined tool inspection timeout")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Println("Usage: koto doctor [-json] [-timeout duration]\n\nCheck installed Go and the embedded Lean/Lake pin without installing or building.\nSuccess establishes tool availability only, not proof or host acceptance.\n\nFlags:")
-			flags.SetOutput(os.Stdout)
-			flags.PrintDefaults()
-			return nil
+			return printHelp(flags, "Usage: koto doctor [-json] [-timeout duration]\n\nCheck installed Go and the embedded Lean/Lake pin without installing or building.\nSuccess establishes tool availability only, not proof or host acceptance.\n\nFlags:")
 		}
 		return fmt.Errorf("doctor: %w; run 'koto doctor -h' for usage", err)
 	}
@@ -80,15 +78,19 @@ func doctor(args []string) error {
 			return err
 		}
 	} else {
-		fmt.Printf("Koto; built with %s\nLean pin: %s\nProof inputs: %s\n", report.BinaryGo, report.Toolchain, report.InputsSHA256)
+		out := bufio.NewWriter(os.Stdout)
+		fmt.Fprintf(out, "Koto; built with %s\nLean pin: %s\nProof inputs: %s\n", report.BinaryGo, report.Toolchain, report.InputsSHA256)
 		for _, check := range report.Checks {
 			if check.Error != "" {
-				fmt.Printf("FAIL %s: %s\n", check.Name, check.Error)
+				fmt.Fprintf(out, "FAIL %s: %s\n", check.Name, check.Error)
 			} else {
-				fmt.Printf("PASS %s: %s\n", check.Name, check.Version)
+				fmt.Fprintf(out, "PASS %s: %s\n", check.Name, check.Version)
 			}
 		}
-		fmt.Println(report.Scope)
+		fmt.Fprintln(out, report.Scope)
+		if err := out.Flush(); err != nil {
+			return err
+		}
 	}
 	if !report.Ready {
 		return fmt.Errorf("toolchain prerequisites failed")
@@ -107,7 +109,7 @@ func inspectGo(ctx context.Context) (string, error) {
 	cmd.Env = append(cmd.Env, "GOTOOLCHAIN=local")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("inspect installed Go: %w\n%s", err, output)
+		return "", fmt.Errorf("inspect installed Go: %w\n%s", process.WithContextError(ctx, err), output)
 	}
 	const minimumGo = "1.27"
 	fields := strings.Fields(string(output))

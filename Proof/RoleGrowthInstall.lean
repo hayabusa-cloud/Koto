@@ -1,3 +1,4 @@
+import Proof.Artifact
 import Proof.RoleGrowthReuse
 import Proof.RoleGrowthRouteImage
 
@@ -38,7 +39,7 @@ def replay (input policy : ByteArray) (names : List String) (s : Source) (g : Gr
   unless (← IO.FS.readBinFile wasm) == expected do
     throw <| IO.userError "module bytes differ from the certificate"
   let report := installation g ok (Layout.scan code.1 code.2)
-  IO.FS.writeFile output (report.compress ++ "\n")
+  Koto.Artifact.writeText output (report.compress ++ "\n")
   return 0
 
 end Koto.RecursiveFunctions.Usage.Roles.Growth.Route

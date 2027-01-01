@@ -108,10 +108,20 @@ v:Resumed[R] ⟹ resumePayload_R(v)↓ : R with use(resumePayload_R(v))=use(R)
 
 ```text
 Γ: exchange/weakening/contraction.                              (T-Γ-STRUCT)
-Θ: exchange + declared consume/return/release only.              (T-Θ-STRUCT)
+Θ: exchange, unchanged framing, declared consume/return/release.  (T-Θ-STRUCT)
 Δ: exchange + row extension + residual forwarding.               (T-Δ-STRUCT)
 χ,Σ,Μ,Φ,Π: side carriers of J_K, not hidden source inputs.       (T-SIDE)
 ```
+
+A caller may keep a disjoint row of resources while a subterm runs. Choose bound names fresh for that row. The derivation must leave its authority untouched, including in saved continuations and pending operations.
+
+```text
+D : Γ | Θ ⊢ e @ r : T | Δ ▷ Θ'     Θ_f disjoint from the names and authority used by D
+───────────────────────────────────────────────────────────────────── (T-Θ-FRAME)
+    Γ | Θ⊗Θ_f ⊢ e @ r : T | Δ ▷ Θ'⊗Θ_f
+```
+
+For example, `π₁ (x, ())` can use an owned handle `x` while the unit leaves a second handle `y` with the caller. After projection, `T-LVAR` accounts for `x` and `T-Θ-FRAME` carries `y` through unchanged. The frame contributes no effects, capture, or session work. Both rows retain the same frame, so the rule cannot discard a handle. [Resource framing](Proof/ResourceFrame.lean)
 
 ### II.1  Core
 
@@ -438,7 +448,7 @@ The three `T-EXPR-POLICY-*` rules are the only staged admissions over `Σ_iox`. 
 Frame judgments are syntactic proof objects. Their support transformer is mandatory and includes captured authority; it is not runner ownership:
 
 ```text
-bindResult(Γ,Θᵢ,x:τ₁)⇓Γ_x|Θ_x     Γ_x|Θ_x⊢f x:Expr[τ₂]|Δ▷Θₒ
+f = λx. a     bindResult(Γ,Θᵢ,x:τ₁)⇓Γ_x|Θ_x     Γ_x|Θ_x⊢a:Expr[τ₂]|Δ▷Θₒ
 x∉dom(Θₒ)
 ⇒ Γ⊢BindFrame(f):Frame[τ₁,τ₂]|Δ
    ∧ frameCap(BindFrame(f))=Θᵢ⇒Θₒ
@@ -451,7 +461,7 @@ un(τ₁) ∧ Γ|Θᵢ⊢ξ:Expr[τ₂]|Δ▷Θₒ
 ⇒ Γ⊢ThenFrame(ξ):Frame[τ₁,τ₂]|Δ
    ∧ frameCap(ThenFrame(ξ))=Θᵢ⇒Θₒ
 
-bindResult(Γ,Θᵢ,x:τ₁)⇓Γ_x|Θ_x     Γ_x|Θ_x⊢u x:Expr[τ₂]|Δ▷Θₒ
+u = λx. a     bindResult(Γ,Θᵢ,x:τ₁)⇓Γ_x|Θ_x     Γ_x|Θ_x⊢a:Expr[τ₂]|Δ▷Θₒ
 x∉dom(Θₒ)
 ⇒ Γ⊢UnwindFrame(u):Frame[τ₁,τ₂]|Δ
    ∧ frameCap(UnwindFrame(u))=Θᵢ⇒Θₒ
@@ -461,6 +471,8 @@ op:τ₁⇝τ₂∈Δ ∧ op∉SessionOps ∧ Γ|Θ⊢v:τ₁|ε▷Θ_v
 ⇒ Γ⊢EffectFrame(op,v):φ_s[τ₂]|{op}
    ∧ frameCap(EffectFrame(op,v))=Θ⇒Θ_op
 ```
+
+The binder in a bind or unwind frame scopes the body `a`. Check that body at the incoming resource row and session state. For instance, `bind (pure true) (λb. bind close (λ_. pure b))` saves a close and returns the supplied Boolean afterward. Its body changes the session from `end` to the empty session. Typing the binder as a reusable function would require a session-free body under `T-ABS-C`. When a frame uses an ordinary function `g`, write the body as `g x` with a fresh `x`. [Frame application](realization/runner.md#v2--frame-application) · [Composition proof](examples/suspension.lean)
 
 `EffectFrame` is not in `Frame` and is never refunctionalized. Session-indexed frames additionally carry the proof-relevant `sessCap` of §VII.3.
 
@@ -654,7 +666,9 @@ The enclosing judgment fixes `Π`. At `T-JOIN` its witness identifies the payloa
 
 The four outcome introductions require `un(τ_e)`, exactly matching `form_{Ξ,Γ}(Outcome[τ_e])`. No outcome constructor can therefore derive an ill-formed payload index.
 
-`T-POLICY-RETURN`, `T-POLICY-YIELD`, and `T-POLICY-BACKOFF` are the dedicated source-typing rules that discharge `Σ_iox`; every generic direct or staged handler admission excludes `ioxControlOp`. The premises of `T-POLICY-RETURN` type the clauses in `policyClauses(ReturnPolicy_{τ_e})`, the shallow policy that stops. Each stopped arm discharges its unused affine continuation only when its residual session transformer is `id_Σ`. The retry-policy definitions in `metatheory/sessions-outcomes.md` consume the deep continuation once in the `wouldBlock` arm and discharge it in the `errMore` arm. `LIFT-POLICY` retains `ψ_w` on resumption and requires `branchJoinΣ` across the return and operation clauses; the policy delimiter itself carries only `id_{out(ψ)}`. Their dedicated policy reductions recurse directly; `DEEP-FIX` remains restricted to source `handle`. No `Eff` computation is bound in `Γ`, and named policy forms do not elaborate through a generic handler rule before typing.
+`T-POLICY-RETURN`, `T-POLICY-YIELD`, and `T-POLICY-BACKOFF` are the dedicated source-typing rules that discharge `Σ_iox`. Every generic direct or staged handler admission excludes `ioxControlOp`. The premises of `T-POLICY-RETURN` type the clauses in `policyClauses(ReturnPolicy_{τ_e})`, the shallow policy that stops. Each stopped arm discharges its unused affine continuation only when its residual session transformer is `id_Σ`.
+
+The [retry-policy definitions](metatheory/sessions-outcomes.md) consume the deep continuation once in the `wouldBlock` arm and discharge it in the `errMore` arm. `LIFT-POLICY` retains `ψ_w` on resumption and requires `branchJoinΣ` across the return and operation clauses. The policy delimiter itself carries only `id_{out(ψ)}`. Their dedicated policy reductions recurse directly. `DEEP-FIX` remains restricted to source `handle`. No `Eff` computation is bound in `Γ`, and named policy forms do not elaborate through a generic handler rule before typing.
 
 ## Companion Typing Surface
 

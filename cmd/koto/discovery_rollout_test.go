@@ -18,7 +18,7 @@ import (
 func TestDiscoveryRollout(t *testing.T) {
 	const dir = "../../examples/gallery/"
 	const pair, input = dir + "pair.json", dir + "handoff.json"
-	d, plan, err := link.PrepareDiscovery(pair, input, "")
+	d, plan, err := link.PrepareDiscovery(t.Context(), pair, input, "", link.ReceiptOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestDiscoveryRollout(t *testing.T) {
 		{gate(""), "", other, "incompatible"},
 	} {
 		save(tc.plans, tc.before, tc.after)
-		if _, _, err := link.PrepareDiscovery(pair, input, log); err == nil || !strings.Contains(err.Error(), tc.problem) {
+		if _, _, err := link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{}); err == nil || !strings.Contains(err.Error(), tc.problem) {
 			t.Fatalf("%+v: %v", tc, err)
 		}
 	}
@@ -78,7 +78,7 @@ func TestDiscoveryRollout(t *testing.T) {
 	// The opening test alone succeeds. A release requiring nothing
 	// nevertheless permits Cy to take the competing route immediately.
 	save(gate(""), "", "")
-	if _, _, err := link.PrepareDiscoveryWithReceipts(t.Context(), pair, input, log, link.ReceiptOptions{Limit: 3}); err == nil ||
+	if _, _, err := link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{Limit: 3}); err == nil ||
 		!strings.Contains(err.Error(), "compatible rollout") {
 		t.Fatalf("expected no table on a conflict: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestDiscoveryRollout(t *testing.T) {
 			t.Fatalf("route %d: %+v", i, row)
 		}
 	}
-	_, proof, err := link.PrepareDiscovery(pair, input, log)
+	_, proof, err := link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestDiscoveryRollout(t *testing.T) {
 		len(table.Groups[0].Publications) != 1 || table.Groups[0].Publications[0] != r.Routes[0].Publications[0] {
 		t.Fatalf("expected one count for both withdrawals: %+v", table)
 	}
-	_, code, err := link.PrepareDiscoveryWithReceipts(t.Context(), pair, input, log, link.ReceiptOptions{Limit: 3})
+	_, code, err := link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{Limit: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestDiscoveryRollout(t *testing.T) {
 		len(paired.Followup) != 3 || paired.Followup[1] != [2]int{1, 2} {
 		t.Fatalf("expected separate Aya and Bo keys with one common label: %+v", paired)
 	}
-	_, retained, err := link.PrepareDiscoveryWithReceipts(t.Context(), pair, input, log,
+	_, retained, err := link.PrepareDiscovery(t.Context(), pair, input, log,
 		link.ReceiptOptions{Limit: 4, Followup: true})
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +172,7 @@ func TestDiscoveryRollout(t *testing.T) {
 		r.Guard.WaitForAny[0][0].ID != "Aya" || r.Guard.WaitForAny[1][0].ID != "Bo" {
 		t.Fatalf("wrong guard: %+v", r)
 	}
-	_, cert, err := link.PrepareDiscovery(pair, input, log)
+	_, cert, err := link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,16 +206,16 @@ func TestDiscoveryRollout(t *testing.T) {
 		{"", aya + "," + aya}, {"", cy}, {"", strings.Replace(aya, ":1", ":2", 1)}, {aya, aya},
 	} {
 		snapshot(bad.after, bad.sources)
-		if _, _, err := link.PrepareDiscoveryWithReceipts(t.Context(), pair, input, log, link.ReceiptOptions{Limit: 4}); err == nil ||
+		if _, _, err := link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{Limit: 4}); err == nil ||
 			!strings.Contains(err.Error(), "snapshot_sources") {
 			t.Fatalf("invalid snapshot %+v: %v", bad, err)
 		}
 	}
 	raw = snapshot("", aya)
-	if _, _, err := link.PrepareDiscovery(pair, input, log); err == nil || !strings.Contains(err.Error(), "-receipts") {
+	if _, _, err := link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{}); err == nil || !strings.Contains(err.Error(), "-receipts") {
 		t.Fatalf("snapshot declaration silently ignored: %v", err)
 	}
-	if _, _, err := link.PrepareDiscoveryWithReceipts(t.Context(), pair, input, log, link.ReceiptOptions{Limit: 3}); err == nil ||
+	if _, _, err := link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{Limit: 3}); err == nil ||
 		!strings.Contains(err.Error(), "limit") {
 		t.Fatalf("expected four keys after separating Aya: %v", err)
 	}
@@ -224,7 +224,7 @@ func TestDiscoveryRollout(t *testing.T) {
 		table.SnapshotSources[0] != r.Routes[0].Withdrawal {
 		t.Fatalf("expected an individual snapshot digit for Aya: %+v", table)
 	}
-	_, cert, err = link.PrepareDiscoveryWithReceipts(t.Context(), pair, input, log, link.ReceiptOptions{Limit: 4})
+	_, cert, err = link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{Limit: 4})
 	if err != nil {
 		t.Fatal(err)
 	}

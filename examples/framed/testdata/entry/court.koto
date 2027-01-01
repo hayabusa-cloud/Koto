@@ -1,0 +1,8 @@
+protocol Court {
+  recv Bool as ready;
+  accept buffer badge;
+  send ready;
+  delegate badge;
+  close;
+  return ready;
+}

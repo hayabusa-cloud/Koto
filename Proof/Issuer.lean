@@ -12,7 +12,7 @@ inductive Sink where
 inductive Code where
   | ret (out : Sink)
   | test (site : Nat) (yes no : Code)
-  deriving Repr
+  deriving DecidableEq, Repr
 
 abbrev Grants := Nat → Bool
 def Below (a b : Grants) := ∀ i, a i = true → b i = true
@@ -21,6 +21,48 @@ def Holds (g : Grants) (xs : List Nat) := ∀ i ∈ xs, g i = true
 def Code.eval (g : Grants) : Code → Sink
   | .ret out => out
   | .test i yes no => if g i then yes.eval g else no.eval g
+
+/-- A local Boolean binding has two exits. Its caller supplies their meanings. -/
+inductive Guard where
+  | ret (value : Bool)
+  | test (site : Nat) (yes no : Guard)
+
+def Guard.eval (d : Grants) : Guard → Bool
+  | .ret b => b
+  | .test i y n => if d i then y.eval d else n.eval d
+
+def Guard.expand (k : Bool → Code) : Guard → Code
+  | .ret b => k b
+  | .test i y n => .test i (y.expand k) (n.expand k)
+
+private def Code.after (i : Nat) (b : Bool) : Code → Code
+  | .ret r => .ret r
+  | .test j y n =>
+    if i = j then (if b then y else n) else .test j (y.after i b) (n.after i b)
+
+/-- Specialize both continuations on the answer just obtained. -/
+def Guard.bind (k : Bool → Code) : Guard → Code
+  | .ret b => k b
+  | .test i y n =>
+    .test i (y.bind fun b => (k b).after i true) (n.bind fun b => (k b).after i false)
+
+private theorem after_eval (c : Code) (i : Nat) (d : Grants) :
+    (c.after i (d i)).eval d = c.eval d := by
+  induction c with
+  | ret => rfl
+  | test j y n ih jh =>
+    by_cases h : i = j
+    · subst j
+      cases e : d i <;> simp [Code.after, Code.eval, e]
+    · simp [Code.after, h, Code.eval, ih, jh]
+
+theorem Guard.bind_eval (g : Guard) (k : Bool → Code) (d : Grants) :
+    (g.bind k).eval d = (k (g.eval d)).eval d := by
+  induction g generalizing k with
+  | ret => rfl
+  | test i y n ih jh =>
+    cases h : d i <;> simp [bind, Code.eval, h, eval, ih, jh] <;>
+      exact h ▸ after_eval _ i d
 
 structure Path where
   present : List Nat := []
@@ -98,8 +140,144 @@ theorem interval (c : Code) (out : Sink) (lo hi : Grants) :
         simp [h] at this
       simp [d,no i h,conflict]
 
+-- The prefix stores the most recent answer first. Restore source order
+-- when joining it to a suffix from the declarative path enumeration.
+private def Path.attach (pre tail : Path) : Path :=
+  ⟨pre.present.reverse ++ tail.present, pre.absent.reverse ++ tail.absent⟩
+
+private def Code.walk (out : Sink) (pre : Path) : Code → List Path
+  | .ret r => if r = out then [pre.attach {}] else []
+  | .test i yes no =>
+    (if pre.absent.contains i then [] else yes.walk out {pre with present := i :: pre.present}) ++
+    (if pre.present.contains i then [] else no.walk out {pre with absent := i :: pre.absent})
+
+-- A contradictory prefix has no consistent extension. Otherwise each child
+-- inherits the answer just chosen, including answers on a negative branch.
+private theorem walk_eq (c : Code) (out : Sink) (pre : Path) :
+    (if pre.consistent then c.walk out pre else []) =
+      ((c.paths out).map pre.attach).filter Path.consistent := by
+  induction c generalizing pre with
+  | ret r =>
+    have h : (pre.attach {}).consistent = true ↔ pre.consistent = true := by
+      simp [Path.attach, Path.consistent, List.all_eq_true]
+    by_cases e : r = out <;> simp [Code.walk, Code.paths, h, e, List.filter_cons]
+  | test i yes no ih jh =>
+    have pos : {pre with present := i :: pre.present}.consistent = true ↔
+        pre.consistent = true ∧ i ∉ pre.absent := by
+      simp [Path.consistent, and_comm]
+    have neg : {pre with absent := i :: pre.absent}.consistent = true ↔
+        pre.consistent = true ∧ i ∉ pre.present := by
+      simp [Path.consistent, List.all_eq_true, forall_and, List.forall_mem_ne', and_comm]
+    simp only [Code.paths, List.map_append, List.filter_append, List.map_map]
+    have hy : (pre.attach ∘ fun p => {p with present := i :: p.present}) =
+        {pre with present := i :: pre.present}.attach := by
+      funext p
+      simp [Path.attach]
+    have hn : (pre.attach ∘ fun p => {p with absent := i :: p.absent}) =
+        {pre with absent := i :: pre.absent}.attach := by
+      funext p
+      simp [Path.attach]
+    rw [hy, hn, ← ih, ← jh]
+    simp only [Code.walk, pos, neg, List.contains_iff_mem]
+    by_cases h : pre.consistent <;> simp [h]
+
 def Code.supports (out : Sink) (c : Code) : List (List Nat) :=
-  ((c.paths out).filter Path.consistent).map fun p => p.present.eraseDups
+  (c.walk out {}).map fun p => p.present.eraseDups
+
+/-- Pruning inconsistent prefixes preserves order and duplicates before minimization. -/
+theorem supports_eq (c : Code) (out : Sink) :
+    c.supports out = ((c.paths out).filter Path.consistent).map (fun p => p.present.eraseDups) := by
+  have h := walk_eq c out {}
+  have empty : Path.attach {} = id := by funext p; simp [Path.attach]
+  simp [empty, Path.consistent] at h
+  simp [Code.supports, h]
+
+-- The order of first positive reads and the set of negative answers
+-- determine the remaining routes, even when raw paths differ.
+private def Code.report (out : Sink) (p : Path) (c : Code) :=
+  (c.walk out p).map fun r => r.present.eraseDups
+
+private theorem report_congr (c : Code) (out : Sink) (p q : Path)
+    (pos : p.present.reverse.eraseDups = q.present.reverse.eraseDups)
+    (neg : ∀ i, i ∈ p.absent ↔ i ∈ q.absent) :
+    c.report out p = c.report out q := by
+  induction c generalizing p q with
+  | ret r => by_cases h : r = out <;> simp [Code.report, Code.walk, Path.attach, pos, h]
+  | test i y n ih jh =>
+    have hp : i ∈ p.present ↔ i ∈ q.present := by
+      simpa [List.mem_eraseDups] using (show i ∈ p.present.reverse.eraseDups ↔
+        i ∈ q.present.reverse.eraseDups by rw [pos])
+    have h := ih {p with present := i :: p.present} {q with present := i :: q.present}
+      (by simp [List.eraseDups_append, List.cons_removeAll, pos, hp]) neg
+    have j := jh {p with absent := i :: p.absent} {q with absent := i :: q.absent}
+      pos (by simp [neg])
+    simp only [Code.report, Code.walk, List.map_append, List.contains_iff_mem, neg, hp] at h j ⊢
+    split <;> split <;> simp only [h, j]
+
+private theorem report_after (c : Code) (out : Sink) (p : Path) (i : Nat) (b : Bool)
+    (pos : i ∈ p.present ↔ b = true) (neg : i ∈ p.absent ↔ b = false) :
+    (c.after i b).report out p = c.report out p := by
+  induction c generalizing p with
+  | ret => rfl
+  | test j y n ih jh =>
+    by_cases h : i = j
+    · subst j
+      cases b
+      · have eq := report_congr n out p {p with absent := i :: p.absent} rfl
+          (by
+            intro j
+            by_cases h : j = i <;> simp [h, neg])
+        simpa [Code.report, Code.after, Code.walk, pos, neg] using eq
+      · have eq := report_congr y out p {p with present := i :: p.present}
+          (by simp [List.eraseDups_append, List.cons_removeAll, pos]) (by simp)
+        simpa [Code.report, Code.after, Code.walk, pos, neg] using eq
+    · have hy := ih {p with present := j :: p.present} (by simp [h, pos]) neg
+      have hn := jh {p with absent := j :: p.absent} pos (by simp [h, neg])
+      simp only [Code.report, Code.after, ite_eq_right h, Code.walk, List.map_append] at hy hn ⊢
+      split <;> split <;> simp only [hy, hn]
+
+-- A continuation can be specialized as soon as it agrees on every
+-- consistent extension of the current prefix.
+private theorem bind_report (g : Guard) (k l : Bool → Code) (out : Sink) (p : Path)
+    (agree : ∀ b q, p.present ⊆ q.present → p.absent ⊆ q.absent → q.consistent →
+      (k b).report out q = (l b).report out q) :
+    p.consistent → (g.bind k).report out p = (g.expand l).report out p := by
+  induction g generalizing k p with
+  | ret b => exact agree b p (by simp) (by simp)
+  | test i y n ih jh =>
+    have hy := ih (fun b => (k b).after i true) {p with present := i :: p.present} (by
+      intro b q ps ns ok
+      obtain ⟨mem, sub⟩ := List.cons_subset.mp ps
+      have hn : i ∉ q.absent := by simpa using (List.all_eq_true.mp ok i mem)
+      rw [report_after _ _ _ _ _ (by simp [mem]) (by simp [hn]), agree b q sub ns ok])
+    have hn := jh (fun b => (k b).after i false) {p with absent := i :: p.absent} (by
+      intro b q ps ns ok
+      obtain ⟨mem, sub⟩ := List.cons_subset.mp ns
+      have hp : i ∉ q.present := by
+        intro has
+        have := List.all_eq_true.mp ok i has
+        simp [mem] at this
+      rw [report_after _ _ _ _ _ (by simp [hp]) (by simp [mem]), agree b q ps sub ok])
+    intro ok
+    replace hy := fun h : i ∉ p.absent => hy (by simp [Path.consistent, h] at ok ⊢; exact ok)
+    replace hn := fun h : i ∉ p.present => hn (by
+      simp [Path.consistent, List.all_eq_true] at ok ⊢
+      intro j hj
+      exact ⟨by rintro rfl; contradiction, ok j hj⟩)
+    simp only [Guard.bind, Guard.expand, Code.report, Code.walk, List.map_append,
+      List.contains_iff_mem] at hy hn ⊢
+    congr 1
+    · split
+      · rfl
+      · exact hy (by assumption)
+    · split
+      · rfl
+      · exact hn (by assumption)
+
+/-- Specialization also preserves the order of release obstacles. -/
+theorem Guard.bind_supports (g : Guard) (k : Bool → Code) (out : Sink) :
+    (g.bind k).supports out = (g.expand k).supports out :=
+  bind_report g k k out {} (by intros; rfl) rfl
 
 def Permitted (rs : List (List Nat)) (g : Grants) := ∃ r ∈ rs, Holds g r
 def May (c : Code) (out : Sink) (issued : Grants) :=
@@ -107,6 +285,7 @@ def May (c : Code) (out : Sink) (issued : Grants) :=
 
 theorem supports_exact (c : Code) (out : Sink) (g : Grants) :
     Permitted (c.supports out) g ↔ May c out g := by
+  rw [supports_eq]
   have eq := (interval c out (fun _ => false) g).symm
   simp [Below] at eq
   change _ ↔ ∃ d, (∀ i, d i = true → g i = true) ∧ c.eval d = out
@@ -255,6 +434,222 @@ theorem inventory_exact (entries : List (Nat × Code)) {kind : LoanAuthority.Kin
 def Code.sites : Code → List Nat
   | .ret _ => []
   | .test i a b => i :: (a.sites ++ b.sites)
+
+/-- Every path reads fresh sites, extending the prefix independently on each branch. -/
+def Code.ReadOnce (seen : Nat → Prop) : Code → Prop
+  | .ret _ => True
+  | .test i y n =>
+    ¬seen i ∧ y.ReadOnce (fun j => j = i ∨ seen j) ∧ n.ReadOnce (fun j => j = i ∨ seen j)
+
+def Guard.ReadOnce (seen : Nat → Prop) : Guard → Prop
+  | .ret _ => True
+  | .test i y n =>
+    ¬seen i ∧ y.ReadOnce (fun j => j = i ∨ seen j) ∧ n.ReadOnce (fun j => j = i ∨ seen j)
+
+private theorem after_readOnce (c : Code) (i : Nat) (b : Bool) {seen : Nat → Prop}
+    (h : c.ReadOnce seen) : (c.after i b).ReadOnce (fun j => j = i ∨ seen j) := by
+  induction c generalizing seen with
+  | ret => trivial
+  | test j y n ih jh =>
+    obtain ⟨fresh, hy, hn⟩ := h
+    by_cases e : i = j
+    · subst j
+      cases b <;> simp [Code.after, hy, hn]
+    · have swap : (fun a => a = j ∨ a = i ∨ seen a) = (fun a => a = i ∨ a = j ∨ seen a) :=
+        funext fun _ => propext or_left_comm
+      simp only [Code.after, ite_eq_right e, Code.ReadOnce, swap]
+      exact ⟨fun h => h.elim (Ne.symm e) fresh, ih hy, jh hn⟩
+
+theorem Guard.bind_readOnce (g : Guard) (k : Bool → Code) {seen : Nat → Prop}
+    (hg : g.ReadOnce seen) (hk : ∀ b, (k b).ReadOnce seen) :
+    (g.bind k).ReadOnce seen := by
+  induction g generalizing k seen with
+  | ret b => exact hk b
+  | test i y n ih jh =>
+    obtain ⟨fresh, hy, hn⟩ := hg
+    exact ⟨fresh, ih _ hy (fun b => after_readOnce _ i true (hk b)),
+      jh _ hn (fun b => after_readOnce _ i false (hk b))⟩
+
+private theorem path_fresh (c : Code) {seen : Nat → Prop} (h : c.ReadOnce seen) (out : Sink) :
+    ∀ p ∈ c.paths out, p.consistent ∧ p.present.eraseDups = p.present ∧
+      (∀ i ∈ p.present, ¬seen i) ∧ (∀ i ∈ p.absent, ¬seen i) := by
+  induction c generalizing seen with
+  | ret r => by_cases e : r = out <;> simp [Code.paths, Path.consistent, e]
+  | test i y n ih jh =>
+    obtain ⟨fresh, hy, hn⟩ := h
+    intro p hp
+    rcases List.mem_append.mp hp with pos | neg
+    · obtain ⟨q, mem, rfl⟩ := List.mem_map.mp pos
+      obtain ⟨ok, dedup, ps, ns⟩ := ih hy q mem
+      have absent : i ∉ q.absent := fun m => ns i m (.inl rfl)
+      have keep : (q.present.filter fun j => !j == i) = q.present :=
+        List.filter_eq_self.mpr fun j m => by simp [show j ≠ i from fun e => ps j m (.inl e)]
+      simp [Path.consistent, List.all_eq_true] at ok
+      simp [Path.consistent, List.all_eq_true, absent, List.eraseDups_cons, keep, dedup, fresh]
+      exact ⟨ok, fun j m h => ps j m (.inr h), fun j m h => ns j m (.inr h)⟩
+    · obtain ⟨q, mem, rfl⟩ := List.mem_map.mp neg
+      obtain ⟨ok, dedup, ps, ns⟩ := jh hn q mem
+      simp [Path.consistent, List.all_eq_true] at ok
+      simp [Path.consistent, List.all_eq_true, dedup, fresh]
+      exact ⟨fun j m => ⟨fun e => ps j m (.inl e), ok j m⟩,
+        fun j m h => ps j m (.inr h), fun j m h => ns j m (.inr h)⟩
+
+/-- Route extraction can visit both children without a second grant environment. -/
+theorem Code.supports_readOnce (c : Code) {seen : Nat → Prop} (h : c.ReadOnce seen) (out : Sink) :
+    c.supports out = (c.paths out).map Path.present := by
+  rw [supports_eq, List.filter_eq_self.mpr (fun p m => (path_fresh c h out p m).1)]
+  exact List.map_congr_left fun p m => (path_fresh c h out p m).2.1
+
+/-- A shared test records the read for replay and names its successor once. -/
+inductive SharedCode where
+  | ret (out : Sink)
+  | test (site : Nat) (yes no : SharedCode)
+  | shared (site : Nat) (next : SharedCode)
+
+namespace SharedCode
+
+def expand : SharedCode → Code
+  | .ret r => .ret r
+  | .test i y n => .test i y.expand n.expand
+  | .shared i k => .test i k.expand k.expand
+
+-- The children can agree after removing tests that only one of them reads.
+private def join (i : Nat) (y n : Code) : Code :=
+  if y = n then n else .test i y n
+
+private theorem eval_join (i : Nat) (y n : Code) (d : Grants) :
+    (join i y n).eval d = if d i then y.eval d else n.eval d := by
+  unfold join
+  split <;> simp_all [Code.eval]
+
+def compact : SharedCode → Code
+  | .ret r => .ret r
+  | .test i y n => join i y.compact n.compact
+  | .shared _ k => k.compact
+
+theorem eval_compact (s : SharedCode) (d : Grants) :
+    s.compact.eval d = s.expand.eval d := by
+  induction s <;> simp_all [compact, expand, Code.eval, eval_join]
+
+-- A suffix may follow many different lists of earlier tests. Compute
+-- which sites it reads independently of the path used to reach it.
+-- Each bit names one of the issuer's densely numbered sites.
+private def sites : SharedCode → Nat
+  | .ret _ => 0
+  | .test i y n => 2^i ||| y.sites ||| n.sites
+  | .shared i k => 2^i ||| k.sites
+
+private def noRepeats : SharedCode → Bool
+  | .ret _ => true
+  | .test i y n => !y.sites.testBit i && !n.sites.testBit i && y.noRepeats && n.noRepeats
+  | .shared i k => !k.sites.testBit i && k.noRepeats
+
+def fresh (seen : List Nat) (s : SharedCode) : Bool :=
+  s.noRepeats && seen.all fun i => !s.sites.testBit i
+
+private theorem readOnce_iff (s : SharedCode) (seen : Nat → Prop) :
+    s.expand.ReadOnce seen ↔ s.noRepeats = true ∧ ∀ j, seen j → s.sites.testBit j = false := by
+  have absent (i : Nat) : (∀ j, seen j → ¬i = j) ↔ ¬seen i :=
+    ⟨fun h a => h i a rfl, fun h _ a e => h (e.symm ▸ a)⟩
+  induction s generalizing seen with
+  | ret => simp [expand, Code.ReadOnce, noRepeats, sites]
+  | test i y n ih jh =>
+    simp [expand, Code.ReadOnce, noRepeats, sites, ih, jh, Nat.testBit_or, Nat.testBit_two_pow,
+      or_imp, forall_and, absent, and_assoc, and_left_comm, and_comm]
+  | shared i k ih =>
+    simp [expand, Code.ReadOnce, noRepeats, sites, ih, Nat.testBit_or, Nat.testBit_two_pow,
+      or_imp, forall_and, absent, and_assoc, and_left_comm, and_comm]
+
+theorem fresh_iff (s : SharedCode) (seen : List Nat) :
+    s.fresh seen = true ↔ s.expand.ReadOnce (fun i => i ∈ seen) := by
+  simp [fresh, readOnce_iff, List.all_eq_true]
+
+theorem fresh_expand (s : SharedCode) (seen : List Nat) (h : s.fresh seen = true) :
+    s.expand.ReadOnce (fun i => i ∈ seen) := (s.fresh_iff seen).mp h
+
+private theorem readOnce (s : SharedCode) {seen kept : Nat → Prop}
+    (h : s.expand.ReadOnce seen) (sub : ∀ i, kept i → seen i) : s.compact.ReadOnce kept := by
+  induction s generalizing seen kept with
+  | ret => trivial
+  | test i y n ih jh =>
+    obtain ⟨fresh, hy, hn⟩ := h
+    rw [compact, join]
+    split
+    · exact jh hn fun j hj => .inr (sub j hj)
+    exact ⟨fun hi => fresh (sub i hi), ih hy (fun j => Or.imp_right (sub j)),
+      jh hn (fun j => Or.imp_right (sub j))⟩
+  | shared i k ih =>
+    obtain ⟨_, hk, _⟩ := h
+    exact ih hk (fun j hj => .inr (sub j hj))
+
+-- Every route inserted into an arbitrary suffix remains covered,
+-- even when a smaller route replaces it.
+private theorem covered {r : List Nat} {rs : List (List Nat)}
+    (mem : r ∈ rs) (tail : List (List Nat)) : ∃ s ∈ rs.foldr insert tail, s ⊆ r := by
+  let g := fun i => decide (i ∈ r)
+  have h : Permitted (rs.foldr insert tail) g := by
+    induction rs with
+    | nil => simp at mem
+    | cons a rs ih =>
+      rw [List.foldr_cons, insert_exact]
+      rcases List.mem_cons.mp mem with e | m
+      · subst a
+        exact .inl (fun i hi => decide_eq_true hi)
+      · exact .inr (ih m)
+  obtain ⟨s, hs, ok⟩ := h
+  exact ⟨s, hs, fun i hi => of_decide_eq_true (ok i hi)⟩
+
+private theorem absorb (xs rs : List (List Nat))
+    (h : ∀ x ∈ xs, ∃ r ∈ rs, r ⊆ x) : xs.foldr insert rs = rs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.foldr_cons, ih (fun y m => h y (List.mem_cons_of_mem _ m))]
+    obtain ⟨r, mr, sub⟩ := h x List.mem_cons_self
+    exact ite_eq_left (List.any_eq_true.mpr ⟨r, mr, decide_eq_true sub⟩)
+
+-- A shared test has the same continuation in either context. The negative
+-- branch is folded first. Every positive route adds one unnecessary site.
+private def collect (c : Code) (out : Sink) (pre : List Nat) (tail : List (List Nat)) :=
+  ((c.paths out).map fun p => pre ++ p.present).foldr insert tail
+
+private theorem collect_test (i : Nat) (y n : Code) (out : Sink) (pre tail) :
+    collect (.test i y n) out pre tail =
+      collect y out (pre ++ [i]) (collect n out pre tail) := by
+  simp [collect, Code.paths, List.foldr_append, Function.comp_def]
+
+private theorem collect_shared (i : Nat) (k : Code) (out : Sink) (pre tail) :
+    collect (.test i k k) out pre tail = collect k out pre tail := by
+  rw [collect_test]
+  apply absorb
+  intro r hr
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hr
+  obtain ⟨t, ht, sub⟩ := covered
+    (List.mem_map_of_mem (f := fun q : Path => pre ++ q.present) hp) tail
+  refine ⟨t, ht, fun j hj => ?_⟩
+  simp only [List.mem_append, List.mem_singleton]
+  exact (List.mem_append.mp (sub hj)).imp_left Or.inl
+
+private theorem collect_compact (s : SharedCode) (out : Sink) (pre tail) :
+    collect s.compact out pre tail = collect s.expand out pre tail := by
+  induction s generalizing pre tail with
+  | ret => rfl
+  | test i y n ih jh =>
+    rw [compact, expand, collect_test, ← jh, ← ih, ← collect_test, join]
+    split
+    · rename_i eq
+      rw [eq, collect_shared]
+    · rfl
+  | shared i k ih => rw [compact, expand, collect_shared, ih]
+
+/-- Ordered equality preserves the first obstacle, including in a larger issuer. -/
+theorem basis_compact (s : SharedCode) {seen : Nat → Prop} (h : s.expand.ReadOnce seen)
+    (out : Sink) : s.compact.basis out = s.expand.basis out := by
+  rw [Code.basis, Code.basis, Code.supports_readOnce _ (s.readOnce h fun _ => id),
+    Code.supports_readOnce _ h]
+  simpa [collect, minimal] using collect_compact s out [] []
+
+end SharedCode
 
 theorem eval_congr (c : Code) {a b : Grants} (eq : ∀ i ∈ c.sites, a i = b i) :
     c.eval a = c.eval b := by

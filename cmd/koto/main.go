@@ -12,20 +12,32 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"code.hybscloud.com/koto"
 	"code.hybscloud.com/koto/internal/gogen"
 	"code.hybscloud.com/koto/internal/lang"
+	"code.hybscloud.com/koto/internal/paths"
 	"code.hybscloud.com/koto/internal/verify"
 )
+
+// A first proof can require a full build and audit of the embedded Lean library.
+const defaultProofTimeout = 30 * time.Minute
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "koto:", err)
 		os.Exit(1)
 	}
+}
+
+func reportf(format string, args ...any) error {
+	_, err := fmt.Printf(format, args...)
+	return err
 }
 
 func readInput(path string) ([]byte, error) {
@@ -61,32 +73,8 @@ func readProgramInputs(path, from, routes string) (current, companion []byte, er
 	return current, companion, err
 }
 
-func readEndpoint(path string, data []byte) (lang.Endpoint, error) {
-	if path == "-" {
-		return lang.ReadEndpointStream(data)
-	}
-	return lang.ReadEndpoint(path, data)
-}
-
-// A recurring role uses the same image format but supplies its own graph.
-func readProgram(path string, data []byte) (lang.Endpoint, *lang.Role, error) {
-	role, err := lang.ReadRole(path, data)
-	if err != nil {
-		return lang.Endpoint{}, nil, err
-	}
-	if role == nil {
-		endpoint, err := readEndpoint(path, data)
-		return endpoint, nil, err
-	}
-	endpoint := lang.Endpoint{Program: role.Program, Source: role.Source}
-	if role.Image {
-		endpoint.Image = role.Code
-	}
-	return endpoint, role, nil
-}
-
-// These commands reserve string flags for paths. A flag.Func validates its
-// argument during parsing and has no stored value to inspect here.
+// Empty string flags must not silently select another operation. A flag.Func
+// validates its argument during parsing and has no stored value to inspect here.
 func parsePathFlags(flags *flag.FlagSet, args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -94,10 +82,37 @@ func parsePathFlags(flags *flag.FlagSet, args []string) error {
 	var err error
 	flags.Visit(func(f *flag.Flag) {
 		if value, ok := f.Value.(flag.Getter); ok && err == nil && value.Get() == "" {
-			err = fmt.Errorf("-%s requires a nonempty path", f.Name)
+			kind := "path"
+			switch f.Name {
+			case "role", "package", "transport":
+				kind = "name"
+			}
+			err = fmt.Errorf("-%s requires a nonempty %s", f.Name, kind)
 		}
 	})
 	return err
+}
+
+// A target must name executable source even when its bytes match the proof.
+func checkTargetName(path string) error {
+	name := filepath.Base(path)
+	switch filepath.Ext(name) {
+	case ".go":
+		// The concrete host check also tests membership in the active build.
+		first := rune(name[0])
+		if first == '.' || first == '_' {
+			return fmt.Errorf("Go ignores %q because the filename starts with %q", path, first)
+		}
+		// Go's package loader restricts only the first byte when it is ASCII.
+		if first <= unicode.MaxASCII && !unicode.IsLetter(first) && !unicode.IsDigit(first) {
+			return fmt.Errorf("Go rejects %q because the filename starts with %q\n  Start the filename with a letter or digit", path, first)
+		}
+	case ".ts":
+		if strings.Contains(name, ".d.") {
+			return fmt.Errorf("TypeScript treats %q as a declaration file\n  Choose a .ts filename without %q", path, ".d.")
+		}
+	}
+	return nil
 }
 
 func run(args []string) error {
@@ -111,12 +126,12 @@ func run(args []string) error {
 		case 2:
 			args = []string{args[1], "-h"}
 		default:
-			return fmt.Errorf("usage: koto help [guide|fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|handoff|link]")
+			return fmt.Errorf("usage: koto help [guide|fmt|doctor|infer|ir|relocate|refine|specialize|check|compile|trace|handoff|link]")
 		}
 	}
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Print(rootHelp)
-		return nil
+		_, err := io.WriteString(os.Stdout, rootHelp)
+		return err
 	}
 	if args[0] == "guide" {
 		if len(args) == 1 {
@@ -144,9 +159,6 @@ func run(args []string) error {
 	if args[0] == "doctor" {
 		return doctor(args[1:])
 	}
-	if args[0] == "target" {
-		return projectTarget(args[1:])
-	}
 	if args[0] == "relocate" {
 		return relocateEndpoint(args[1:])
 	}
@@ -156,20 +168,23 @@ func run(args []string) error {
 	if args[0] == "specialize" {
 		return specializePure(args[1:])
 	}
-	if args[0] != "ir" && args[0] != "check" && args[0] != "compile" && args[0] != "verify" && args[0] != "trace" {
+	if args[0] != "ir" && args[0] != "check" && args[0] != "compile" && args[0] != "trace" {
 		return fmt.Errorf("unknown command %q; run 'koto help' for usage", args[0])
 	}
 	command := args[0]
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	var bindingPath, host, output, events, admission, issuer, replacement, retryPolicy, traceProof, updates string
-	var jsonOutput, checkIR bool
+	var bindingPath, host, output, target, against, events, admission, issuer, replacement, retryPolicy, edit, traceProof, updates string
+	var jsonOutput, checkIR, compact, portable bool
+	var maxSilent *uint64
+	var utility utilityOptions
 	if command == "ir" {
+		flags.BoolVar(&compact, "compact", false, "share equivalent recurring addresses")
 		flags.StringVar(&output, "o", "", "portable .kir output with an adjacent Lean proof (required)")
 		flags.BoolVar(&checkIR, "check", false, "check the saved image and its proof against the input without rewriting them")
 	}
 	if command == "check" {
-		flags.BoolVar(&jsonOutput, "json", false, "report checked source, residual obligations, and proof identity as JSON")
+		flags.BoolVar(&jsonOutput, "json", false, "report checked source, remaining obligations, required Go signatures, and proof identity as JSON")
 	}
 	if command == "trace" {
 		flags.StringVar(&admission, "admission", "", "physical resource admission contract JSON")
@@ -177,44 +192,40 @@ func run(args []string) error {
 		flags.StringVar(&replacement, "next-issuer", "", "replacement Go issuer for the same incarnation")
 		flags.StringVar(&traceProof, "proof", "", "write the checked execution certificate to a .lean file")
 		flags.StringVar(&retryPolicy, "retry-policy", "", "check a candidate worker policy at the recorded cutover and retry budget")
+		flags.StringVar(&edit, "edit", "", "check whether the proposed `body.koto` can reuse the current instruction")
 		flags.StringVar(&events, "events", "", "reported execution trace JSON (required)")
 		flags.StringVar(&updates, "updates", "", "derive protocol report updates for a finite population and symbol budgets")
 	}
-	if command == "compile" || command == "verify" {
-		flags.StringVar(&bindingPath, "binding", "", "concrete host binding JSON (required)")
-		flags.StringVar(&host, "host", "", "existing Go host package directory (required)")
+	if command == "compile" || command == "check" {
+		utility.register(flags)
+		flags.Func("max-silent", "maximum consecutive internal reductions in a recurring role", func(value string) error {
+			n, err := strconv.ParseUint(value, 10, 64)
+			if err != nil {
+				return fmt.Errorf("expected a nonnegative integer")
+			}
+			maxSilent = &n
+			return nil
+		})
+		flags.BoolVar(&portable, "portable", false, "project a Go endpoint without its embedded Go host")
+		flags.StringVar(&against, "against", "", "require a reference service's laws and initial state in the proof")
+		flags.StringVar(&bindingPath, "binding", "", "concrete Go host binding JSON")
+		flags.StringVar(&host, "host", "", "Go host package directory")
 		if command == "compile" {
-			flags.StringVar(&output, "o", "", "Go output file inside the host package (required)")
+			flags.StringVar(&target, "target", "", "go (default), cpp, cs, ts or wasm")
+			flags.StringVar(&output, "o", "", "output file (default source_koto plus the target extension)")
 		} else {
-			flags.StringVar(&output, "target", "", "existing Go artifact inside the host package (required)")
+			flags.StringVar(&output, "target", "", "recheck a generated artifact and its evidence without writing")
 		}
 	}
-	timeout := flags.Duration("timeout", 2*time.Minute, "compilation and proof-checking timeout")
+	timeout := flags.Duration("timeout", defaultProofTimeout, "compilation and proof-checking timeout")
 	if err := parsePathFlags(flags, args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Printf("Usage: koto %s [flags] source.koto | endpoint.kir | -\n\n", command)
-			if command == "ir" {
-				fmt.Println("Export a checked endpoint graph and a standalone Lean replay, or recheck the saved pair.")
-				fmt.Println("Use the same .kir path for input and output to write only the proof.")
-			} else if command == "check" {
-				fmt.Println("Check source typing and residual obligations with Lean.")
-			} else if command == "verify" {
-				fmt.Println("Recheck saved Go, Lean, and evidence artifacts against current inputs.")
-			} else if command == "trace" {
-				fmt.Println("Check a reported source execution and resource-loan trace with Lean.")
-			} else {
-				fmt.Println("Check a concrete Go host and emit Go, a Lean certificate, and evidence JSON.")
-			}
-			fmt.Println("Use '-' to read endpoint source or a portable endpoint image from standard input.")
-			fmt.Println("\nFlags:")
-			flags.SetOutput(os.Stdout)
-			flags.PrintDefaults()
-			return nil
+			return printHelp(flags, endpointHelp(command))
 		}
 		return fmt.Errorf("%s: %w; run 'koto %s -h' for usage", command, err, command)
 	}
 	if flags.NArg() != 1 {
-		return fmt.Errorf("%s requires one endpoint file or '-' after all flags", command)
+		return fmt.Errorf("%s requires one input file or '-' after all flags", command)
 	}
 	if *timeout <= 0 {
 		return fmt.Errorf("timeout must be positive")
@@ -222,53 +233,183 @@ func run(args []string) error {
 	if command == "ir" && filepath.Ext(output) != ".kir" {
 		return fmt.Errorf("ir requires -o with a .kir output path")
 	}
-	if command == "compile" && (bindingPath == "" || host == "" || output == "") {
-		return fmt.Errorf("compile requires -binding, -host, and -o")
-	}
-	if command == "verify" && (bindingPath == "" || host == "" || output == "") {
-		return fmt.Errorf("verify requires -binding, -host, and -target")
-	}
-	if command == "trace" && events == "" {
-		return fmt.Errorf("trace requires -events")
-	}
 	sourcePath := flags.Arg(0)
-	data, err := readInput(sourcePath)
+	if against != "" && filepath.Ext(against) != ".koto" {
+		return fmt.Errorf("-against requires a .koto reference service")
+	}
+	replay := command == "check" && output != ""
+	if replay && jsonOutput {
+		return fmt.Errorf("-json is for source checks, omit -target")
+	}
+	if command == "check" && !replay && (bindingPath != "" || host != "") {
+		return fmt.Errorf("check requires -target to recheck a Go host binding")
+	}
+	defaultOutput := command == "compile" && output == ""
+	if command == "compile" {
+		var err error
+		output, err = compileOutput(sourcePath, output, target, host)
+		if err != nil {
+			return err
+		}
+	}
+	artifactRequested := command == "compile" || replay
+	if artifactRequested {
+		if err := checkTargetName(output); err != nil {
+			return err
+		}
+		if (bindingPath == "") != (host == "") {
+			return fmt.Errorf("supply -binding and -host together")
+		}
+	}
+	if portable && (host != "" || filepath.Ext(output) != ".go") {
+		return fmt.Errorf("-portable requires a Go target without -binding or -host")
+	}
+	utilityOnly, err := utility.requireImage(flags, output)
+	if err != nil {
+		return err
+	}
+	if command == "trace" {
+		if events == "" {
+			return fmt.Errorf("trace requires -events")
+		}
+		if traceProof != "" && filepath.Ext(traceProof) != ".lean" {
+			return fmt.Errorf("-proof requires a .lean file")
+		}
+	}
+	data, companion, err := readProgramInputs(sourcePath, utility.from, utility.routes)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	if port, err := lang.ReadProtocol(sourcePath, data); err != nil {
-		return err
-	} else if port != nil {
-		if command == "trace" {
-			if admission != "" || issuer != "" || replacement != "" || retryPolicy != "" {
-				return fmt.Errorf("protocol traces take the loan and worker history in -events")
+	if artifactRequested {
+		if lang.IsUtilityImage(sourcePath, data) {
+			if maxSilent != nil {
+				return fmt.Errorf("-max-silent requires a recurring role")
 			}
-			return tracePort(ctx, port, data, sourcePath, events, updates, traceProof)
+			if host != "" || against != "" || portable {
+				return fmt.Errorf("utility images do not accept host or service options")
+			}
+			return utility.project(ctx, sourcePath, output, data, companion, replay)
 		}
-		return runPort(ctx, port, command, sourcePath, output, host, bindingPath, data, checkIR, jsonOutput)
+		if utility.block != "" {
+			return fmt.Errorf("-block requires a koto/roles/1 role body")
+		}
+		if utilityOnly {
+			return fmt.Errorf("-bind and -fuel require a utility image")
+		}
+	}
+	port, err := lang.ReadProtocol(sourcePath, data)
+	if err != nil {
+		return err
+	}
+	if port != nil && command == "trace" {
+		if edit != "" {
+			return fmt.Errorf("-edit requires a finite endpoint")
+		}
+		if admission != "" || issuer != "" || replacement != "" || retryPolicy != "" {
+			return fmt.Errorf("protocol traces take the loan and worker history in -events")
+		}
+		return tracePort(ctx, port, data, sourcePath, events, updates, traceProof)
 	}
 	if updates != "" {
 		return fmt.Errorf("-updates requires a protocol")
 	}
 	if command == "ir" {
-		return exportIR(ctx, sourcePath, output, data, checkIR)
+		if port == nil {
+			return exportIR(ctx, sourcePath, output, data, checkIR, compact)
+		}
+		if compact {
+			return fmt.Errorf("-compact requires a recurring role")
+		}
 	}
-	endpoint, role, err := readProgram(sourcePath, data)
-	if err != nil {
-		return err
+	var endpoint lang.Endpoint
+	var role *lang.Role
+	if port == nil {
+		endpoint, role, err = lang.ReadProgram(sourcePath, data)
+		if err != nil {
+			return err
+		}
+	}
+	if maxSilent != nil {
+		if role == nil {
+			return fmt.Errorf("-max-silent requires a recurring role")
+		}
+		if uint64(role.MaxSilent) > *maxSilent {
+			return fmt.Errorf("role %s exceeds -max-silent %d (minimum %d)\n  %s", role.Name, *maxSilent, role.MaxSilent, role.SilentExample())
+		}
+	}
+	if against != "" {
+		if role == nil || role.Contract == nil {
+			return fmt.Errorf("-against requires a service")
+		}
+		reference, err := os.ReadFile(against)
+		if err != nil {
+			return err
+		}
+		required, err := lang.ReadRole(against, reference)
+		if err != nil {
+			return err
+		}
+		role, err = role.WithContract(required)
+		if err != nil {
+			return err
+		}
+	}
+	if artifactRequested {
+		embedded := endpoint.GoHost != nil || port != nil && port.GoHost != nil
+		if host == "" && !portable && embedded && filepath.Ext(output) == ".go" {
+			if sourcePath == "-" {
+				return fmt.Errorf("Go blocks on stdin require -binding and -host")
+			}
+			host = parentDir(sourcePath)
+		}
+		if host == "" {
+			certificate, description, err := endpointProjection(port, endpoint, role, data)
+			if err != nil {
+				return err
+			}
+			return emitProjection(ctx, proofEntry(role), certificate, description, [][]byte{data}, output, replay, sourcePath, against)
+		}
+		host, err = paths.Resolve(host)
+		if err != nil {
+			return err
+		}
+		if bindingPath == "" {
+			bindingPath = filepath.Join(host, "host.json")
+		}
+		bindingPath = namedInput(bindingPath)
+		output, err = paths.Entry(output)
+		if err != nil {
+			return err
+		}
+		if filepath.Dir(output) != host || filepath.Ext(output) != ".go" || strings.HasSuffix(output, "_test.go") {
+			return fmt.Errorf("target must be a non-test Go file directly inside the host package")
+		}
+		if defaultOutput {
+			if err := checkRecordedPair(output); err != nil {
+				return fmt.Errorf("%w\n  Restore the previous build, or back up your edits and choose -o explicitly to replace it", err)
+			}
+		}
+	}
+	if port != nil {
+		return runPort(ctx, port, command, sourcePath, output, host, bindingPath, data, checkIR, jsonOutput)
 	}
 	if command == "trace" {
 		if role != nil {
-			return fmt.Errorf("trace requires a finite endpoint, got recurring role %s", role.Name)
+			if edit != "" {
+				return fmt.Errorf("-edit requires a finite endpoint")
+			}
+			if admission != "" || issuer != "" || replacement != "" || retryPolicy != "" {
+				return fmt.Errorf("admission, issuer and retry policy flags require a sequence or branch trace")
+			}
+			return traceRole(ctx, role, data, sourcePath, events, traceProof)
 		}
-		return checkTrace(ctx, endpoint, data, sourcePath, events, admission, issuer, replacement, retryPolicy, traceProof)
+		return checkTrace(ctx, endpoint, data, sourcePath, events, admission, issuer, replacement, retryPolicy, edit, traceProof)
 	}
 	program := endpoint.Program
 	var tree *lang.Tree
 	var out lang.BranchResult
-	var residual lang.Residual
 	var graph []lang.Instruction
 	var image []byte
 	if endpoint.Image != nil {
@@ -276,22 +417,17 @@ func run(args []string) error {
 	}
 	if role != nil {
 		graph, out.Type = role.Code, lang.Unit
-	} else if image != nil || program.Extended() {
-		tree, out, err = endpoint.Elaborate()
-		if err != nil {
-			return err
-		}
-		residual = out.Residual
-		graph = endpoint.Graph(tree)
 	} else {
-		residual, err = lang.Check(program)
+		tree, out, err = endpoint.Check()
 		if err != nil {
 			return err
 		}
+		graph = endpoint.Graph(tree)
 	}
-	if command == "check" {
+	residual := out.Residual
+	if command == "check" && !replay {
 		if role != nil {
-			return checkRole(ctx, sourcePath, data, role, image, jsonOutput)
+			return checkRole(ctx, sourcePath, data, role, image, jsonOutput, against)
 		}
 		var certificate string
 		count, unit := len(program.Actions), "actions"
@@ -311,35 +447,27 @@ func run(args []string) error {
 			}
 			return reportCheck(sourcePath, data, program, residual, proof)
 		}
-		fmt.Printf("checked %s: %d %s; %d residual resources; session present: %t\n", sourcePath, count, unit, len(residual.Resources), residual.HasSession)
-		return nil
-	}
-	dir, err := filepath.Abs(host)
-	if err != nil {
-		return err
-	}
-	target, err := filepath.Abs(output)
-	if err != nil {
-		return err
-	}
-	if filepath.Dir(target) != dir || filepath.Ext(target) != ".go" || strings.HasSuffix(target, "_test.go") {
-		return fmt.Errorf("target must be a non-test Go file directly inside the host package")
+		return reportf("checked %s: %d %s; %d residual resources; session present: %t\n%s",
+			sourcePath, count, unit, len(residual.Resources), residual.HasSession, hostNotice(program.GoHost))
 	}
 	bindingData, err := os.ReadFile(bindingPath)
 	if err != nil {
 		return err
 	}
-	binding, err := gogen.ReadBinding(bytes.NewReader(bindingData), program)
+	binding, err := gogen.ReadBinding(bytes.NewReader(bindingData), program, graph)
 	if err != nil {
 		return fmt.Errorf("binding %s: %w", bindingPath, err)
 	}
 	var code []byte
 	direct, straight := program.Direct(tree)
 	useDirect := role == nil && image == nil && straight
-	if command == "verify" {
-		code, err = os.ReadFile(target)
+	if replay {
+		code, err = os.ReadFile(output)
+		if err == nil {
+			code, err = binding.MachineCode(code)
+		}
 	} else if useDirect {
-		code, err = gogen.Generate(direct, binding)
+		code, err = gogen.GenerateDirect(direct, binding)
 	} else {
 		code, err = gogen.GenerateGraph(program, binding, out.Type, graph)
 	}
@@ -359,8 +487,8 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		if (role != nil || image != nil) && !lang.SameGraph(graph, recovered) {
-			return fmt.Errorf("Go target differs from the supplied IR graph")
+		if !lang.SameGraph(graph, recovered) {
+			return fmt.Errorf("Go target differs from the checked endpoint graph")
 		}
 		if role != nil {
 			certificate = role.Certificate(recovered, role.Image, false)
@@ -369,45 +497,53 @@ func run(args []string) error {
 		}
 		count, unit = len(recovered), "graph instructions"
 	} else {
-		actions, err := gogen.Recognize(code, program, binding)
+		actions, err := gogen.RecognizeDirect(code, program, binding)
 		if err != nil {
 			return err
 		}
 		certificate, count = lang.Certificate(program, residual, actions), len(actions)
 	}
+	code, err = binding.WithHost(code)
+	if err != nil {
+		return err
+	}
 	var saved evidence
-	if command == "verify" {
-		stored, err := os.ReadFile(target + ".proof.lean")
+	if replay {
+		stored, err := os.ReadFile(output + ".proof.lean")
 		if err != nil {
 			return err
 		}
 		if string(stored) != certificate {
 			return fmt.Errorf("certificate does not match the canonical source/target claim")
 		}
-		saved, err = readEvidence(target + ".json")
+		saved, err = readEvidence(output + ".json")
 		if err != nil {
 			return err
 		}
 	}
-	typed, err := gogen.CheckHost(ctx, dir, target, code, binding)
+	typed, err := gogen.CheckHost(ctx, host, output, code, binding)
 	if err != nil {
 		return err
 	}
 	record := currentEvidence(data, bindingData, code, typed, residual)
 	if role != nil {
 		record.Format = "koto/role-go/1"
-		record.Guarantees = append(roleChecks(), "direct Go graph recovered from the artifact", "concrete Go host signatures")
+		record.Guarantees = append(roleChecks(role), "direct Go graph recovered from the artifact", "concrete Go host signatures")
 		record.Assumptions = append(record.Assumptions, roleAssumption)
 	} else if graph != nil {
 		record.Format = "koto/F_branch/3"
 		record.Guarantees = []string{"all-arm source typing and uniform residuals", "checked surface specialization", "recovered control graph represents the specialized source", "same-reply surface execution and exact returned values", "abstract machine preservation and returned type/residual", "conditional polling bound by maximum path length", "direct Go control skeleton", "concrete Go host signatures"}
+		if program.HasDelimitedControl() {
+			record.Guarantees = append(record.Guarantees, frameCheck)
+		}
 		record.Assumptions = append(record.Assumptions, "source parser and direct surface encoding correspondence")
 		if image != nil {
 			record.Format = "koto/ir-go/1"
-			record.Guarantees = append(record.Guarantees, "all supplied graph addresses reachable", "independent Lean replay of the IR input")
 		}
+		record.Guarantees = appendLayoutChecks(record.Guarantees, graph, image != nil)
 	}
-	if command == "verify" {
+	record.recordGoBlock()
+	if replay {
 		record.Proof, err = verify.Identity(certificate)
 		if err != nil {
 			return err
@@ -416,27 +552,25 @@ func run(args []string) error {
 			return err
 		}
 	}
-	record.Proof, err = verify.CheckImage(ctx, certificate, image)
+	record.Proof, err = proofEntry(role).CheckImage(ctx, certificate, image)
 	if err != nil {
 		return err
 	}
-	if command == "verify" {
+	if replay {
 		if err := saved.matches(record); err != nil {
 			return err
 		}
-		fmt.Printf("verified %s: %d %s; current artifacts, Lean, and Go checks passed\n", target, count, unit)
-		return nil
+		return reportf("verified %s: %d %s; current artifacts, Lean, and Go checks passed\n", output, count, unit)
 	}
 	metadata, err := record.bytes()
 	if err != nil {
 		return err
 	}
-	files := []artifact{{target, code}, {target + ".proof.lean", []byte(certificate)}, {target + ".json", metadata}}
-	if err := writeArtifacts(files, sourcePath, bindingPath); err != nil {
+	files := []artifact{{output, code}, {output + ".proof.lean", []byte(certificate)}, {output + ".json", metadata}}
+	if err := writeArtifacts(files, sourcePath, bindingPath, against); err != nil {
 		return err
 	}
-	fmt.Printf("compiled %s: %d %s; Lean and Go checks passed\n", target, count, unit)
-	return nil
+	return reportf("compiled %s: %d %s; Lean and Go checks passed\n", output, count, unit)
 }
 
 func graphCertificate(e lang.Endpoint, t *lang.Tree, out lang.BranchResult, code []lang.Instruction) string {
@@ -446,72 +580,20 @@ func graphCertificate(e lang.Endpoint, t *lang.Tree, out lang.BranchResult, code
 	return lang.BranchCertificate(e.Program, t, out, code)
 }
 
-const rootHelp = `Koto checks finite endpoints and recurring roles and compiles them for servers and clients.
-
-Usage:
-  koto fmt [-w | -check] source.koto
-  koto fmt [-check] -
-  koto doctor [-json] [-timeout duration]
-  koto ir [-check] -o endpoint.kir [flags] source.koto | endpoint.kir | -
-  koto target [-check] [-fuel steps] [-block stem|period|round|resume [-from old.kir|-routes policy.json]] -o file.{go,hpp,cs,ts,wasm} source.koto | program.kir | -
-  koto target [-check] [-fuel steps] [-block stem|period|round|resume] -bind module.wasm [-phase n|-routes policy.json] -o bindings.json utility.kir | -
-  koto relocate [-check [-host-report target.go.json]] [-history] -o resume.json OLD NEW
-  koto relocate [-check] -pc address -o change.lean OLD NEW
-       OLD and NEW each accept a .koto source or .kir image. Use - for one input on stdin.
-  koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go
-  koto refine -o proof.lean quic-vote|quic-vote-end vote_end.go vote.go
-  koto refine -o proof.lean websocket-text receiver.go [declarations.go ...]
-  koto refine -o proof.lean urex stream_backend.go cqe_extended_unix.go cqe_flags_unix.go io_uring_linux.go [backend.go]
-  koto refine -layout ranges.json -o proof.lean issuer original.go [revised.go ...]
-  koto check [flags] source.koto
-  koto compile -binding host.json -host directory -o target.go [flags] source.koto
-  koto verify -binding host.json -host directory -target target.go [flags] source.koto
-  koto trace -events trace.json [flags] source.koto
-  koto handoff [-proof path.lean] [-monitor path.go] [-timeout duration] handoff.json
-  koto link [flags] network.json
-  koto link -protocol -role NAME -transport framed|stream -o main.go [-check] network.json
-  koto infer 'expression'
-  koto specialize [-check] [-prefix|-cycle|-growth [-from old.kir|-routes policy.json [-from-routes old.json]]|-profile] [-fuel steps] -o result.json program.kir | -
-  koto guide
-  koto help [guide|fmt|doctor|infer|ir|target|relocate|refine|specialize|check|compile|verify|trace|handoff|link]
-
-Commands:
-  guide    Print the packaged guide and host runtime setup.
-  fmt      Format source with comments preserved; no Lean installation required.
-  doctor   Diagnose installed Go and pinned Lean/Lake without building proofs.
-  ir       Export or recheck a portable endpoint graph and its independently replayable Lean proof.
-  target   Project endpoint source, a checked graph, or a completed pure utility to a native target.
-  relocate Derive a table of certified resume addresses or check one live address.
-  refine   Extract a supported Go decision procedure and check its protocol or host contract.
-  specialize  Certify a pure utility or derive a role schedule.
-  check    Check source typing and residual obligations with Lean.
-  compile  Check a concrete host and emit Go, a Lean certificate, and evidence JSON.
-  verify   Recheck saved artifacts and evidence against current source and host inputs.
-  trace    Check a reported execution prefix and resource loans with Lean.
-  handoff  Derive a minimum message between workers from retained protocol views.
-  infer    Infer a principal scheme for a closed data constructor expression.
-  link     Derive and check a joint execution of wired endpoint sources.
-
-For ir, check, compile, verify and trace, pass a .koto file, a .kir endpoint
-image, or '-' to read either format from standard input.
-Use link -discover policy.json to check a pair across changing rosters.
-Add -applied log.json to check a handoff or a change of publication rules and list enabled changes.
-Add -receipts N to derive the smallest shared reply for a rollout with at most N grouped keys.
-Recurring roles support fmt, check, ir, target, compile, verify, relocate and link -repeat.
-Use link -repeat -fifo or link -repeat -placements for bounded queues between roles.
-Use link -repeat -pool budget.json for optimal admission under a shared slot budget.
-Add -local to emit one instruction per role bit instead of the full graph.
-Link manifests may select either finite endpoint format. Put flags before the source path.
-Use 'koto <command> -h' for flags.
-`
-
 type artifact struct {
 	path string
 	data []byte
 }
 
-// Compare saved artifacts with the trusted projection without running or replacing them.
 func checkArtifacts(files []artifact) error {
+	if err := compareArtifacts(files); err != nil {
+		return err
+	}
+	return reportf("verified %s\n", files[0].path)
+}
+
+// Compare saved artifacts without running or replacing them.
+func compareArtifacts(files []artifact) error {
 	for _, file := range files {
 		saved, err := os.ReadFile(file.path)
 		if err != nil {
@@ -521,11 +603,31 @@ func checkArtifacts(files []artifact) error {
 			return fmt.Errorf("%s differs from the checked projection", file.path)
 		}
 	}
-	fmt.Printf("verified %s\n", files[0].path)
 	return nil
 }
 
-// Compare file identities so aliases and redirected input work like named files.
+// Only readInput treats "-" as stdin. Keep files opened by name distinct
+// when comparing them with the destinations of a command.
+func namedInput(path string) string {
+	if path == "-" {
+		return "./-"
+	}
+	return path
+}
+
+// A manifest and every path resolved from it name files, never stdin.
+func writeManifestArtifacts(files []artifact, inputs []string) error {
+	if slices.Contains(inputs, "-") {
+		inputs = slices.Clone(inputs)
+		for i, name := range inputs {
+			inputs[i] = namedInput(name)
+		}
+	}
+	return writeArtifacts(files, inputs...)
+}
+
+// Renaming onto a pipe would remove it without writing to its reader.
+// Check the destination kind before comparing it with named or redirected inputs.
 func matchingInput(output string, inputs ...string) (string, error) {
 	dest, err := os.Stat(output)
 	if errors.Is(err, os.ErrNotExist) {
@@ -533,6 +635,12 @@ func matchingInput(output string, inputs ...string) (string, error) {
 	}
 	if err != nil {
 		return "", err
+	}
+	if dest.IsDir() {
+		return "", fmt.Errorf("output %q is a directory", output)
+	}
+	if !dest.Mode().IsRegular() {
+		return "", fmt.Errorf("output %q is not a regular file", output)
 	}
 	for _, path := range inputs {
 		if path == "" {
@@ -554,6 +662,16 @@ func matchingInput(output string, inputs ...string) (string, error) {
 	return "", nil
 }
 
+// Split without cleaning so the filesystem traverses the same directory
+// as the original path. An empty directory would send CreateTemp to TMPDIR.
+func parentDir(path string) string {
+	dir, _ := filepath.Split(path)
+	if dir == "" {
+		return "."
+	}
+	return dir
+}
+
 // Prepare all files before replacement. Validation failure never writes output;
 // filesystem failures are reported, including a partial rename if one occurs.
 func writeArtifacts(files []artifact, inputs ...string) error {
@@ -573,7 +691,7 @@ func writeArtifacts(files []artifact, inputs ...string) error {
 		}
 	}()
 	for _, file := range files {
-		tmp, err := os.CreateTemp(filepath.Dir(file.path), ".koto-output-*")
+		tmp, err := os.CreateTemp(parentDir(file.path), ".koto-output-*")
 		if err != nil {
 			return err
 		}

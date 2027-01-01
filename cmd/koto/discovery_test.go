@@ -38,8 +38,17 @@ func TestDiscoveryPortablePair(t *testing.T) {
 		t.Fatal(err)
 	}
 	save("visitor.koto", visitor)
-	pair := save("pair.json", []byte(`{"format":"koto/link/1","roles":[
-		{"name":"G","source":"echo.kir"},{"name":"P","source":"visitor.koto"}]}`))
+	// The command opens current/../pair.json through the link. The relative
+	// sources use the lexical directory of that argument, which is work.
+	if err := os.MkdirAll(filepath.Join(work, "season", "round"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("season", "round"), filepath.Join(work, "current")); err != nil {
+		t.Fatal(err)
+	}
+	save("season/pair.json", []byte(`{"format":"koto/link/1","roles":[
+		{"name":"G","source":"echo.kir"},{"name":"P","source":"roles/../visitor.koto"}]}`))
+	pair := filepath.Join(work, "current") + "/../pair.json"
 	const menu = `{"format":"koto/discovery/1","request":"P","accepts":["A"],
 		"kinds":[{"name":"A","leave":"retire","accepts":["B"]},
 		{"name":"B","leave":"retire","accepts":["G"]},
@@ -57,7 +66,7 @@ func TestDiscoveryPortablePair(t *testing.T) {
 	if err != nil {
 		t.Fatalf("portable pair: %v\n%s", err, out)
 	}
-	report, cert, err := link.PrepareDiscovery(pair, policy, "")
+	report, cert, err := link.PrepareDiscovery(t.Context(), pair, policy, "", link.ReceiptOptions{})
 	if err != nil || cert != string(out) || !strings.Contains(cert, "theorem imageRun0") {
 		t.Fatalf("export different from replayed proof: %v", err)
 	}
@@ -69,7 +78,7 @@ func TestDiscoveryPortablePair(t *testing.T) {
 	}
 	for _, suffix := range []string{"}", `,"events":[]}`} {
 		input := save("minimal.json", []byte(menu+suffix))
-		r, _, err := link.PrepareDiscovery(pair, input, "")
+		r, _, err := link.PrepareDiscovery(t.Context(), pair, input, "", link.ReceiptOptions{})
 		if err != nil || r.Policy.Forced || (r.Current != nil) != (suffix != "}") || (r.Current != nil && !r.Current.Forced) {
 			t.Fatalf("event prefix %s: %+v %v", suffix, r, err)
 		}
@@ -113,7 +122,7 @@ func TestDiscovery(t *testing.T) {
 				len(result.Messages) != 2 || result.Proof.InputsSHA256 == "" {
 				t.Fatalf("unexpected report %s", out)
 			}
-			_, cert, err := link.PrepareDiscovery(pair, input, "")
+			_, cert, err := link.PrepareDiscovery(t.Context(), pair, input, "", link.ReceiptOptions{})
 			if err != nil || result.Proof.CertificateSHA256 != verify.Digest([]byte(cert)) {
 				t.Fatalf("certificate mismatch: %v", err)
 			}
@@ -151,7 +160,7 @@ func TestDiscoveryHandoff(t *testing.T) {
 		d.Policy.Forced || d.Current == nil || !d.Current.Forced {
 		t.Fatalf("expected one departure before Cy: %s", data)
 	}
-	_, cert, err := link.PrepareDiscovery(pair, input, "")
+	_, cert, err := link.PrepareDiscovery(t.Context(), pair, input, "", link.ReceiptOptions{})
 	if err != nil || d.Proof.CertificateSHA256 != verify.Digest([]byte(cert)) {
 		t.Fatalf("plan proof: %v", err)
 	}
@@ -182,7 +191,7 @@ func TestHandoffSpare(t *testing.T) {
 	if err := os.WriteFile(input, []byte(policy), 0600); err != nil {
 		t.Fatal(err)
 	}
-	d, proof, err := link.PrepareDiscovery(pair, input, "")
+	d, proof, err := link.PrepareDiscovery(t.Context(), pair, input, "", link.ReceiptOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +211,7 @@ func TestHandoffSpare(t *testing.T) {
 		if err := os.WriteFile(input, []byte(bad), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := link.PrepareDiscovery(pair, input, ""); err == nil {
+		if _, _, err := link.PrepareDiscovery(t.Context(), pair, input, "", link.ReceiptOptions{}); err == nil {
 			t.Fatalf("accepted invalid batch: %s", bad)
 		}
 	}
@@ -211,7 +220,7 @@ func TestHandoffSpare(t *testing.T) {
 func TestDiscoveryApplied(t *testing.T) {
 	const dir = "../../examples/gallery/"
 	const pair, input = dir + "pair.json", dir + "handoff.json"
-	d, plan, err := link.PrepareDiscovery(pair, input, "")
+	d, plan, err := link.PrepareDiscovery(t.Context(), pair, input, "", link.ReceiptOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +228,7 @@ func TestDiscoveryApplied(t *testing.T) {
 	digest := verify.Digest([]byte(plan))
 	save := func(events string) []byte {
 		t.Helper()
-		raw := []byte(`{"format":"koto/applied/1","plan_sha256":"` + digest + `","events":` + events + `}`)
+		raw := []byte(`{"format":"koto/applied/1","Plan_SHA256":"` + digest + `","events":` + events + `}`)
 		if err := os.WriteFile(log, raw, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -244,12 +253,12 @@ func TestDiscoveryApplied(t *testing.T) {
 		{"[" + wait + "," + strings.Replace(join, "Glass", "Music", 1) + "]", "pending change"},
 	} {
 		save(tc.events)
-		if _, _, err := link.PrepareDiscovery(pair, input, log); err == nil || !strings.Contains(err.Error(), tc.problem) {
+		if _, _, err := link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{}); err == nil || !strings.Contains(err.Error(), tc.problem) {
 			t.Fatalf("log %s: expected %q, got %v", tc.events, tc.problem, err)
 		}
 	}
 	save("[]")
-	empty, _, err := link.PrepareDiscovery(pair, input, log)
+	empty, _, err := link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{})
 	if err != nil || empty.Applied == nil || empty.Applied.Remaining != 3 || !slices.Equal(empty.Current.Roster, empty.Applied.Roster) {
 		t.Fatalf("empty log changed the roster: %+v, %v", empty.Applied, err)
 	}
@@ -257,7 +266,7 @@ func TestDiscoveryApplied(t *testing.T) {
 		peak.Alternative.First != "Lantern" || len(peak.Roster) != 3 {
 		t.Fatalf("missing counterexample before either departure: %+v", peak)
 	}
-	if _, _, err := link.PrepareDiscovery(pair, dir+"open.json", log); err == nil || !strings.Contains(err.Error(), "requires a handoff") {
+	if _, _, err := link.PrepareDiscovery(t.Context(), pair, dir+"open.json", log, link.ReceiptOptions{}); err == nil || !strings.Contains(err.Error(), "requires a handoff") {
 		t.Fatalf("log without handoff: %v", err)
 	}
 	// Either departure leaves two changes pending. Only the selected
@@ -297,7 +306,7 @@ func TestDiscoveryApplied(t *testing.T) {
 		}
 	}
 	raw := save("[" + wait + "," + join + "]")
-	r, cert, err := link.PrepareDiscovery(pair, input, log)
+	r, cert, err := link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +377,7 @@ func TestDiscoveryApplied(t *testing.T) {
 	// The digest of a previous replay cannot stand in for the installed plan.
 	digest = verify.Digest([]byte(cert))
 	save("[]")
-	if _, _, err := link.PrepareDiscovery(pair, input, log); err == nil || !strings.Contains(err.Error(), "plan_sha256") {
+	if _, _, err := link.PrepareDiscovery(t.Context(), pair, input, log, link.ReceiptOptions{}); err == nil || !strings.Contains(err.Error(), "plan_sha256") {
 		t.Fatalf("expected rejection of a different plan: %v", err)
 	}
 }

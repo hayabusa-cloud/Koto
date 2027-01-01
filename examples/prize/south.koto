@@ -1,0 +1,7 @@
+role Prize {
+  type Bids = (north: Bool, south: Bool);
+  type Award = (north: Bool, south: Bool);
+  type Turn = (award: Award, rest: Bool);
+  fn decide(rest: Bool, b: Bids): Turn = Turn(Award(!rest && b.north && !b.south, !rest && b.south), !rest && b.north && b.south);
+  serve(false, decide);
+}

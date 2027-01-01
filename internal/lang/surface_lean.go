@@ -113,7 +113,11 @@ func (p Program) leanLexicalSurface(joins bool) string {
 	if joins {
 		elaborator = "JoinSelection"
 	}
-	return fmt.Sprintf("((Koto.%s.elaborate %s %s).get (by decide))", elaborator, p.leanInputs(), p.leanLexicalTerm())
+	inputs, term := p.leanInputs(), p.leanLexicalTerm()
+	if p.hasControl() {
+		term = fmt.Sprintf("(Koto.Delimited.admitted %s %s (by decide)).val", inputs, term)
+	}
+	return fmt.Sprintf("((Koto.%s.elaborate %s %s).get (by decide))", elaborator, inputs, term)
 }
 
 func (p Program) leanInputs() string {
@@ -159,7 +163,26 @@ func (p Program) leanLexicalTerm() string {
 			}
 			b.WriteByte(' ')
 		}
-		if j := source.join; j != nil {
+		if c := source.control; c != nil {
+			fmt.Fprintf(&b, "(.%s %s ", c.kind, LeanName(c.bind))
+			switch c.kind {
+			case "reset":
+				body(c.body)
+			case "shift":
+				hole := c.hole.root().kind
+				if hole == "" {
+					hole = Unit // unconstrained, never resumed
+				}
+				fmt.Fprintf(&b, "%s .%s ", LeanName(c.name), strings.ToLower(string(hole)))
+				body(c.body)
+			case "resume":
+				fmt.Fprintf(&b, "%s ", LeanName(c.name))
+				writeLeanExpr(&b, c.arg)
+			}
+			b.WriteByte(' ')
+			body(c.next)
+			b.WriteByte(')')
+		} else if j := source.join; j != nil {
 			b.WriteString("(.join ")
 			writeLeanExpr(&b, j.condition)
 			b.WriteString(" [")

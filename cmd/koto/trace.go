@@ -4,11 +4,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/refine"
@@ -16,31 +17,45 @@ import (
 	"code.hybscloud.com/koto/internal/verify"
 )
 
-func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, sourcePath, path, admission, issuer, replacement, policyPath, proofPath string) error {
-	if proofPath != "" && filepath.Ext(proofPath) != ".lean" {
-		return fmt.Errorf("-proof requires a .lean file")
+// Start with the endpoint and record each file as it is read so saving a
+// certificate cannot replace any of the inputs needed to replay it.
+type traceInputs []string
+
+func (inputs *traceInputs) read(path string) ([]byte, error) {
+	if path == "" {
+		return nil, nil
 	}
-	data, err := os.ReadFile(path)
+	path = namedInput(path)
+	*inputs = append(*inputs, path)
+	return os.ReadFile(path)
+}
+
+func (inputs traceInputs) writeProof(path, certificate string) error {
+	if path == "" {
+		return nil
+	}
+	return writeArtifacts([]artifact{{path, []byte(certificate)}}, inputs...)
+}
+
+func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, sourcePath, path, admission, issuer, replacement, policyPath, editPath, proofPath string) error {
+	inputs := traceInputs{sourcePath}
+	data, err := inputs.read(path)
 	if err != nil {
 		return err
 	}
-	var contract []byte
-	if admission != "" {
-		contract, err = os.ReadFile(admission)
-		if err != nil {
-			return err
-		}
+	options := trace.Options{EditPath: editPath}
+	if options.Admission, err = inputs.read(admission); err != nil {
+		return err
 	}
 	if issuer == "" && replacement != "" {
 		return fmt.Errorf("-next-issuer requires -issuer")
 	}
-	var sources []*refine.Issuer
 	var sourceDigests []string
 	for _, file := range []string{issuer, replacement} {
 		if file == "" {
 			continue
 		}
-		raw, err := os.ReadFile(file)
+		raw, err := inputs.read(file)
 		if err != nil {
 			return err
 		}
@@ -48,18 +63,25 @@ func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, sour
 		if err != nil {
 			return fmt.Errorf("issuer %s: %w", file, err)
 		}
-		sources = append(sources, model)
+		options.Issuers = append(options.Issuers, model)
 		sourceDigests = append(sourceDigests, verify.Digest(raw))
 	}
-	var policy []byte
-	if policyPath != "" {
-		policy, err = os.ReadFile(policyPath)
-		if err != nil {
-			return err
-		}
+	if options.RetryPolicy, err = inputs.read(policyPath); err != nil {
+		return err
 	}
-	result, err := trace.CheckHandoff(endpoint, data, contract, sources, policy)
+	if options.Edit, err = inputs.read(editPath); err != nil {
+		return err
+	}
+	result, err := trace.Check(endpoint, data, options)
 	if err != nil {
+		switch {
+		case errors.Is(err, trace.ErrEditSyntax):
+			return err
+		case errors.Is(err, trace.ErrRetryPolicy):
+			return fmt.Errorf("%s: %w", policyPath, err)
+		case errors.Is(err, trace.ErrAdmissionBinding):
+			return fmt.Errorf("%s: %w", cmp.Or(admission, issuer), err)
+		}
 		return fmt.Errorf("trace %s: %w", path, err)
 	}
 	var image []byte
@@ -67,9 +89,18 @@ func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, sour
 		image = source
 	}
 	var proof verify.Evidence
-	var decision json.RawMessage
-	if policy != nil {
-		decision, proof, err = verify.RenderRetryPolicy(ctx, result.Certificate, image, policy)
+	var decisions struct {
+		Edit        json.RawMessage `json:"edit,omitempty"`
+		RetryPolicy json.RawMessage `json:"retry_policy,omitempty"`
+	}
+	if options.Edit != nil {
+		var rendered []byte
+		rendered, proof, err = verify.RenderEdit(ctx, result.Certificate, image, options.Edit, options.RetryPolicy)
+		if err == nil {
+			err = json.Unmarshal(rendered, &decisions)
+		}
+	} else if options.RetryPolicy != nil {
+		decisions.RetryPolicy, proof, err = verify.RenderRetryPolicy(ctx, result.Certificate, image, options.RetryPolicy)
 	} else {
 		proof, err = verify.CheckImage(ctx, result.Certificate, image)
 	}
@@ -84,6 +115,8 @@ func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, sour
 		TraceSHA256     string          `json:"trace_sha256"`
 		PolicySHA256    string          `json:"retry_policy_sha256,omitempty"`
 		RetryPolicy     json.RawMessage `json:"retry_policy,omitempty"`
+		EditSHA256      string          `json:"edit_sha256,omitempty"`
+		Edit            json.RawMessage `json:"edit,omitempty"`
 		Proof           verify.Evidence `json:"proof"`
 		Execution       trace.Result    `json:"execution"`
 		Assumptions     []string        `json:"assumptions"`
@@ -98,8 +131,12 @@ func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, sour
 			"single serialized owner; host behavior and trace encoding refine the stated models",
 		},
 	}
-	if policy != nil {
-		record.PolicySHA256, record.RetryPolicy = verify.Digest(policy), decision
+	if options.RetryPolicy != nil {
+		record.PolicySHA256, record.RetryPolicy = verify.Digest(options.RetryPolicy), decisions.RetryPolicy
+	}
+	if options.Edit != nil {
+		record.EditSHA256, record.Edit = verify.Digest(options.Edit), decisions.Edit
+		record.Assumptions = append(record.Assumptions, "edit comparisons allow all branch-model replies and host events; hypothetical completions provide no settlement evidence")
 	}
 	if result.Fragment == "F_branch" {
 		record.Format = "koto/execution/2"
@@ -111,10 +148,10 @@ func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, sour
 		)
 	}
 	if result.Admission != nil {
-		if contract != nil {
-			record.AdmissionSHA256 = verify.Digest(contract)
+		if options.Admission != nil {
+			record.AdmissionSHA256 = verify.Digest(options.Admission)
 		}
-		if len(sources) == 0 {
+		if len(options.Issuers) == 0 {
 			record.Assumptions = append(record.Assumptions, "the independent binding covers every route to this resource incarnation and each request has its authentic class")
 		} else {
 			record.Assumptions = append(record.Assumptions,
@@ -134,13 +171,58 @@ func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, sour
 			"worker tickets are authentic and never reused",
 		)
 	}
-	if proofPath != "" {
-		files := []artifact{{proofPath, []byte(result.Certificate)}}
-		if err := writeArtifacts(files, sourcePath, path, admission, issuer, replacement, policyPath); err != nil {
-			return err
-		}
+	if err := inputs.writeProof(proofPath, result.Certificate); err != nil {
+		return err
 	}
-	encoder := json.NewEncoder(os.Stdout)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(record)
+	return writeJSON(record)
+}
+
+func traceRole(ctx context.Context, role *lang.Role, source []byte, path, events, proofPath string) error {
+	inputs := traceInputs{path}
+	data, err := inputs.read(events)
+	if err != nil {
+		return err
+	}
+	result, err := trace.CheckRole(role, data)
+	if err != nil {
+		return fmt.Errorf("trace %s: %w", events, err)
+	}
+	proof, err := verify.CheckImageSource(ctx, result.Certificate, source, data)
+	if err != nil {
+		return fmt.Errorf("trace %s: %w", events, err)
+	}
+	if err := inputs.writeProof(proofPath, result.Certificate); err != nil {
+		return err
+	}
+	report := "the host reports every poll and receive value, all loans and every relevant completion in owner order"
+	if result.Inventory != nil {
+		report = "the host reports every poll, receive value and relevant completion in owner order"
+	}
+	assumptions := []string{
+		"the recording starts at the role entry with no live requests",
+		report,
+		"request keys identify physical operations without reuse and the original owner stays reachable through settlement",
+	}
+	if result.Inventory != nil {
+		assumptions = append(assumptions,
+			"busy readings cover all physical uses at entry and after each event in the owner's history",
+			"each request borrows a fixed set until its terminal completion",
+			"blockers use all possible loans for this recording, including ambiguous assignments")
+	}
+	if result.ServiceSpan != nil {
+		assumptions = append(assumptions,
+			"each side preserves local order and both record the same committed releases",
+			"service_span counts unit steps with concurrent private work and joint releases, excluding external waits")
+	}
+	if result.Frame != nil {
+		assumptions = append(assumptions, "each committed send borrows the declared number of blocks and the dedicated counter counts exactly their physical returns")
+	}
+	return writeJSON(struct {
+		Format       string           `json:"format"`
+		SourceSHA256 string           `json:"source_sha256"`
+		TraceSHA256  string           `json:"trace_sha256"`
+		Proof        verify.Evidence  `json:"proof"`
+		Execution    trace.RoleResult `json:"execution"`
+		Assumptions  []string         `json:"assumptions"`
+	}{"koto/role-trace/1", verify.Digest(source), verify.Digest(data), proof, result, assumptions})
 }

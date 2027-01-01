@@ -213,6 +213,60 @@ private theorem same {g} (eq : ∀ i ∈ reports h, g i = f i) :
     apply and_congr_right'
     exact forall_congr' fun j => forall_congr' fun s => by rw [eq j s]
 
+/-- In one message class the occupied sends form a prefix. Positions
+    refer to the original history, even when a report is reassigned. -/
+def FreeSuffix (xs : List Nat) (k : Nat) (s : Stock) :=
+  ∀ (i : Nat) (hi : i < xs.length), s xs[i] ↔ k ≤ i
+
+/-- Looking at just the first free send suffices, including for a
+    displaced report whose cutoff precedes the end of the history. -/
+theorem first_free_iff {xs : List Nat} {k : Nat} {s : Stock}
+    (ordered : xs.Pairwise (· < ·)) (free : FreeSuffix xs k s) (r : Nat) :
+    (∃ x, xs[k]? = some x ∧ x < r) ↔ ∃ x ∈ xs, s x ∧ x < r := by
+  constructor
+  · rintro ⟨x,hit,before⟩
+    obtain ⟨hk,rfl⟩ := List.getElem?_eq_some_iff.mp hit
+    exact ⟨_,List.getElem_mem hk,(free k hk).mpr (Nat.le_refl _),before⟩
+  · rintro ⟨x,mem,live,before⟩
+    obtain ⟨i,hit⟩ := List.mem_iff_getElem?.mp mem
+    obtain ⟨hi,rfl⟩ := List.getElem?_eq_some_iff.mp hit
+    have le := (free i hi).mp live
+    have hk := Nat.lt_of_le_of_lt le hi
+    refine ⟨_,List.getElem?_eq_getElem hk,?_⟩
+    rcases Nat.eq_or_lt_of_le le with rfl | lt
+    · exact before
+    · exact Nat.lt_trans (List.pairwise_iff_getElem.mp ordered k i hk hi lt) before
+
+theorem advance_free {xs : List Nat} {k x : Nat} {s : Stock}
+    (ordered : xs.Pairwise (· < ·)) (free : FreeSuffix xs k s) (hit : xs[k]? = some x) :
+    FreeSuffix xs (k+1) (fun y => s y ∧ y ≠ x) := by
+  obtain ⟨hk,rfl⟩ := List.getElem?_eq_some_iff.mp hit
+  intro i hi
+  simp only [free i hi]
+  constructor
+  · rintro ⟨le,ne⟩
+    rcases Nat.eq_or_lt_of_le le with rfl | lt
+    · exact False.elim (ne rfl)
+    · exact lt
+  · intro lt
+    exact ⟨Nat.le_of_lt lt,Ne.symm (Nat.ne_of_lt
+      (List.pairwise_iff_getElem.mp ordered k i hk hi lt))⟩
+
+/-- A direct match spends exactly one free send and keeps every prior pair. -/
+theorem match_free {x a : Nat} {ms : List Nat} (m : Matches h f)
+    (live : alive h f x) (sent : h[x]? = some (.send a)) (allowed : a ∈ ms) :
+    let pay := fun i => if i = h.length then x else f i
+    Matches (h ++ [.retire ms]) pay ∧
+      alive (h ++ [.retire ms]) pay = fun y => alive h f y ∧ y ≠ x := by
+  intro pay
+  have now : pay h.length = x := by simp [pay]
+  obtain ⟨old,stock⟩ := same h f (g := pay) fun i hi => by
+    simp [pay,Nat.ne_of_lt (index h hi)]
+  constructor
+  · rw [spent,now,stock]
+    exact ⟨old.mpr m,live,a,allowed,sent⟩
+  · rw [alive_take,now,stock]
+
 theorem to_matching {s} (p : Run h s) :
     ∃ f, Matches h f ∧ alive h f = s := by
   induction p with
@@ -222,14 +276,7 @@ theorem to_matching {s} (p : Run h s) :
     exact ⟨g,(issued h g a).mpr m,alive_send h g a m⟩
   | @take h s _ x a ms live sent allowed ih =>
     obtain ⟨g,m,rfl⟩ := ih
-    let pay := fun i => if i = h.length then x else g i
-    have now : pay h.length = x := by simp [pay]
-    obtain ⟨old,stock⟩ := same h g (g := pay) fun i hi => by
-      simp [pay,Nat.ne_of_lt (index h hi)]
-    refine ⟨pay,(spent h pay ms).mpr ?_,?_⟩
-    · rw [now,stock]
-      exact ⟨old.mpr m,live,a,allowed,sent⟩
-    · rw [alive_take,now,stock]
+    exact ⟨_,match_free h g m live sent allowed⟩
 
 theorem of_matching (m : Matches h f) : Run h (alive h f) := by
   suffices ∀ l : History, Matches l.reverse f → Run l.reverse (alive l.reverse f) from

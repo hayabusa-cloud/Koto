@@ -5,12 +5,14 @@ package main_test
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/verify"
 )
 
@@ -30,7 +32,7 @@ func TestPenaltyKickCLI(t *testing.T) {
 	for _, args := range [][]string{
 		{"link", filepath.Join(example, "round.json")},
 		{"ir", "-o", image, filepath.Join(example, "referee.koto")},
-		{"target", "-o", target, image},
+		{"compile", "-o", target, image},
 	} {
 		if out, err := proofCommand(t, binary, args...).CombinedOutput(); err != nil {
 			t.Fatalf("koto %v: %v\n%s", args, err, out)
@@ -74,17 +76,17 @@ func TestTargetSourceAndImage(t *testing.T) {
 	direct := filepath.Join(dir, "direct.ts")
 	portable := filepath.Join(dir, "vote.kir")
 	exported := filepath.Join(dir, "exported.ts")
-	run(nil, "target", "-o", direct, input)
-	run(source, "target", "-check", "-o", direct, "-")
+	run(nil, "compile", "-o", direct, input)
+	run(source, "check", "-target", direct, "-")
 	run(nil, "ir", "-o", portable, input)
-	run(nil, "target", "-o", exported, portable)
-	run(read(portable), "target", "-check", "-o", exported, "-")
+	run(nil, "compile", "-o", exported, portable)
+	run(read(portable), "check", "-target", exported, "-")
 	if !bytes.Equal(read(direct), read(exported)) {
 		t.Fatal("source projection changed the exported layout")
 	}
 	cert := string(read(direct + ".proof.lean"))
 	edited := bytes.Replace(source, []byte("選手"), []byte("審判"), 1)
-	if _, err := verify.RenderTarget(t.Context(), cert, edited, nil, ".ts"); err == nil || !strings.Contains(err.Error(), "source file differs") {
+	if _, err := verify.Main.RenderTarget(t.Context(), cert, [][]byte{edited}, ".ts"); err == nil || !strings.Contains(err.Error(), "source file differs") {
 		t.Fatalf("replaying the saved source proof with an edited comment: %v", err)
 	}
 }
@@ -92,7 +94,7 @@ func TestTargetSourceAndImage(t *testing.T) {
 func TestIREmbeddedSourceUTF8(t *testing.T) {
 	binary := cliBinary(t)
 	dir := t.TempDir()
-	const valid = `["koto/ir/1","// Player 🎮 �\nsession none; return ();",[["return",null]]]`
+	const valid = `["koto/ir/1","// Player 🎮 � \\ud800\nsession none; return ();",[["return",null]]]`
 	saved := filepath.Join(dir, "saved.kir")
 	export := proofCommand(t, binary, "ir", "-o", saved, "-")
 	export.Stdin = strings.NewReader(valid)
@@ -101,6 +103,24 @@ func TestIREmbeddedSourceUTF8(t *testing.T) {
 	}
 	if got, err := os.ReadFile(saved); err != nil || string(got) != valid {
 		t.Fatalf("export changed the supplied image: %q, %v", got, err)
+	}
+	// Replay the saved companion independently of the Go image reader.
+	proof, err := os.ReadFile(saved + ".proof.lean")
+	if err != nil {
+		t.Fatal(err)
+	}
+	escaped := strings.Replace(valid, "🎮 �", `\uD83C\udfAE \uFfFd`, 1)
+	if _, err := verify.CheckImage(t.Context(), string(proof), []byte(escaped)); err != nil {
+		t.Errorf("valid Unicode escapes: %v", err)
+	}
+	damaged := strings.Replace(valid, "�", `\ud800`, 1)
+	if _, err := verify.CheckImage(t.Context(), string(proof), []byte(damaged)); err == nil || !strings.Contains(err.Error(), "surrogate") {
+		t.Errorf("replay accepted a damaged source or failed for another reason: %v", err)
+	}
+	check := proofCommand(t, binary, "ir", "-check", "-o", saved, "-")
+	check.Stdin = strings.NewReader(damaged)
+	if out, err := check.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("surrogate")) {
+		t.Errorf("unpaired surrogate matched the saved image: %v\n%s", err, out)
 	}
 
 	invalid := strings.Replace(valid, "\uFFFD", "\xff", 1)
@@ -130,6 +150,62 @@ func TestIREmbeddedSourceUTF8(t *testing.T) {
 	}
 }
 
+func TestCompactRoleImage(t *testing.T) {
+	binary := cliBinary(t)
+	dir := t.TempDir()
+	run := func(want string, args ...string) {
+		t.Helper()
+		out, err := proofCommand(t, binary, args...).CombinedOutput()
+		if (err == nil) != (want == "") || !bytes.Contains(out, []byte(want)) {
+			t.Fatalf("%v: want %q, got %v\n%s", args, want, err, out)
+		}
+	}
+	read := func(path string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+
+	source := "../../examples/execution/round.koto"
+	full, err := lang.ReadRole(source, read(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(dir, "old.kir")
+	image := filepath.Join(dir, "round.kir")
+	original := lang.EncodeImage(full.Source, full.Code)
+	if err := os.WriteFile(old, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("expected the compact layout", "ir", "-compact", "-check", "-o", old, source)
+	run("would overwrite input", "ir", "-compact", "-o", old, old)
+	run("requires a recurring role", "ir", "-compact", "-o", image, "../../examples/branching/echo.koto")
+	run("", "ir", "-compact", "-o", image, old)
+	run("", "ir", "-compact", "-check", "-o", image, source)
+	run("", "ir", "-check", "-o", image, image)
+	data := read(image)
+	got, err := lang.ReadRole(image, data)
+	if err != nil || len(got.Code) != 6 || !bytes.Equal(original, read(old)) {
+		t.Fatalf("expected a shared close and release with the input intact: %v", err)
+	}
+	// Keep both tables and the source proof valid, but remove the evidence
+	// distinguishing target addresses. The kernel must reject this claim.
+	proof := string(read(image + ".proof.lean"))
+	bad := proof + "\nexample : Sharing.projection.check 0 = true := by decide +kernel\n"
+	if _, err := verify.CheckImage(t.Context(), bad, data); err == nil || !strings.Contains(err.Error(), "decide") {
+		t.Fatalf("expected Lean to reject insufficient separation evidence, got %v", err)
+	}
+
+	// Recheck pending replies and successor state under the service contract.
+	gate := "../../examples/framed/gate/gate.koto"
+	service := filepath.Join(dir, "gate.kir")
+	run("", "ir", "-compact", "-o", service, gate)
+	run("", "relocate", "-against", gate, "-o", filepath.Join(dir, "resume.json"), gate, service)
+}
+
 func TestIRPreservesInput(t *testing.T) {
 	binary := cliBinary(t)
 	dir := t.TempDir()
@@ -144,6 +220,7 @@ func TestIRPreservesInput(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			checkImageSuffix(t, binary, data)
 			data = append([]byte("\r\n "), data...)
 			image := filepath.Join(t.TempDir(), "draft.kir")
 			if err := os.WriteFile(image, data, 0600); err != nil {
@@ -173,6 +250,37 @@ func TestIRPreservesInput(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A stream can be positioned at a valid image inside a larger file.
+// Never install a proof for just the suffix beside the whole file.
+func checkImageSuffix(t *testing.T, binary string, image []byte) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "stream.kir")
+	const header = "next image\n"
+	if err := os.WriteFile(path, append([]byte(header), image...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	proof := path + ".proof.lean"
+	if err := os.WriteFile(proof, []byte("previous"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	if _, err := in.Seek(int64(len(header)), io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	cmd := proofCommand(t, binary, "ir", "-o", path, "-")
+	cmd.Stdin = in
+	if out, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("would overwrite input")) {
+		t.Errorf("in-place export of a suffix: %v\n%s", err, out)
+	}
+	if data, err := os.ReadFile(proof); err != nil || string(data) != "previous" {
+		t.Errorf("changed the previous proof: %v", err)
 	}
 }
 

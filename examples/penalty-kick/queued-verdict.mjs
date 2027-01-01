@@ -30,7 +30,7 @@ for (const name of ["referee", "striker", "keeper", "practice"]) {
   const source = name === "practice" ? "practice.koto" : sources[name];
   const image = `${name}.kir`;
   koto("ir", "-o", image, resolve(example, source));
-  koto("target", "-o", `${name}.wasm`, image);
+  koto("compile", "-o", `${name}.wasm`, image);
   const {instance} = await WebAssembly.instantiate(readFileSync(`${name}.wasm`));
   images[image] = instance.exports;
 }

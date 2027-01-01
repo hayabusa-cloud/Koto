@@ -175,11 +175,6 @@ func readRank(body []ast.Stmt, result bool) (*lang.Word, []ast.Stmt, bool) {
 	return w, body, w != nil && len(env) == 0
 }
 
-func literal(e ast.Expr, n int) bool {
-	x, ok := e.(*ast.BasicLit)
-	return ok && x.Kind == token.INT && x.Value == strconv.Itoa(n)
-}
-
 func natural(e ast.Expr) (uint32, bool) {
 	x, ok := e.(*ast.BasicLit)
 	if !ok || x.Kind != token.INT {

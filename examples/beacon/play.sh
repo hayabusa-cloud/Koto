@@ -21,7 +21,7 @@ cd "$work/beacon"
 timeout=${KOTO_PROOF_TIMEOUT:-8m}
 "$koto" ir -timeout "$timeout" -o referee.kir referee.koto
 "$koto" compile -timeout "$timeout" -binding host.json -host . -o referee.go referee.kir
-"$koto" verify -timeout "$timeout" -binding host.json -host . -target referee.go referee.kir
+"$koto" check -timeout "$timeout" -binding host.json -host . -target referee.go referee.kir
 go test -mod=vendor -count=1 -v .
-"$koto" target -timeout "$timeout" -o referee.wasm referee.kir
+"$koto" compile -timeout "$timeout" -o referee.wasm referee.kir
 node "$here/compare.mjs"

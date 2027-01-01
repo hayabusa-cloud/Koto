@@ -44,6 +44,64 @@ func TestFormat(t *testing.T) {
 	}
 }
 
+func TestFormatGoComments(t *testing.T) {
+	const raw = "`first\n  //line raw.go:44\nlast`"
+	for _, tc := range []struct{ name, code, want string }{
+		{
+			"type documentation",
+			"  //Host owns the connection.\n  type Host struct{}",
+			"\n  // Host owns the connection.\n  type Host struct{}",
+		},
+		{
+			"documented method with directive",
+			"type Host struct{}\n  // Close reports its location.\n  //go:noinline\n  func (*Host) Close() {}",
+			"\n  // Close reports its location.\n  //\n  //go:noinline\n  func (*Host) Close() {}",
+		},
+		{
+			"active",
+			"func location() {\n//line play.go:222\nprintln(" + raw + ")\n}",
+			"\n//line play.go:222\n    println(" + raw + ")",
+		},
+		{
+			"ordinary",
+			"import (\"strings\"; \"fmt\")\n  //line spec:abc\nvar n int",
+			"\n  //line spec:abc\n",
+		},
+		{
+			"same spelling",
+			"func location() {\n//line play.go:4:1\nf()\n  //line play.go:4:1\ng()\n}",
+			"\n//line play.go:4:1\n    f()\n    //line play.go:4:1\n    g()",
+		},
+		{
+			"block",
+			"func location() {\n  /*\n  //line comment.go:3\n  */\n  println(1)\n}",
+			"//line comment.go:3",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := []byte("session none; return ();\ngo {\n" + tc.code + "\n}")
+			got, err := lang.Format("room.koto", source)
+			if err != nil || !bytes.Contains(got, []byte(tc.want)) {
+				t.Fatalf("format: %v\n%s", err, got)
+			}
+			checkFormatting(t, source, got)
+		})
+	}
+}
+
+func TestLineCommentAfterGoBrace(t *testing.T) {
+	// A comment immediately after the opening brace cannot be in column one.
+	for _, comment := range []string{"//line play.go:222", "//line note: sketch"} {
+		source := []byte("session none; return ();\ngo {" + comment + "\ntype Host struct{}\n} // end\n")
+		got, err := lang.Format("room.koto", source)
+		if err != nil || !bytes.Contains(got, []byte("go {\n  "+comment+"\n")) {
+			t.Errorf("ordinary comment %q: %v\n%s", comment, err, got)
+			continue
+		}
+		checkFormatting(t, source, got)
+	}
+}
+
 func checkFormatting(t *testing.T, source, formatted []byte) {
 	t.Helper()
 	again, err := lang.Format("test.koto", formatted)
@@ -60,7 +118,9 @@ func checkFormatting(t *testing.T, source, formatted []byte) {
 		}
 		return result
 	}
-	if !reflect.DeepEqual(tokens(source), tokens(formatted)) {
+	input, host := lang.FormatParts(t, source)
+	output, formattedHost := lang.FormatParts(t, formatted)
+	if host != formattedHost || !reflect.DeepEqual(tokens(input), tokens(output)) {
 		t.Fatal("format changed source tokens or comments")
 	}
 	var s scanner.Scanner
@@ -87,21 +147,25 @@ func checkFormatting(t *testing.T, source, formatted []byte) {
 		if (beforeErr == nil) != (afterErr == nil) {
 			t.Fatalf("format changed role admission: %v -> %v", beforeErr, afterErr)
 		}
-		if beforeErr == nil && (!lang.SameGraph(before.Code, after.Code) ||
+		if beforeErr != nil {
+			return
+		}
+		before.Program.GoHost, after.Program.GoHost = nil, nil // Compared above, without source positions.
+		if !lang.SameGraph(before.Code, after.Code) ||
 			!reflect.DeepEqual(before.WireFields(), after.WireFields()) ||
-			!reflect.DeepEqual(before.Program, after.Program)) {
+			!reflect.DeepEqual(before.Program, after.Program) {
 			t.Fatal("format changed role meaning")
 		}
 		return
 	}
 	parse := func(data []byte) lang.Program {
 		t.Helper()
-		p, err := lang.Parse("test.koto", bytes.NewReader(data))
+		p, err := lang.ReadEndpoint("test.koto", data)
 		if err != nil {
 			t.Fatal(err)
 		}
-		clearPositions(&p)
-		return p
+		clearPositions(&p.Program)
+		return p.Program
 	}
 	if !reflect.DeepEqual(parse(source), parse(formatted)) {
 		t.Fatal("format changed parsed meaning")
@@ -168,6 +232,7 @@ func TestFormatRoleDeclarations(t *testing.T) {
 }
 
 func clearPositions(p *lang.Program) {
+	p.GoHost = nil
 	p.ResultPosition = scanner.Position{}
 	for i := range p.Actions {
 		p.Actions[i].Position = scanner.Position{}
@@ -181,6 +246,9 @@ func clearPositions(p *lang.Program) {
 
 func FuzzFormat(f *testing.F) {
 	for _, source := range []string{
+		"session none;return ();go { import (\"strings\"; \"fmt\"); type Host struct{} } // end",
+		"role A{session !Bool.repeat;start S();state S(){send true;become S();}}go {func f()int{return 1;}}",
+		"protocol P{close;return ();} go { const data = `first\n} last` }",
 		"protocol P{type T=A|B(Bool);recv T as x;close;return match(x,A:false,B(y):y);}",
 		"protocol P{resource buffer b;/* pending */send Draft(true) using b;close;return ();}",
 		"// Match\nrole A{session !Bool.repeat;start S();state S(){send true;become S();}}",

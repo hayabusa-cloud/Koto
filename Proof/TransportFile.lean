@@ -1,3 +1,4 @@
+import Proof.Artifact
 import Proof.TransportCapacity
 import Proof.PortHistory
 
@@ -60,7 +61,7 @@ def exportReport (plan : Schedule) (rows : List Cut.Row) (es : List Event) (role
   let text := result.compress
   match rest with
   | [] => IO.println text
-  | [path] => IO.FS.writeFile path text
+  | [path] => Koto.Artifact.writeText path text
   | _ => throw (IO.userError "expected at most one report path")
 
 end Koto.Port.Transport

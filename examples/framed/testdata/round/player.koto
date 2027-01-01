@@ -1,0 +1,14 @@
+role Player {
+  session !Bool.?Bool.repeat;
+  start Play(true);
+  state Play(again: Bool) {
+    send again;
+    recv Bool as banner;
+    if banner {
+      become Play(false);
+    } else {
+      close;
+      return ();
+    }
+  }
+}

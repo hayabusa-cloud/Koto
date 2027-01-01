@@ -1,5 +1,6 @@
+import Proof.Artifact
 import Proof.RetryWitness
-import Lean.Data.Json
+import Proof.ReplayJSON
 
 namespace Koto.Cutover.Progress
 
@@ -79,19 +80,19 @@ def encoding (g : RetryPolicy.Graph n) (entry : Fin n) : Json :=
   Json.mkObj [("entry",toJson entry.val),("states",toJson ((List.finRange n).map fun x => edgeRows (g x)))]
 
 private def replayReport (g : RetryPolicy.Graph n) (entry : Fin n) (maximum : Option Nat) (credit : Nat)
-    (extra : List (String × Json)) (args : List String) : IO UInt32 := do
+    (extra : List (String × Json)) (args : List String) (wrap : Json → Json := id) : IO UInt32 := do
   let (path,output) ← match args with
     | [path] => pure (path,none)
     | [path,out] => pure (path,some out)
     | _ => throw <| IO.userError "supply a retry policy and optionally an output file"
-  let input ← IO.ofExcept (Json.parse (← IO.FS.readFile path))
+  let input ← IO.ofExcept (ReplayJSON.parse (← IO.FS.readFile path))
   unless input == encoding g entry do
     throw <| IO.userError "retry policy differs from the proved entry or transitions"
-  let result := Json.mkObj ([("entry",toJson entry.val),("max_additional_waits",toJson maximum),
+  let result := wrap <| Json.mkObj ([("entry",toJson entry.val),("max_additional_waits",toJson maximum),
     ("fits",toJson (maximum.any (· ≤ credit)))] ++ extra)
   match output with
   | none => IO.println result.compress
-  | some out => IO.FS.writeFile out result.compress
+  | some out => Koto.Artifact.writeText out result.compress
   return 0
 
 def replay (g : RetryPolicy.Graph n) (entry : Fin n) (maximum : Option Nat) (credit : Nat)
@@ -100,10 +101,11 @@ def replay (g : RetryPolicy.Graph n) (entry : Fin n) (maximum : Option Nat) (cre
 /-- The entry solver decides whether an explanation is required. Each
     reported walk is checked independently of the search that proposed it. -/
 def replayExplained (g : RetryPolicy.Graph n) (entry : Fin n) (maximum : Option Nat) (credit : Nat)
-    (witness : Option (RetryWitness.Evidence n)) (args : List String) : IO UInt32 := do
+    (witness : Option (RetryWitness.Evidence n)) (args : List String)
+    (wrap : Json → Json := id) : IO UInt32 := do
   if maximum.any (· ≤ credit) then
     unless witness.isNone do throw <| IO.userError "a fitting policy has a counterexample"
-    return ← replay g entry maximum credit args
+    return ← replayReport g entry maximum credit [] args wrap
   let some w := witness | throw <| IO.userError "missing retry counterexample"
   unless w.valid g entry && credit < w.spent (w.times credit) do
     throw <| IO.userError "invalid retry counterexample"
@@ -115,6 +117,6 @@ def replayExplained (g : RetryPolicy.Graph n) (entry : Fin n) (maximum : Option 
       pure <| Json.mkObj [("prefix",toJson (edgeRows p)),("cycle",toJson (edgeRows q)),
         ("repetitions",toJson (toString (w.times credit)))]
     | _, _ => throw <| IO.userError "retry counterexample disagrees with the entry allowance"
-  replayReport g entry maximum credit [("counterexample",detail)] args
+  replayReport g entry maximum credit [("counterexample",detail)] args wrap
 
 end Koto.RetryRequest

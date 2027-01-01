@@ -20,23 +20,24 @@ func TestResumeBlock(t *testing.T) {
 	const single, double = root + "single.kir", root + "double.kir"
 	apply := func(input, reject string, args ...string) {
 		t.Helper()
-		cmd := proofCommand(t, binary, append([]string{"target"}, args...)...)
+		cmd := proofCommand(t, binary, args...)
 		cmd.Stdin = strings.NewReader(input)
 		out, err := cmd.CombinedOutput()
 		if reject == "" && err != nil || reject != "" && (err == nil || !strings.Contains(string(out), reject)) {
-			t.Fatalf("target %v: want rejection %q, got %v\n%s", args, reject, err, out)
+			t.Fatalf("koto %v: want rejection %q, got %v\n%s", args, reject, err, out)
 		}
 	}
 	build := func(name, source, input string, flags ...string) string {
 		t.Helper()
 		path := filepath.Join(dir, name+".wasm")
-		apply(input, "", append(flags, "-o", path, source)...)
+		args := append([]string{"compile"}, flags...)
+		apply(input, "", append(args, "-o", path, source)...)
 		return path
 	}
 	checkTable := func(module, source, input, option, value, want, reject string) string {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), "bindings.json")
-		args := []string{"-block", "resume", "-bind", module, option, value, "-o", path, source}
+		args := []string{"compile", "-block", "resume", "-bind", module, option, value, "-o", path, source}
 		apply(input, reject, args...)
 		got, err := os.ReadFile(path)
 		if reject != "" {
@@ -73,10 +74,10 @@ func TestResumeBlock(t *testing.T) {
 	empty := build("silent", "-", silent, "-block", "resume")
 	bind(empty, "-", silent, "0", "[]", "")
 	bind(empty, double, "", "0", "", conflict)
-	apply("", "noncommuting plan", "-block", "resume", "-o", filepath.Join(dir, "bad.go"), root+"growing.kir")
+	apply("", "noncommuting plan", "compile", "-block", "resume", "-o", filepath.Join(dir, "bad.go"), root+"growing.kir")
 
 	shared := build("shared", double, "", "-block", "resume", "-from", single)
-	apply("", "", "-check", "-block", "resume", "-from", single, "-o", shared, double)
+	apply("", "", "check", "-block", "resume", "-from", single, "-target", shared, double)
 	bind(shared, single, "", "1", `["score","camera","score","camera","score","camera"]`, "")
 	bind(shared, double, "", "2", `["score","camera","camera","score","camera","camera"]`, "")
 
@@ -134,7 +135,7 @@ func TestResumeBlock(t *testing.T) {
 	}
 	install(three, single, "", root+"routes.json", "", "cannot serve every reachable phase")
 	path := install(three, single, downstream, "-", plan, "")
-	apply(downstream, "", "-check", "-block", "resume", "-routes", "-", "-bind", three, "-o", path, single)
+	apply(downstream, "", "check", "-block", "resume", "-routes", "-", "-bind", three, "-target", path, single)
 	proof, err := os.ReadFile(path + ".proof.lean")
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +186,7 @@ func TestRouteRetention(t *testing.T) {
 	isolated := strings.Replace(policy, ",0,", ",2,", 1)
 	for _, routes := range []string{policy, isolated} {
 		module := filepath.Join(t.TempDir(), "review.go")
-		cmd := proofCommand(t, binary, "target", "-block", "resume", "-routes", "-", "-o", module, path)
+		cmd := proofCommand(t, binary, "compile", "-block", "resume", "-routes", "-", "-o", module, path)
 		cmd.Stdin = strings.NewReader(routes)
 		out, err := cmd.CombinedOutput()
 		if routes == policy {

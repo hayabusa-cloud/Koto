@@ -45,7 +45,7 @@ A symbol that contributes to semantics belongs to one of the first five levels. 
 | `D_K` | derivation | Proof_K | declarative `J_K` derivation |
 | `Term_K`, `Type_K`, `Derivation_K`, `FixSite_K`, `ReductionPath_K`, `RecursiveUsePath_K` | finite-fragment meta-sorts | Meta_K | source terms and types, derivation trees, occurrence-tagged fixed points, source reduction paths, and recursive-use derivation paths |
 | `subderivations`, `runtimePayloadTypes`, `contractedTypes`, `fixSites`, `successors_K`, `reductionPaths_K`, `unfoldCount`, `recursiveUsePaths`, `guardTypes`, `stepIndexValues` | finite-fragment projections | Meta_K | structural projections used by the exact `F_fin` witness |
-| `codeBearing_K`, `firstOrder`, `finitelyBranching`, `guardCarrier_fin`, `guardedOnlyThrough_fin`, `recursionBound` | finite-fragment predicates | Proof_K | first-order payload, finite branching, admitted guard, and static recursion-bound obligations defined in `notation/meta.md` |
+| `codeBearing_K`, `firstOrder`, `finitelyBranching`, `guardCarrier_fin`, `guardedOnlyThrough_fin`, `recursionBound` | finite-fragment predicates | Proof_K | first-order payload, finite branching, admitted guard, and static recursion-bound obligations defined in [`notation/meta.md`](notation/meta.md) |
 | `R_out` | runner evidence carrier | Realization_K | proof-only runner-temporal evidence |
 | `q_out` | quotient map | Meta_K | projection from runner evidence to endpoint control |
 | `Ctrl_sem` | control subset | Meta_K | `{wouldBlock,errMore}`, the semantic-policy decision domain |
@@ -87,7 +87,7 @@ A symbol that contributes to semantics belongs to one of the first five levels. 
 | `SessionDisposition_K`, `RoleDispositionProof_K`, `TerminalSessionDispositionProof_K`, `RoleDispositionWitness_K`, `TerminalSessionDispositionWitness_K`; `SessionAbortWitness`, `sessionAbort`, `terminalSessionDisposition`, `sessionTerminalAt`, `discardAdmissible` | terminal disposition sorts, records, and predicates | Meta_K / Proof_K | explicit per-role exceptional exit, aggregate session disposition, absent-or-end role test, session-abort witness, and ordinary discard |
 | `AbortLoweringProof_K`, `AbortLoweringWitness_{Ω,𝓗}`, `abortAdapter_Ω`, `abortImage_Ω`, `abortWitness_{Ω,𝓗}` | target abort-lowering record and projections | Meta_K / Proof_K | manifest-indexed concrete realization of one named terminal disposition and failure |
 | `resume`, `discard`, `discard_d`, `consumed`, `releaseFrames` | suspension operations | Realization_K | mutually exclusive affine suspension exits and frame-storage disposition |
-| `⊗_Σ,⊗_Μ,⊗_Φ,⊗_R,⊗_run,⊗_Obs^Π`; `SessPair_K` | composition | Meta_K / Proof_K / Realization_K | sorted operators and proof record; `metatheory/properties.md` §5 |
+| `⊗_Σ,⊗_Μ,⊗_Φ,⊗_R,⊗_run,⊗_Obs^Π`; `SessPair_K` | composition | Meta_K / Proof_K / Realization_K | sorted operators and proof record; [`metatheory/properties.md`](metatheory/properties.md#5--composability) §5 |
 | `runner_memory_independent,runner_evidence_independent,temporal_obligations_compatible` | composition predicates | Proof_K | domains of the sorted tensors |
 | `Σ[r↦S]` | session update | Meta_K | endpoint `r` has local frontier `S` |
 | `ops(h), dom(h)` | handler projections | Meta_K | handled operation set and declared handler domain |
@@ -109,7 +109,7 @@ A symbol that contributes to semantics belongs to one of the first five levels. 
 | `decodeCheckedView_Ω, decodeGuardedView_Ω` | checked target adapters | Target_K | select a produced view or return the original carrier without losing focused authority |
 | `z_Ω[τ]` | target placeholder | Target_K | target-language zero placeholder at `τ`; never a source value and usable only in an ignored branch |
 | `Empty_Ω, emptyWitness_Ω` | checked empty target | Target_K / Proof_K | target-profile empty type and proof that no target value, including a null placeholder, inhabits it |
-| `targetable_Ω`; `types,resourceKinds,shadowKinds,conditionalMappings,witness_Ω` | target admission | Proof_K | finite `D_K` obligations; `realization/compilation.md` §VI |
+| `targetable_Ω`; `types,resourceKinds,shadowKinds,conditionalMappings,witness_Ω` | target admission | Proof_K | finite `D_K` obligations; [`realization/compilation.md`](realization/compilation.md) §VI |
 | `sessionArgIR_Ω, emitSessionOp_Ω`; `checkedSessionErase_{Ω,𝓗}` | indexed session target maps and erasure proof | Target_K / Proof_K | exact derivation/source-image session argument, operation emission, explicit manifest, and proof-index erasure boundary |
 | `auxElab_Ω, resumeWitness_Ω` | auxiliary-carrier admission | Target_K / Proof_K | target-to-source map and typed `kont.Resumed` witness |
 | `recursiveRep_Ω(μα.τ)` | recursive-type target witness | Target_K / Proof_K | named regular target type with checked fold/unfold adapters under `Ω` |
@@ -153,17 +153,17 @@ A symbol that contributes to semantics belongs to one of the first five levels. 
 | `nf_K` | normal-form predicate | Proof_K | source normal form or explicit frontier predicate |
 | `nf_E, nf_F` | normalization operators | Meta_K | canonical Expr and defunctionalized-frame normalization |
 | `ReifyDomain_K, ExprDomain_K`; `⇓_stage` | typed staging domains and finite construction evidence | Proof_K | admitted source staging requests and completed Expr representations; typing alone does not imply finite reification |
-| `Control_E`, `a_E` | Expr-typed machine control | Realization_K | a completed Expr representation or a source expression still computing one; defined in `realization/runner.md` |
-| `ContTest_K`, `ContTestRel_K` | delimited-context tests | Proof_K | typed source contexts and their related-return test for the fixed-answer continuation relation in `metatheory/logical-relations.md` |
+| `Control_E`, `a_E` | Expr-typed machine control | Realization_K | a completed Expr representation or a source expression still computing one; defined in [`realization/runner.md`](realization/runner.md) |
+| `ContTest_K`, `ContTestRel_K` | delimited-context tests | Proof_K | typed source contexts and their related-return test for the fixed-answer continuation relation in [`metatheory/logical-relations.md`](metatheory/logical-relations.md) |
 | `canonical` | normal-form predicate | Proof_K | witness that an Expr or frame already equals its declared normal form |
 | `frontier_K` | frontier predicate | Proof_K | visible unhandled effect, runner, resumption, or control boundary |
 | `sourceBoundary` | observation-boundary predicate | Proof_K | value, pure return, or explicit `frontier_K` reached by source reduction |
-| `WF_K, admissible_K, sound_K, complete_K, conservative_K, consistent_K` | proof predicates | Proof_K | well-formedness, extension admission, soundness, scoped completeness, conservativity, and consistency; exact expansions are in `kernel.md` and `metatheory/properties.md` |
+| `WF_K, admissible_K, sound_K, complete_K, conservative_K, consistent_K` | proof predicates | Proof_K | well-formedness, extension admission, soundness, scoped completeness, conservativity, and consistency; exact expansions are in [`kernel.md`](kernel.md) and [`metatheory/properties.md`](metatheory/properties.md) |
 | `ownerOccurrences(C,t)` | ownership count | Proof_K | independently usable occurrence of token `t` in each active value, suspended frame or pending transfer in configuration `C` |
 | `algorithmicDerive(e,Γ,Θ,Σ₀,r) ⇓ (S,D)` | algorithmic typing | Meta_K | principal scheme for the result type, effects, residual authority and session output, with derivation schematic in its admissible instances |
 | `admissibleExtensions` | extension class | Meta_K | exact set `{X \| admissible_K(X)}` used by `conservative_K` |
-| `canonicalLevel(Γ,Δ,Θ,χ,Σ,Μ,Φ,Obs,Π)` | partition predicate | Proof_K | exact `Λ_K` partition, separation, independence, explicitness, and non-collapse expansion in `kernel.md` |
-| `noCollapse(Δ,Θ,χ,Μ,Σ,Φ,Obs,Π)`; `noCollapse(c₁,c₂,c₃)` | overloaded proof predicates | Proof_K | canonical-plane and endpoint-control non-collapse expansions in `notation/meta.md` |
+| `canonicalLevel(Γ,Δ,Θ,χ,Σ,Μ,Φ,Obs,Π)` | partition predicate | Proof_K | exact `Λ_K` partition, separation, independence, explicitness, and non-collapse expansion in [`kernel.md`](kernel.md) |
+| `noCollapse(Δ,Θ,χ,Μ,Σ,Φ,Obs,Π)`; `noCollapse(c₁,c₂,c₃)` | overloaded proof predicates | Proof_K | canonical-plane and endpoint-control non-collapse expansions in [`notation/meta.md`](notation/meta.md) |
 | `rightUnitAdmissible` | equivalence predicate | Proof_K | named continuation/context and plane-preservation premises for monadic right unit |
 | `ruleName, sameCanonicalRule, stableRuleIdentifiers_K` | rule-identifier notation | Proof_K | global name projection, canonical equality, and identifier uniqueness |
 | `preserves, planeRoute, declares, noHidden` | admission predicates | Proof_K | extension obligations; `planeRoute(X)` is finite, nonempty, and contained in `Planes_K` |
@@ -283,7 +283,7 @@ e_coχ ::= observe(c,v) | extract v | duplicate v | extend v f
         | resumeTo(leq,s,x,c') | checkCompletedRelation(s,v,rel)
 ```
 
-Every `e_coχ` form elaborates through `χ`, `Μ`, or `Φ` as declared by `realization/coeffects.md`, `typing.md`, `typing/coeffects.md`, and `reduction.md`; none adds a source plane or endpoint-control constructor.
+Every `e_coχ` form elaborates through `χ`, `Μ`, or `Φ` as declared by the [coeffect realization](realization/coeffects.md), [typing rules](typing.md), [coeffect typing](typing/coeffects.md) and [reduction rules](reduction.md). None adds a source plane or endpoint-control constructor.
 
 ## 3  Judgment Notation
 

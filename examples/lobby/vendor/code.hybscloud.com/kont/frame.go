@@ -48,11 +48,18 @@ type Frame interface {
 	frame(frameSignature)
 }
 
-// ReturnFrame signals computation completion.
-// The evaluator returns the current value as the final result.
+// ReturnFrame signals completion with the current value.
+// Both ReturnFrame and *ReturnFrame are identities for [ChainFrames].
 type ReturnFrame struct{}
 
 func (ReturnFrame) frame(frameSignature) { return }
+
+// A custom frame can embed ReturnFrame and supply its own Unwind.
+func isReturnFrame(f Frame) bool {
+	_, value := f.(ReturnFrame)
+	_, pointer := f.(*ReturnFrame)
+	return value || pointer
+}
 
 // Erased descriptors keep their concrete identity, including pool ownership.
 // A typed view contains only the original descriptor pointer.
@@ -146,11 +153,9 @@ type typedThenFrame[A, B any] struct{ *ThenFrame[A, B] }
 
 func (typedThenFrame[A, B]) frame(frameSignature) {}
 
-// UnwindFrame represents an unrolled continuation frame that avoids closure allocation.
-// It stores up to three type-erased variables alongside a function pointer, and is evaluated
-// directly in the trampoline fast-path without interface type assertions.
-// The 3 data fields (any, 16 B each), function pointer (8 B), and pooled flag (1 B + 7 B pad)
-// total 64 bytes on amd64 — exactly one cache line.
+// UnwindFrame stores up to three values so frames can share a callback.
+// The evaluator calls Unwind with Data1, Data2, Data3 and the current value,
+// then continues with the returned value and frame.
 type UnwindFrame struct {
 	Data1 Erased
 	Data2 Erased

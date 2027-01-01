@@ -5,6 +5,7 @@ package trace
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -121,7 +122,7 @@ func (a *admission) atIssuer(m permissionEvent) error {
 		return nil
 	}
 	g := a.gates[m.Site]
-	if m.Key == nil || m.Keys != nil || g == nil || !slices.Contains(g.pins, *m.Key) {
+	if m.Key == nil || m.Keys != nil || g == nil || !g.pins[*m.Key] {
 		return fmt.Errorf("delivery requires a grant issued by the named site for this key")
 	}
 	q := *m.Key
@@ -210,10 +211,7 @@ theorem issuer_lifetime (outside : LoanAuthority.Kind) : ∃ h,
 // Allocate fresh indices for those names only in the comparison certificate.
 func writeCoverage(b *strings.Builder, a *admission) {
 	s := a.issuer
-	sites := map[string]int{}
-	for n, id := range a.siteIDs {
-		sites[n] = id
-	}
+	sites := maps.Clone(a.siteIDs)
 	for v, rs := range [][]admissionRoute{s.claimed.Routes, s.claimed.Add} {
 		if v == 1 && len(s.sources) == 1 {
 			break

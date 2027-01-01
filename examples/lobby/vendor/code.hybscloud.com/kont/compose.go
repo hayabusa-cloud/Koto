@@ -64,21 +64,12 @@ func (h *stateErrorHandler[S, E, A]) Dispatch(op Operation) (Resumed, bool) {
 	}); ok {
 		return sop.DispatchState(h.state)
 	}
-	if eop, ok := op.(interface {
-		DispatchError(ctx *ErrorContext[E]) (Resumed, bool)
-	}); ok {
-		v, _ := eop.DispatchError(h.ctx)
-		if h.ctx.HasErr {
-			return Left[E, A](h.ctx.Err), false
-		}
-		return v, true
-	}
-	unhandledEffect("StateErrorHandler")
-	return nil, false
+	return dispatchError[A](op, h.ctx, "StateErrorHandler")
 }
 
 // RunStateError runs a computation with both State and Error effects.
-// Returns (Either[E, A], S) — state is always available, even on error.
+// It uses the answer convention of [RunError] and returns the state
+// reached even on error.
 func RunStateError[S, E, A any](initial S, m Cont[Resumed, A]) (Either[E, A], S) {
 	state := initial
 	var ctx ErrorContext[E]
@@ -102,7 +93,7 @@ func ExecStateError[S, E, A any](initial S, m Cont[Resumed, A]) S {
 // RunStateErrorExpr runs an Expr with both State and Error effects.
 // Handles Throw and Catch. Catch runs body with error-only handler internally.
 func RunStateErrorExpr[S, E, A any](initial S, m Expr[A]) (Either[E, A], S) {
-	if _, done := m.Frame.(ReturnFrame); done {
+	if isReturnFrame(m.Frame) {
 		return Right[E](m.Value), initial
 	}
 	state := initial
@@ -136,7 +127,9 @@ func (h *stateWriterHandler[S, W, R]) Dispatch(op Operation) (Resumed, bool) {
 }
 
 // RunStateWriter runs a computation with both State and Writer effects.
-// Returns (A, S, []W). Both effects always resume — no short-circuit.
+// If a custom operation returns (answer, false) from DispatchState or
+// DispatchWriter, the runner returns that answer and the state and output
+// reached at that point.
 func RunStateWriter[S, W, A any](initial S, m Cont[Resumed, A]) (A, S, []W) {
 	state := initial
 	var output []W
@@ -146,7 +139,7 @@ func RunStateWriter[S, W, A any](initial S, m Cont[Resumed, A]) (A, S, []W) {
 	return result, state, output
 }
 
-// RunStateWriterExpr runs an Expr with both State and Writer effects.
+// RunStateWriterExpr is the [Expr] counterpart of [RunStateWriter].
 func RunStateWriterExpr[S, W, A any](initial S, m Expr[A]) (A, S, []W) {
 	state := initial
 	var output []W
@@ -177,22 +170,12 @@ func (h *readerStateErrorHandler[Env, S, Err, A]) Dispatch(op Operation) (Resume
 	}); ok {
 		return sop.DispatchState(h.state)
 	}
-	if eop, ok := op.(interface {
-		DispatchError(ctx *ErrorContext[Err]) (Resumed, bool)
-	}); ok {
-		v, _ := eop.DispatchError(h.ctx)
-		if h.ctx.HasErr {
-			return Left[Err, A](h.ctx.Err), false
-		}
-		return v, true
-	}
-	unhandledEffect("ReaderStateErrorHandler")
-	return nil, false
+	return dispatchError[A](op, h.ctx, "ReaderStateErrorHandler")
 }
 
 // RunReaderStateError runs a computation with Reader, State, and Error effects.
-// Dispatch order: Reader → State → Error.
-// Returns (Either[Err, A], S).
+// It dispatches in that order and uses the answer convention of [RunError].
+// It returns the state reached even on error.
 func RunReaderStateError[Env, S, Err, A any](env Env, initial S, m Cont[Resumed, A]) (Either[Err, A], S) {
 	e := env
 	state := initial
@@ -205,7 +188,7 @@ func RunReaderStateError[Env, S, Err, A any](env Env, initial S, m Cont[Resumed,
 // RunReaderStateErrorExpr runs an Expr with Reader, State, and Error effects.
 // Handles Throw and Catch. Catch runs body with error-only handler internally.
 func RunReaderStateErrorExpr[Env, S, Err, A any](env Env, initial S, m Expr[A]) (Either[Err, A], S) {
-	if _, done := m.Frame.(ReturnFrame); done {
+	if isReturnFrame(m.Frame) {
 		return Right[Err](m.Value), initial
 	}
 	e := env

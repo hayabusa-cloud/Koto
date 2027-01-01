@@ -144,6 +144,7 @@ func testOmittedImports(t *testing.T, root, dir string, source []byte) {
 		t.Fatalf("identity bindings %q, want []: %v", got, err)
 	}
 	args[6] = filepath.Join(dir, "explicit.wasm")
+	args[7] = filepath.Join(dir, "rejected.json")
 	rejectBinding(t, root, args, "module bytes differ from the certificate")
 }
 
@@ -220,6 +221,14 @@ func testStaticBindings(t *testing.T, root, dir string, original []byte, first i
 	oneSlot[first+2], oneSlot[first+4] = 0, 0
 	write(t, dir, "merged.kir", source)
 	write(t, dir, "one-slot.wasm", string(oneSlot))
+	write(t, dir, "bind.mjs", `import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const entries = JSON.parse(readFileSync(process.argv[3],'utf8'));
+const roles = Object.fromEntries(entries.map((r,i) => ['role'+i,
+  r === '' ? x => ({v:x.v*10+1}) : () => {throw Error('unused import called') }]));
+const {instance} = await WebAssembly.instantiate(readFileSync(process.argv[2]),{roles});
+assert.deepEqual(instance.exports.KotoApply({v:0}),{v:111});
+`)
 	for _, tc := range []struct {
 		file string
 		want string
@@ -238,22 +247,15 @@ func testStaticBindings(t *testing.T, root, dir string, original []byte, first i
 			t.Fatal(err)
 		}
 		write(t, dir, "Bindings.lean", cert)
+		table := filepath.Join(dir, tc.file+".json")
 		args := []string{"env", "lean", "-DwarningAsError=true", "--run", filepath.Join(dir, "Bindings.lean"),
-			filepath.Join(dir, "merged.kir"), filepath.Join(dir, tc.file), filepath.Join(dir, "bindings.json")}
+			filepath.Join(dir, "merged.kir"), filepath.Join(dir, tc.file), table}
 		run(t, root, "lake", args...)
-		got, err := os.ReadFile(filepath.Join(dir, "bindings.json"))
+		got, err := os.ReadFile(table)
 		if err != nil || strings.TrimSpace(string(got)) != tc.want {
 			t.Fatalf("%s bindings %q, want %s: %v", tc.file, got, tc.want, err)
 		}
-		write(t, dir, "bind.mjs", `import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-const entries = JSON.parse(readFileSync('bindings.json','utf8'));
-const roles = Object.fromEntries(entries.map((r,i) => ['role'+i,
-  r === '' ? x => ({v:x.v*10+1}) : () => {throw Error('unused import called') }]));
-const {instance} = await WebAssembly.instantiate(readFileSync(process.argv[2]),{roles});
-assert.deepEqual(instance.exports.KotoApply({v:0}),{v:111});
-`)
-		run(t, dir, "node", "bind.mjs", tc.file)
+		run(t, dir, "node", "bind.mjs", tc.file, table)
 	}
 	// Removing just the debug section invalidates the captured file identity.
 	args := []string{"env", "lean", "-DwarningAsError=true", "--run", filepath.Join(dir, "Bindings.lean"),
@@ -275,6 +277,9 @@ func rejectBinding(t *testing.T, root string, args []string, message string) {
 	cmd.Dir = root
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), message) {
 		t.Fatalf("expected %q, got %v: %s", message, err, out)
+	}
+	if _, err := os.Stat(args[len(args)-1]); !os.IsNotExist(err) {
+		t.Fatalf("rejected binding must leave the output absent, got %v", err)
 	}
 }
 

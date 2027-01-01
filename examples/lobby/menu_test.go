@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"code.hybscloud.com/cove"
+	"code.hybscloud.com/cove/step"
 	"code.hybscloud.com/iox"
 	"code.hybscloud.com/kont"
 	"code.hybscloud.com/koto/examples/lobby/wire"
@@ -94,12 +94,12 @@ func holdReview(ballot kont.Eff[bool], receipt uint16) (*kont.Suspension[bool], 
 }
 
 func parkVote(ballot kont.Eff[bool]) (*kont.Suspension[bool], error) {
-	_, view := cove.StepWith(struct{}{}, ballot)
+	_, view := step.Start(struct{}{}, ballot)
 	_, waiting, err := takt.AdvanceSuspension(ballotAnswer{}, view)
 	if !iox.IsWouldBlock(err) || waiting != view || waiting.Suspension == nil {
 		return nil, fmt.Errorf("ballot did not retain its pending vote")
 	}
-	return waiting.Extract(), nil
+	return waiting.Suspension, nil
 }
 
 func sendEvidence[T any](payload T) *sess.Endpoint {
@@ -131,7 +131,8 @@ func closeReview(pending *kont.Suspension[bool]) error {
 // slot. Only the two received bytes describe the alternatives in the source.
 func installMenu(reader *sess.Endpoint, pending *kont.Suspension[bool], slot uint8, vote bool) (receipt uint16, dropped, closed bool, err error) {
 	receipt = receiveReview(reader)
-	view, drop := cove.CheckSuspension(receipt, pending, func(mask uint16) bool { return mask != 0 && mask&(1<<slot) == 0 })
+	view := step.Observe(receipt, pending)
+	drop := view.PendingIf(func(mask uint16) bool { return mask != 0 && mask&(1<<slot) == 0 })
 	if drop {
 		view.Discard()
 		return receipt, true, false, nil

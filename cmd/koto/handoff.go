@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"time"
 
 	"code.hybscloud.com/koto/internal/trace"
 	"code.hybscloud.com/koto/internal/verify"
@@ -23,25 +22,30 @@ func handoff(args []string) error {
 	flags.SetOutput(io.Discard)
 	proof := flags.String("proof", "", "save the independently replayable Lean certificate")
 	monitor := flags.String("monitor", "", "save the Go monitor for traffic.reports")
-	timeout := flags.Duration("timeout", 15*time.Minute, "proof and finite search timeout")
+	timeout := flags.Duration("timeout", defaultProofTimeout, "proof and finite search timeout")
 	const usage = "koto handoff [-proof path.lean] [-monitor path.go] [-timeout duration] handoff.json"
 	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Println("Usage: " + usage)
-			fmt.Println("Find the smallest wire range for the retained views, or show two conflicting turns.")
-			fmt.Println("List earlier replies that may still arrive in pending, each with its turn and original symbol.")
-			fmt.Println("Or use traffic to derive them from ordered sends and retirement reports.")
-			fmt.Println("Declare traffic.reports to keep tracking old replies after the cut.")
-			fmt.Println("Use traffic.additional_reports to compile a checked change of reports.")
-			flags.SetOutput(os.Stdout)
-			flags.PrintDefaults()
-			return nil
+			return printHelp(flags,
+				"Usage: "+usage,
+				"Find the smallest wire range for the retained views, or show two conflicting turns.",
+				"List earlier replies that may still arrive in pending, each with its turn and original symbol.",
+				"Or use traffic to derive them from ordered sends and retirement reports.",
+				"Declare traffic.reports to keep tracking old replies after the cut.",
+				"Use traffic.additional_reports to compile a checked change of reports.",
+			)
 		}
 		return err
 	}
 	path := flags.Arg(0)
 	if flags.NArg() != 1 || path == "-" || *timeout <= 0 || (*proof != "" && filepath.Ext(*proof) != ".lean") || (*monitor != "" && filepath.Ext(*monitor) != ".go") {
 		return fmt.Errorf("usage: %s (timeout must be positive)", usage)
+	}
+	if err := checkTargetName(*monitor); err != nil {
+		return err
+	}
+	if err := checkProjectionOutput(*monitor, false); err != nil {
+		return err
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -89,7 +93,7 @@ func handoff(args []string) error {
 	} else if *monitor != "" {
 		return fmt.Errorf("-monitor requires traffic.reports")
 	}
-	if err := writeArtifacts(files, inputs...); err != nil {
+	if err := writeManifestArtifacts(files, inputs); err != nil {
 		return err
 	}
 	return writeJSON(struct {

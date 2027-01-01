@@ -5,7 +5,909 @@ open Lean Elab Command
 
 namespace Koto.Audit
 
-private def required : List Name :=
+-- Elaborate the registry in separate declarations so its size does not
+-- determine the recursion depth needed to compile a single list literal.
+private def requiredFirst : List Name :=
+  [ ``EndpointABI.read_bound
+  , ``Repair.principal_iff
+  , ``Repair.forced_both
+  , ``Repair.forced_either
+  , ``Repair.closed_iff
+  , ``Repair.transport_iff
+  , ``Repair.contextual
+  , ``Repair.alternatives
+  , ``Repair.wired
+  , ``Repair.compiled
+  , ``Repair.basis
+  , ``Splice.fetch_eq
+  , ``Splice.advance_eq
+  , ``Splice.resume
+  , ``Splice.simulation
+  , ``Splice.realize
+  , ``Splice.reads
+  , ``Splice.balance
+  , ``Splice.safety
+  , ``Weave.project_append
+  , ``Weave.exact_run
+  , ``Weave.reject
+  , ``Weave.reorder
+  , ``Weave.arrays
+  , ``Weave.safety
+  , ``Transit.accepts
+  , ``Transit.resume
+  , ``Transit.fusion
+  , ``Transit.safety
+  , ``Horizon.group
+  , ``Horizon.exact_run
+  , ``Horizon.fusion
+  , ``Horizon.winner
+  , ``Horizon.realize
+  , ``Horizon.resume
+  , ``Horizon.replay
+  , ``Horizon.lower
+  , ``Horizon.retention
+  , ``Horizon.accepts
+  , ``Wake.member
+  , ``Wake.Source.bits
+  , ``Wake.Source.exists_slot
+  , ``Wake.Source.viable
+  , ``Wake.Source.width
+  , ``Wake.Source.feed
+  , ``Wake.Source.resume
+  , ``Wake.Source.coverage
+  , ``Wake.Source.exact
+  , ``Wake.Source.probe
+  , ``Wake.Source.minimal
+  , ``Wake.Source.combine
+  , ``Wake.lowering
+  , ``Wake.segment
+  , ``Wake.safe_segment
+  , ``Fabric.resume
+  , ``Fabric.correct
+  , ``Fabric.answer
+  , ``Fabric.charges
+  , ``Fabric.work
+  , ``Fabric.safe
+  , ``Ferry.cell
+  , ``Ferry.output
+  , ``Ferry.bound
+  , ``Ferry.chain
+  , ``Ferry.lower
+  , ``Ferry.exact_run
+  , ``Ferry.cost
+  , ``Ferry.safe
+  , ``Mooring.resume
+  , ``Mooring.Source.initial
+  , ``Mooring.Source.grant
+  , ``Mooring.Source.chosen
+  , ``Mooring.Source.preserved
+  , ``Mooring.Source.denied
+  , ``Mooring.Source.lower
+  , ``Mooring.Source.execution
+  , ``Mooring.Source.cost
+  , ``Mooring.Source.safe
+  , ``Trestle.release
+  , ``Trestle.stable
+  , ``Trestle.gather_eq
+  , ``Trestle.counted
+  , ``Trestle.cell
+  , ``Trestle.lower
+  , ``Trestle.execution
+  , ``Trestle.price
+  , ``Trestle.resume
+  , ``Trestle.origin
+  , ``Trestle.evidence
+  , ``Trestle.retirement
+  , ``Trestle.reads
+  , ``Trestle.overwrite
+  , ``Trestle.block
+  , ``Trestle.erasure
+  , ``Trestle.compiled
+  , ``Sundial.Layout.mask_bit
+  , ``Sundial.Layout.named
+  , ``Sundial.Layout.entry
+  , ``Sundial.Layout.split
+  , ``Sundial.Layout.accept
+  , ``Sundial.Layout.project
+  , ``Sundial.Layout.movable
+  , ``Sundial.Layout.in_flight
+  , ``Sundial.Layout.compiled
+  , ``Sundial.Layout.accumulate
+  , ``Sundial.Layout.observation
+  , ``Spindle.inputs
+  , ``Spindle.invisible
+  , ``Spindle.gathered
+  , ``Spindle.step_bits
+  , ``Spindle.transport
+  , ``Spindle.delivered
+  , ``Spindle.same_gather
+  , ``Spindle.local_run
+  , ``Spindle.sliced
+  , ``Spindle.essential
+  , ``Spindle.accumulate
+  , ``Spindle.one
+  , ``Spindle.compiled
+  , ``Spindle.direct
+  , ``Canopy.resolve
+  , ``Canopy.frame
+  , ``Canopy.install
+  , ``Canopy.direct
+  , ``Canopy.least
+  , ``Canopy.occurs
+  , ``Canopy.once
+  , ``Canopy.release
+  , ``Canopy.eventual
+  , ``Canopy.delivered
+  , ``Mist.project
+  , ``Mist.liftPath
+  , ``Mist.earlier
+  , ``Mist.joinPath
+  , ``Mist.reachable
+  , ``Mist.demand
+  , ``Mist.other
+  , ``Mist.weakenTree
+  , ``Mist.forceTree
+  , ``Mist.refute
+  , ``Mist.gather
+  , ``Mist.rebase
+  , ``Mist.obstruction
+  , ``Mist.stampEq
+  , ``Mist.remember
+  , ``Mist.unseen
+  , ``Mist.selection
+  , ``Mist.overlay
+  , ``Mist.unary
+  , ``Mist.driver
+  , ``Mist.performEq
+  , ``Mist.uniform
+  , ``Mist.soundRun
+  , ``Mist.strategy
+  , ``Mist.directed
+  , ``Gybe.split
+  , ``Gybe.unfoldWin
+  , ``Gybe.spare
+  , ``Gybe.follow
+  , ``Gybe.necessary
+  , ``Gybe.inheritEdge
+  , ``Gybe.lazy
+  , ``Gybe.exact
+  , ``Gybe.truncate
+  , ``Gybe.weaken
+  , ``Gybe.liftPath
+  , ``Gybe.compactChain
+  , ``Gybe.uniform
+  , ``Gybe.force
+  , ``Gybe.finite
+  , ``Gybe.initial
+  , ``Gybe.horizon
+  , ``Gybe.crowd
+  , ``Gybe.smallPages
+  , ``Gybe.recurrent
+  , ``Gybe.exit
+  , ``Gybe.extend
+  , ``Gybe.context
+  , ``Gybe.link
+  , ``Gybe.iterate
+  , ``Gybe.separation
+  , ``Gybe.everyStep
+  , ``Gybe.gap
+  , ``Pennant.shrink
+  , ``Pennant.least
+  , ``Pennant.room
+  , ``Pennant.online
+  , ``Pennant.localPrefix
+  , ``Pennant.lower
+  , ``Pennant.decoder
+  , ``Pennant.universal
+  , ``Pennant.capacity
+  , ``Pennant.link
+  , ``Pennant.optimal
+  , ``Pennant.saturate
+  , ``Pennant.injectiveMap
+  , ``Pennant.tight
+  , ``Pennant.rigidity
+  , ``Pennant.attainable
+  , ``Pennant.convex
+  , ``Pennant.blind
+  , ``Pennant.causalCapacity
+  , ``Pennant.union
+  , ``Pennant.packLower
+  , ``Pennant.cover
+  , ``Pennant.refined
+  , ``Pennant.progress
+  , ``Pennant.frontier
+  , ``Tether.first
+  , ``Tether.necessary
+  , ``Tether.decoder
+  , ``Tether.exact
+  , ``Tether.link
+  , ``Tether.reciprocal
+  , ``Tether.greatest
+  , ``Tether.oneImpossible
+  , ``Tether.Allocation.size
+  , ``Tether.Allocation.distinct
+  , ``Tether.Allocation.lower
+  , ``Tether.Allocation.merge
+  , ``Tether.Allocation.hall
+  , ``Tether.basis
+  , ``Tether.signal
+  , ``Tether.forced
+  , ``Tether.sufficient
+  , ``Tether.synthesize
+  , ``Tether.count
+  , ``Tether.member
+  , ``Tether.rectangle
+  , ``Tether.support
+  , ``Tether.density
+  , ``Tether.capacity
+  , ``Castoff.edge
+  , ``Castoff.trans
+  , ``Castoff.extend
+  , ``Castoff.back
+  , ``Castoff.principal
+  , ``Castoff.necessary
+  , ``Castoff.implements
+  , ``Castoff.link
+  , ``Castoff.separation
+  , ``Castoff.sufficient
+  , ``Castoff.forced
+  , ``Castoff.sound
+  , ``Castoff.weakest
+  , ``Castoff.histories
+  , ``Castoff.projection
+  , ``Castoff.projectedLink
+  , ``Castoff.resume
+  , ``Castoff.eliminate
+  , ``Castoff.hidden
+  , ``Castoff.monotone
+  , ``Castoff.strict
+  , ``Castoff.place
+  , ``Castoff.colorExact
+  , ``Castoff.paths
+  , ``Castoff.factor
+  , ``Castoff.lower
+  , ``Castoff.realize
+  , ``Castoff.context
+  , ``Castoff.bracket
+  , ``Castoff.safeOrder
+  , ``Castoff.closedPair
+  , ``Castoff.jointNecessary
+  , ``Castoff.requested
+  , ``Castoff.synthesizeCorrect
+  , ``Castoff.pairTest
+  , ``Castoff.obstruction
+  , ``Castoff.attainable
+  , ``Castoff.universal
+  , ``Castoff.greatestIff
+  , ``Castoff.policyCover
+  , ``Roam.concat
+  , ``Roam.derivative
+  , ``Roam.earlier
+  , ``Roam.first
+  , ``Roam.last
+  , ``Roam.empty
+  , ``Roam.more
+  , ``Roam.cons
+  , ``Roam.test
+  , ``Roam.bound
+  , ``Roam.original
+  , ``Roam.coverage
+  , ``Roam.inclusion
+  , ``Roam.languages
+  , ``Roam.normalize
+  , ``Roam.idem
+  , ``Roam.both
+  , ``Roam.link
+  , ``Roam.restricted
+  , ``Roam.forward
+  , ``Roam.transport
+  , ``Roam.future
+  , ``Roam.minimal
+  , ``Roam.handoff
+  , ``Roam.shared
+  , ``Roam.uncertain
+  , ``Roam.authorize
+  , ``Roam.involution
+  , ``Roam.reversible
+  , ``Roam.swapTest
+  , ``Roam.direct
+  , ``Roam.online
+  , ``Roam.exactMemory
+  , ``Roam.stateless
+  , ``Roam.reuse
+  , ``Roam.conflict
+  , ``Roam.revise
+  , ``Roam.contextual
+  , ``Roam.revisedHandoff
+  , ``Roam.omitClasses
+  , ``Berth.join
+  , ``Berth.simplify
+  , ``Berth.zero
+  , ``Berth.layer
+  , ``Berth.budget
+  , ``Berth.permitted
+  , ``Berth.support
+  , ``Berth.witness
+  , ``Berth.exact
+  , ``Berth.legalMeet
+  , ``Berth.strict
+  , ``Berth.normalized
+  , ``Berth.idem
+  , ``Berth.link
+  , ``Berth.contextual
+  , ``Berth.refusal
+  , ``Berth.distance
+  , ``Berth.minimum
+  , ``Berth.uniform
+  , ``Berth.hidden
+  , ``Berth.possible
+  , ``Berth.coordination
+  , ``Travel.undo
+  , ``Travel.seq
+  , ``Travel.idle
+  , ``Travel.cost
+  , ``Travel.install
+  , ``Travel.lower
+  , ``Travel.optimal
+  , ``Travel.split
+  , ``Travel.probes
+  , ``Travel.exactRoutes
+  , ``Travel.owner
+  , ``Travel.transfer
+  , ``Travel.boot
+  , ``Travel.advance
+  , ``Travel.locate
+  , ``Travel.parked
+  , ``Travel.update
+  , ``Travel.refine
+  , ``Travel.accessible
+  , ``ChainStorage.distinct
+  , ``ChainStorage.lower
+  , ``ChainStorage.full
+  , ``ChainStorage.allocate
+  , ``ChainStorage.width
+  , ``ChainStorage.independent
+  , ``ChainStorage.rigid
+  , ``ChainStorage.addPlan
+  , ``SplitWork.balance
+  , ``SplitWork.drain
+  , ``SplitWork.append
+  , ``SplitWork.realize
+  , ``SplitWork.exact
+  , ``SplitWork.stuck
+  , ``SplitWork.replace
+  , ``SplitWork.compose
+  , ``OrderMail.forced
+  , ``OrderMail.read
+  , ``OrderMail.ordered
+  , ``OrderMail.explanations
+  , ``OrderMail.subscribed
+  , ``OrderMail.cut
+  , ``OrderMail.support
+  , ``OrderMail.finiteSupport
+  , ``OrderMail.obscure
+  , ``OrderMail.greatest
+  , ``OrderMail.realize
+  , ``OrderMail.necessary
+  , ``OrderMail.synthesis
+  , ``OrderMail.meet
+  , ``OrderMail.migrate
+  , ``OrderMail.migration_iff
+  , ``TraceMail.upward
+  , ``TraceMail.greatest
+  , ``TraceMail.necessary
+  , ``TraceMail.realize
+  , ``TraceMail.synthesis
+  , ``TraceMail.pairwise
+  , ``TraceMail.finite
+  , ``TraceMail.meet
+  , ``TraceMail.coded
+  , ``TraceMail.eventually_ready
+  , ``TraceMail.service_iff
+  , ``TraceMail.finite_modes
+  , ``TraceMail.run_iff
+  , ``TraceMail.switching
+  , ``TraceMail.exact_iff
+  , ``TraceMail.trace_synthesis
+  , ``TraceMail.inclusion
+  , ``TraceMail.composition
+  , ``CyclicMail.invariant
+  , ``CyclicMail.sound
+  , ``CyclicMail.merge
+  , ``CyclicMail.assemble
+  , ``CyclicMail.principal
+  , ``CyclicMail.least
+  , ``CyclicMail.safety
+  , ``CyclicMail.switching
+  , ``CyclicMail.first
+  , ``CyclicMail.finish
+  , ``CyclicMail.extension
+  , ``CyclicMail.complete_iff
+  , ``CyclicMail.realizes
+  , ``CyclicMail.synthesis
+  , ``CyclicMail.monotone
+  , ``CyclicMail.enlarge
+  , ``CyclicMail.saturation
+  , ``CyclicMail.eventual
+  , ``CyclicMail.installed
+  , ``CyclicMail.deployments
+  , ``CyclicMail.live
+  , ``DecisionMail.safe
+  , ``DecisionMail.restrictRank
+  , ``DecisionMail.replay
+  , ``DecisionMail.necessary
+  , ``DecisionMail.evidence
+  , ``DecisionMail.together
+  , ``DecisionMail.supplied
+  , ``DecisionMail.progress
+  , ``DecisionMail.complete
+  , ``DecisionMail.synthesis
+  , ``DecisionMail.eventual
+  , ``Tiller.current
+  , ``Tiller.claim
+  , ``Tiller.retained
+  , ``Tiller.discharge
+  , ``Tiller.step
+  , ``Tiller.invariant
+  , ``Tiller.collected
+  , ``Tiller.gather
+  , ``Tiller.possible
+  , ``Tiller.preserved
+  , ``Tiller.migrate
+  , ``Tiller.replacement
+  , ``Tiller.Word.shrinking
+  , ``Tiller.Word.intersects
+  , ``Tiller.Word.contains
+  , ``Tiller.Word.clear
+  , ``Tiller.Word.transitions
+  , ``Tiller.Word.specialize
+  , ``Tiller.Word.offer
+  , ``Tiller.Word.retirement
+  , ``Vane.monotone
+  , ``Vane.exactRun
+  , ``Vane.bounds
+  , ``Vane.transpose
+  , ``Vane.compose
+  , ``Vane.exactRisk
+  , ``Vane.release
+  , ``Vane.least
+  , ``Vane.link
+  , ``Vane.faithful
+  , ``Vane.derivative
+  , ``Vane.advance
+  , ``Vane.maximal
+  , ``Vane.Word.packed
+  , ``Vane.Word.backward
+  , ``Vane.Word.masks
+  , ``Vane.Word.residual
+  , ``Vane.Word.fusion
+  , ``Halyard.merge
+  , ``Halyard.joint
+  , ``Halyard.capacity
+  , ``Halyard.Spectrum.positive
+  , ``Halyard.Spectrum.bounded
+  , ``Halyard.Spectrum.realize
+  , ``Halyard.Spectrum.arbitrary
+  , ``Halyard.Spectrum.strictPositive
+  , ``Halyard.Spectrum.forget
+  , ``Halyard.Spectrum.sweep
+  , ``Halyard.Spectrum.pairs
+  , ``Halyard.Spectrum.twoSlots
+  , ``Halyard.Spectrum.fixed
+  , ``Halyard.Word.necessary
+  , ``Halyard.Word.room
+  , ``Halyard.Word.acquire
+  , ``Halyard.Word.release
+  , ``Halyard.Word.specialize
+  , ``Halyard.Word.pinned
+  , ``Pelorus.stable
+  , ``Pelorus.decreases
+  , ``Pelorus.basis
+  , ``Pelorus.expansion
+  , ``Pelorus.diagonal
+  , ``Pelorus.minimum
+  , ``Pelorus.Word.cone_spec
+  , ``Pelorus.Word.eval_spec
+  , ``Pelorus.Word.correct
+  , ``Pelorus.Word.fewest
+  , ``Pelorus.Word.exact_cost
+  , ``Pelorus.Word.specialize
+  , ``Parallax.advances
+  , ``Parallax.invariant
+  , ``Parallax.sound
+  , ``Parallax.keeps
+  , ``Parallax.absent
+  , ``Parallax.append
+  , ``Parallax.traverse
+  , ``Parallax.realize
+  , ``Parallax.residual
+  , ``Parallax.distinguish
+  , ``Parallax.minimal
+  , ``Parallax.shortest
+  , ``Parallax.Word.member
+  , ``Parallax.Word.test
+  , ``Parallax.Word.correct
+  , ``Parallax.Word.specialize
+  , ``EndpointText.correct
+  , ``EndpointWasm.correct
+  , ``EndpointDriver.installed
+  , ``EndpointDriver.drive_eq
+  , ``EndpointDriver.exact
+  , ``EndpointDriver.execution
+  , ``EndpointDriver.surface_return
+  , ``EndpointHost.step
+  , ``EndpointHost.run_eq
+  , ``EndpointHost.admission
+  , ``EndpointHost.replace
+  , ``EndpointHost.source
+  , ``EndpointHost.recurring
+  , ``EndpointMemory.text_emit
+  , ``EndpointMemory.binary_emit
+  , ``EndpointMemory.recover_render
+  , ``EndpointMemory.bounds
+  , ``EndpointMemory.execution
+  , ``EndpointMemory.surface_return
+  , ``RunnerBoundary.needs_context
+  , ``RunnerBoundary.preservation
+  , ``RunnerBoundary.progress
+  , ``RunnerBoundary.blocked_iff
+  , ``Installed.returned
+  , ``Installed.project
+  , ``Installed.exact_run
+  , ``Installed.replace
+  , ``Installed.source
+  , ``Installed.return_value
+  , ``Installed.erase_guards
+  , ``Installed.different_handles
+  , ``Installed.progress
+  , ``Installed.layout_checked
+  , ``Installed.stack_admission
+  , ``Installed.install
+  , ``Installed.soundness
+  , ``RunnerBoundary.projection_needs_frame
+  , ``RunnerBoundary.judgment_iff
+  , ``RunnerBoundary.Judgment.preservation
+  , ``RunnerBoundary.Judgment.progress
+  , ``RunnerBoundary.Judgment.unique
+  , ``LexicalOwnership.Eval.frame
+  , ``LexicalOwnership.check_frame
+  , ``Installed.execution_frame
+  , ``Installed.cross_loan
+  , ``StagedExecution.preservation
+  , ``StagedExecution.progress
+  , ``StagedExecution.soundness
+  , ``StagedExecution.reconstruct
+  , ``Independent.compatible
+  , ``Independent.Merge.run_iff
+  , ``Independent.finish_unique
+  , ``Independent.deadline
+  , ``Kernel.Sites.owner_poll
+  , ``Kernel.Sites.exact_cut
+  , ``Kernel.Sites.residual
+  , ``Kernel.Sites.realizable
+  , ``Kernel.Sites.soundness
+  , ``Kernel.Sites.open_entry
+  , ``Kernel.Sites.coverage
+  , ``Kernel.Sites.exact_clearance
+  , ``LoanInference.exact
+  , ``LoanInference.possible_iff
+  , ``LoanInference.forced_iff
+  , ``LoanInference.extend
+  , ``LoanInference.rows
+  , ``LoanInference.release_at
+  , ``LoanInference.agreement
+  , ``LoanInference.owner_orders
+  , ``LoanInference.execution
+  , ``LoanInference.independent
+  , ``Kernel.Sites.invisible
+  , ``Kernel.Arguments.Fits.closed
+  , ``Kernel.OpenEvaluation.substitution_iff
+  , ``Kernel.OpenEvaluation.supply
+  , ``Kernel.OpenEvaluation.first
+  , ``Kernel.OpenEvaluation.execution
+  , ``Kernel.OpenEvaluation.erased_calls
+  , ``Kernel.OpenEvaluation.worker_iff
+  , ``Kernel.OpenEvaluation.uniform
+  , ``Kernel.OpenEvaluation.specialize
+  , ``RecursiveFunctions.CallbackBudget.inhabited_iff
+  , ``RecursiveFunctions.CallbackBudget.exact_steps
+  , ``RecursiveFunctions.CallbackBudget.ticks_iff
+  , ``RecursiveFunctions.CallbackBudget.check_iff
+  , ``RecursiveFunctions.CallbackBudget.admitted
+  , ``RecursiveFunctions.CallbackBudget.host_iff
+  , ``RecursiveFunctions.CallbackBudget.invocation
+  , ``RecursiveFunctions.CallbackBudget.certified
+  , ``RecursiveFunctions.CallbackBudget.worker
+  , ``Kernel.Relational.Operands.close
+  , ``Kernel.Layout.arguments_twice
+  , ``Kernel.Relational.Terms.sub
+  , ``Kernel.Relational.Frames.capture
+  , ``Kernel.Relational.Arms.fill
+  , ``Kernel.Relational.inspection
+  , ``Kernel.Relational.step
+  , ``Kernel.Relational.fundamental
+  , ``Kernel.Relational.adequacy
+  , ``Kernel.Relational.typed_cut
+  , ``Kernel.Joint.Terms.sub
+  , ``Kernel.Joint.Terms.project
+  , ``Kernel.Joint.Arms.project
+  , ``Kernel.Joint.Stacks.plug
+  , ``Kernel.Joint.Stacks.holes
+  , ``Kernel.Joint.Stacks.capture
+  , ``Kernel.Joint.Arms.fill
+  , ``Kernel.Joint.inspection
+  , ``Kernel.Joint.Cut.project
+  , ``Kernel.Joint.step
+  , ``Kernel.Joint.execution
+  , ``Kernel.Joint.Cut.read_eq
+  , ``Kernel.Joint.soundness
+  , ``Kernel.Joint.fundamental
+  , ``Kernel.Joint.replace
+  , ``Kernel.Joint.uniform_terms
+  , ``Kernel.Joint.uniform_definitions
+  , ``Kernel.Joint.uniform_gates
+  , ``Kernel.Joint.diagonal_iff
+  , ``Kernel.Joint.Update.definitions
+  , ``Kernel.Joint.restart
+  , ``Kernel.Joint.switches
+  , ``Kernel.Joint.clients
+  , ``Kernel.Joint.Dispatch.definitions
+  , ``Kernel.Joint.Dispatch.no_uniform
+  , ``Kernel.Joint.Dispatch.wrong_decoder
+  , ``Kernel.Joint.Dispatch.dispatch
+  , ``Kernel.Joint.Dispatch.visible
+  , ``Kernel.Joint.Dispatch.change
+  , ``Kernel.Joint.Dispatch.live
+  , ``Kernel.Sites.command_cut
+  , ``Kernel.Joint.Dispatch.split_valid
+  , ``Kernel.Joint.Dispatch.no_refresh
+  , ``Kernel.Layout.Schedule.playWith_fused
+  , ``Kernel.Joint.Cut.bounded
+  , ``Kernel.Live.Cache.execution
+  , ``Kernel.Replacement.histories
+  , ``Kernel.Replacement.local_iff
+  , ``Kernel.Replacement.switches_iff
+  , ``Kernel.Replacement.of_update
+  , ``Kernel.Replacement.Deployment.exact
+  , ``Kernel.Replacement.trials_iff
+  , ``Kernel.Replacement.workers_iff
+  , ``Kernel.Replacement.composition
+  , ``Kernel.Replacement.clients_iff
+  , ``Kernel.Replacement.bind_iff
+  , ``Kernel.Replacement.structural
+  , ``Kernel.Replacement.fundamental
+  , ``Kernel.Replacement.Interception.standalone
+  , ``Kernel.Replacement.Interception.unsafe_at_zero
+  , ``Kernel.Replacement.Interception.different_shape
+  , ``Kernel.Replacement.Interception.independent
+  , ``Kernel.Live.execution
+  , ``Kernel.Live.exact
+  , ``Kernel.Live.soundness
+  , ``Kernel.Live.realize
+  , ``Kernel.Live.launch
+  , ``Kernel.Live.clients
+  , ``Kernel.Live.install
+  , ``Kernel.Live.handoff
+  , ``Kernel.Live.restore
+  , ``Kernel.Live.futures
+  , ``Kernel.Live.returned
+  , ``Kernel.Live.compile
+  , ``Kernel.Artifact.execution
+  , ``Kernel.Artifact.returned
+  , ``Kernel.Artifact.run_eq
+  , ``Kernel.Artifact.futures
+  , ``Kernel.Artifact.relocate
+  , ``Kernel.Artifact.source
+  , ``Kernel.Image.typed
+  , ``Kernel.Image.guarded
+  , ``Kernel.Image.sound
+  , ``Kernel.Conversion.Respects.programs
+  , ``Kernel.Conversion.exposed
+  , ``Kernel.View.equivalence
+  , ``Kernel.View.stable
+  , ``Kernel.View.Stable.le
+  , ``Kernel.View.link_iff
+  , ``Kernel.View.fundamental
+  , ``Kernel.View.sound
+  , ``Kernel.View.witness
+  , ``Kernel.View.contextual_iff
+  , ``Kernel.View.Keeps.minimal
+  , ``Kernel.View.Keeps.reuse_iff
+  , ``Kernel.View.Keeps.loss_iff
+  , ``Kernel.View.origin
+  , ``Kernel.View.replace
+  , ``Kernel.Layout.typed
+  , ``Kernel.Layout.arm
+  , ``Kernel.Layout.valid
+  , ``Kernel.Layout.compile_guarded
+  , ``Kernel.Layout.sound
+  , ``Kernel.Layout.change
+  , ``Kernel.Layout.signal_eq
+  , ``Kernel.Layout.Schedule.owner_word
+  , ``Kernel.Layout.Schedule.simulation
+  , ``Kernel.Layout.exact
+  , ``Kernel.Layout.safe
+  , ``Kernel.Layout.realize
+  , ``Kernel.Layout.account
+  , ``Kernel.Layout.migrate_twice
+  , ``Kernel.Layout.Schedule.play_fused
+  , ``Kernel.Layout.Schedule.commands_fused
+  , ``Kernel.Layout.Schedule.last_fused
+  , ``Kernel.Layout.Schedule.releases_fused
+  , ``Kernel.Layout.Schedule.cost
+  , ``Kernel.Relational.Programs.diagonal
+  , ``Kernel.Relational.test_typed
+  , ``Kernel.Relational.all_tests
+  , ``RecursiveRelation.unique_iff
+  , ``RecursiveRelation.ranked_iff
+  , ``RecursiveRelation.least_context
+  , ``RecursiveRelation.local_coinduction
+  , ``RecursiveRelation.exact_unfold
+  , ``RecursiveRelation.agrees_with_guarded
+  , ``RecursiveRelation.Shape.substitution
+  , ``RecursiveRelation.Shape.unfold_same_index
+  , ``RecursiveRelation.Shape.conversion
+  , ``RecursiveRelation.compat_convert
+  , ``RecursiveRelation.return_conversion
+  , ``RecursiveRelation.Counterexample.constant_conflict
+  , ``RecursiveRelation.Counterexample.zero_conflict
+  , ``RecursiveRelation.Test.exact
+  , ``RecursiveRelation.Test.all_depths
+  , ``RecursiveRelation.Test.determined_iff
+  , ``RecursiveRelation.Test.unique_paid
+  , ``Kernel.Relational.Nodes.bounded
+  , ``Kernel.Relational.bounded_iff
+  , ``Kernel.Relational.loop_separates
+  , ``Kernel.Relational.Sequencing.transport
+  , ``Kernel.Relational.Sequencing.keep_run
+  , ``Kernel.Relational.Sequencing.step_iff
+  , ``Kernel.Relational.Sequencing.necessary
+  , ``Kernel.Relational.Sequencing.sufficient
+  , ``Kernel.Relational.Sequencing.bind_iff
+  , ``Kernel.Relational.Sequencing.first_typed
+  , ``Kernel.Relational.Sequencing.visible_only
+  , ``Kernel.Relational.Sequencing.silent_return
+  , ``Kernel.Relational.Sequencing.closing_typed
+  , ``Kernel.Relational.Sequencing.retry
+  , ``Kernel.Relational.Sequencing.after_retry
+  , ``Kernel.Relational.Sequencing.blocked_conflict
+  , ``Observation.Inspection.chain
+  , ``Observation.Inspection.uniform_iff
+  , ``Observation.Inspection.implementation_iff
+  , ``Observation.Inspection.normal_iff
+  , ``Observation.Inspection.exact_iff
+  , ``Observation.Inspection.read_iff
+  , ``Observation.Inspection.deterministic
+  , ``Observation.Inspection.initial
+  , ``Observation.Inspection.ranked
+  , ``Kernel.Internal.unchanged
+  , ``Kernel.Internal.diamond
+  , ``Kernel.Internal.slide
+  , ``Kernel.Internal.weak_step
+  , ``Kernel.Internal.recovery_iff
+  , ``Kernel.Internal.owner
+  , ``Kernel.Internal.stopped
+  , ``Kernel.Internal.commutes
+  , ``Kernel.Internal.computing
+  , ``Kernel.Internal.probe_recovers
+  , ``Kernel.Internal.worker_iff
+  , ``Kernel.Internal.futures_iff
+  , ``Kernel.Internal.immediate_iff
+  , ``Kernel.Internal.normalizes
+  , ``Kernel.Internal.dispatch_iff
+  , ``Kernel.Internal.implements
+  , ``Kernel.Internal.infinite
+  , ``Kernel.Internal.node_iff
+  , ``Kernel.Internal.binds_typed
+  , ``Kernel.Internal.remove_one
+  , ``Kernel.Internal.complete_binds
+  , ``Kernel.Internal.binds_iff
+  , ``Kernel.Internal.positive_delay
+  , ``Kernel.Internal.spin_typed
+  , ``Kernel.Internal.spin_unbounded
+  , ``Kernel.Internal.bind_bound_iff
+  , ``Kernel.Internal.bind_worker_iff
+  , ``Kernel.Internal.bind_lower
+  , ``Kernel.Has.closed
+  , ``Kernel.Typed.sub
+  , ``Kernel.Typed.beta
+  , ``Kernel.Arm.sub
+  , ``Kernel.Typed.weaken
+  , ``Kernel.Exposed.unique
+  , ``Kernel.Hole.formal
+  , ``Kernel.Exposed.cut
+  , ``Kernel.captured
+  , ``Kernel.Arm.fill
+  , ``Kernel.intercept
+  , ``Kernel.Offer.cut
+  , ``Kernel.Offer.commit
+  , ``Kernel.Checked.guarded
+  , ``Kernel.Guarded.preservation
+  , ``Kernel.Guarded.execute_iff
+  , ``Kernel.Guarded.frame
+  , ``Kernel.Move.preserves_guarded
+  , ``Kernel.Run.preserves_guarded
+  , ``Kernel.preservation
+  , ``Kernel.progress
+  , ``Kernel.soundness
+  , ``Kernel.inspect_exact
+  , ``Kernel.deterministic
+  , ``Kernel.Physical.start
+  , ``Kernel.Physical.host
+  , ``Kernel.Physical.commit
+  , ``Kernel.Physical.permitted
+  , ``Kernel.Move.preserves
+  , ``Kernel.resume_iff
+  , ``Kernel.poll_iff
+  , ``Kernel.Run.account
+  , ``Kernel.Run.no_reuse
+  , ``Kernel.Safe.frontier
+  , ``Kernel.Run.preserves
+  , ``Kernel.execution
+  , ``Kernel.advance_iff
+  , ``Kernel.execute_iff
+  , ``Kernel.expand_iff
+  , ``Kernel.install
+  , ``Kernel.reflect_event
+  , ``Kernel.reflect_trace
+  , ``Kernel.refinement
+  , ``Kernel.end_to_end
+  , ``Kernel.Checked.frame
+  , ``Kernel.Typed.frame
+  , ``Kernel.Run.frame
+  , ``Kernel.Scheme.specialize
+  , ``Kernel.Scheme.instantiate
+  , ``Kernel.Scheme.application
+  , ``Kernel.generic_reserved
+  , ``Kernel.reset_checked
+  , ``Kernel.Policy.checked
+  , ``Kernel.stop_requires_identity
+  , ``Kernel.policy_more_identity
+  , ``Kernel.entry
+  , ``Kernel.custody
+  , ``Kernel.executable_soundness
+  , ``Kernel.installed_execution
+  , ``Kernel.event_cut
+  , ``Kernel.project_io
+  , ``Kernel.project_control
+  , ``Kernel.project_source
+  , ``Kernel.project_prefix
+  , ``Kernel.future_iff
+  , ``Kernel.cutover
+  , ``Kernel.handoff
+  , ``Kernel.resume_source
+  , ``Kernel.receive_exact
+  , ``Kernel.InstalledAt.returned
+  , ``Kernel.InstalledAt.live
+  , ``Kernel.open_handoff
+  , ``Kernel.schedule_exact
+  , ``Kernel.machine_dispatch
+  , ``Kernel.recorded
+  , ``Installed.fits_of_distinct
+  , ``Installed.fits_iff_distinct
+  , ``Installed.numbered
+  , ``Installed.sample_iff
+  , ``Installed.release_iff
+  , ``Installed.minimal
+  , ``Kernel.InstalledAt.slots_iff
+  , ``Argument.inspect_sound
+  , ``Argument.progress
+  , ``Argument.prefix_sound
+  , ``Argument.residual
+  , ``Argument.exact_cost
+  , ``Argument.capacity
+  , ``Argument.reserve
+  , ``Argument.grow
+  , ``Argument.keep
+  , ``Argument.execute_iff
+  , ``Argument.soundness
+  , ``Argument.installed
+  , ``StagedExecution.Example.reject_stop
+  , ``StagedExecution.Example.refused
+  , ``StagedExecution.Example.completed
+  ]
+
+private def requiredMiddle : List Name :=
   [ ``Port.sum_left
   , ``Port.sum_right
   , ``Port.product
@@ -16,8 +918,52 @@ private def required : List Name :=
   , ``Port.Native.partners
   , ``Port.Native.Frames.separate
   , ``Port.Native.Frames.minimum
+  , ``Port.Native.Frames.pinned
+  , ``Port.Native.Frames.completes
+  , ``Port.Native.Frames.reachable
+  , ``Port.Native.Frames.exact
+  , ``Port.Native.Frames.optimal
+  , ``Port.Native.Frames.attained
+  , ``Port.Native.Frames.custody
+  , ``Port.Native.Frames.reserved
+  , ``Port.Native.Entry.ready_iff
+  , ``Port.Native.Entry.Take.consumed
+  , ``Port.Native.Entry.Take.position
+  , ``Port.Native.Entry.install
+  , ``Port.Progress.preservation
+  , ``Port.Progress.progress
+  , ``Port.Progress.result
+  , ``Port.Progress.recovery
+  , ``Port.Progress.completes_iff
+  , ``Port.Progress.minimum
+  , ``Port.Progress.lowered
+  , ``Port.Progress.reuse
+  , ``Port.Progress.recoverable_iff
+  , ``Port.Cut.finishesAs
+  , ``Port.Cut.realizable_iff
+  , ``Port.Cut.Match.start_valid
+  , ``Port.Cut.Match.Step.preserves
+  , ``Port.Cut.Match.Run.account
+  , ``Port.Cut.Match.Valid.done
+  , ``Port.Cut.Match.Valid.last
+  , ``Port.Cut.Match.progress
+  , ``Port.Cut.Match.completion
+  , ``Port.Cut.Match.Run.exact_cost
+  , ``Port.Cut.Match.minimum
+  , ``Port.Cut.Match.continuation
+  , ``Port.Cut.Match.maximal
+  , ``Port.Cut.Match.unique
+  , ``Port.Cut.Match.Run.replay
+  , ``Port.Cut.Match.Run.lowered
+  , ``Port.Cut.Match.Run.schedule
+  , ``Port.Cut.Match.reconstruct
+  , ``Port.Cut.Match.joint_iff
+  , ``Port.Cut.Match.Run.positions
+  , ``Port.Cut.Match.Run.native
   , ``Port.Native.atPC
+  , ``Port.Native.selectedAddress
   , ``Port.Native.samePeer
+  , ``Port.Native.projectedOutputs
   , ``Port.Native.rowAt
   , ``Port.Native.dispatch
   , ``Port.Native.transfer
@@ -80,6 +1026,13 @@ private def required : List Name :=
   , ``Port.Target.routeAt
   , ``Port.Target.specialize
   , ``Port.Target.position_guard
+  , ``Port.Target.paired
+  , ``Port.Target.edge
+  , ``Port.Target.separate
+  , ``Port.Cut.afterAttempts
+  , ``Port.Cut.segment_append
+  , ``Port.Cut.Row.split
+  , ``Port.Target.exchange_guard
   , ``Port.Transport.append
   , ``Port.Transport.keep_iff
   , ``Port.Transport.switch_iff
@@ -223,6 +1176,9 @@ private def required : List Name :=
   , ``Port.Cut.Handoff.Transfer.pending_iff
   , ``Port.Cut.Handoff.Receipts.complete
   , ``Port.Cut.Handoff.Receipts.compact_iff
+  , ``Port.Cut.Handoff.Receipts.first_free_iff
+  , ``Port.Cut.Handoff.Receipts.advance_free
+  , ``Port.Cut.Handoff.Receipts.match_free
   , ``Port.Cut.Handoff.Receipts.to_matching
   , ``Port.Cut.Handoff.Receipts.of_matching
   , ``Port.Cut.Handoff.Receipts.replay_iff
@@ -336,13 +1292,144 @@ private def required : List Name :=
   , ``Port.Cut.optimal
   , ``Sequence.Action.advance_iff
   , ``Role.reentry
+  , ``RoleCompact.Map.start
+  , ``RoleCompact.Map.onto
+  , ``RoleCompact.Map.history
+  , ``RoleCompact.Map.drive_eq
+  , ``RoleCompact.Map.installed
+  , ``RoleCompact.Map.exact_iff
+  , ``RoleCompact.Map.keeps
+  , ``RoleCompact.Map.visible
+  , ``RoleCompact.Map.reuse_iff
+  , ``RoleCompact.Map.minimal
   , ``Role.invariant
   , ``Role.word_exact
   , ``Role.turn_contract
   , ``Role.poll_count
   , ``Role.step
+  , ``Observation.Ranked.bounded
+  , ``Observation.Ranked.no_divergence
+  , ``Observation.Ranked.ready
+  , ``Observation.Ranked.project_path
+  , ``Observation.Ranked.lift_path
+  , ``Observation.Ranked.infinite
+  , ``Observation.Ranked.parallel
+  , ``Observation.Ranked.recoverable
+  , ``Observation.Ranked.factors
+  , ``Observation.realizable_iff
+  , ``Observation.canonical_iff
+  , ``Observation.Coding.required_subset
+  , ``Observation.distributed_iff
+  , ``Observation.histories_iff
+  , ``Observation.Search.sound
+  , ``Observation.Search.greatest
+  , ``Observation.Search.Enumerate.first_family
+  , ``Observation.Search.Enumerate.first_arrow
+  , ``Observation.Search.Architecture.fits_iff
+  , ``Observation.Search.Architecture.synthesize_eq
+  , ``Observation.Search.Architecture.implements
+  , ``Observation.Search.Architecture.synthesize_iff
+  , ``Observation.Round.necessary
+  , ``Observation.Round.sufficient
+  , ``Observation.Round.skippable
+  , ``Observation.Round.mandatory
+  , ``Observation.Round.compile_iff
+  , ``Observation.Round.implements
+  , ``Observation.Round.Protocol.deterministic
+  , ``Observation.Round.overlap
+  , ``Observation.Round.distinguish
+  , ``Observation.Round.informative
+  , ``Observation.Round.two_values
+  , ``Observation.Round.coverage
+  , ``Observation.Round.Route.ranked
+  , ``Observation.Round.coordinated_iff
+  , ``Observation.Round.coordinate_iff
+  , ``Observation.Round.implements_route
+  , ``Observation.Round.sends_iff
+  , ``Observation.Round.Protocol.packet
+  , ``Observation.Round.Protocol.attempt_iff
+  , ``Observation.Round.attempt_exact
+  , ``Role.Sites.compatible
+  , ``Role.Sites.replay
+  , ``Role.Sites.exact
+  , ``Role.Sites.service
+  , ``Role.Sites.every_order
+  , ``Role.Recursive.checked
+  , ``Role.Recursive.expose
+  , ``Role.Recursive.correspond
+  , ``Role.Recursive.ranked
+  , ``Role.Recursive.soundness
+  , ``Role.Recursive.exact_iff
+  , ``Role.Recursive.live_iff
+  , ``Role.Recursive.infinite
+  , ``Role.Recursive.separated
+  , ``Role.Recursive.distributed
+  , ``Role.Recursive.peak_bounds
+  , ``Role.Recursive.cleanup_peak
+  , ``Role.Recursive.dominates
+  , ``Role.Recursive.Within.after
+  , ``Role.Recursive.ranked_budget
+  , ``Role.Recursive.separated_at
+  , ``Role.Recursive.budget_lower
+  , ``Role.Recursive.budget_iff
+  , ``Role.Recursive.live_budget_iff
+  , ``Role.Recursive.evaluator_bound
+  , ``Role.Recursive.worker_budget_iff
+  , ``Observation.Assignment.relabel
+  , ``Observation.Assignment.exclusive
+  , ``Observation.Assignment.memory
+  , ``Role.Recursive.issued_iff
+  , ``Role.Recursive.no_replay
+  , ``Role.Recursive.admission_iff
+  , ``Role.Recursive.fresh_iff
+  , ``Role.Recursive.identity_visible
+  , ``Role.Recursive.owner_states
+  , ``Role.Recursive.owner_bound
+  , ``Role.Recursive.distinguish
+  , ``Role.Recursive.no_finite_worker
+  , ``Role.Execution.drive_iff
+  , ``Role.Execution.accepts_iff
+  , ``Role.Execution.preservation
+  , ``Role.Execution.progress
+  , ``Role.Execution.clear_iff
+  , ``Role.Execution.soundness
+  , ``Role.Execution.release_iff
+  , ``Role.Execution.Result.release_after
+  , ``Role.Execution.replacement
+  , ``Role.Execution.Result.prefix_iff
+  , ``Role.Execution.Result.rendezvous
+  , ``Role.Execution.Result.fifo
+  , ``Role.Execution.replay_committed
+  , ``Role.Cut.rendezvous_iff
+  , ``Role.Cut.buffered_iff
+  , ``Role.Cut.minimum
+  , ``Role.Cut.impossible
+  , ``Role.Cut.queue
+  , ``Role.Cut.Sample.reaches
+  , ``Role.Cut.joint_rendezvous
+  , ``Role.Cut.joint_fifo
+  , ``Role.Receipts.balance
+  , ``Role.Receipts.unique
+  , ``Role.Receipts.measured
+  , ``Role.Receipts.release
+  , ``Role.Receipts.Blocks.conserve
+  , ``Role.Receipts.Blocks.empty_iff
+  , ``Role.Receipts.Blocks.settled
   , ``Role.simulation
   , ``Role.preserves
+  , ``Role.Reduction.fits_iff
+  , ``Role.Reduction.check_iff
+  , ``Role.Reduction.equalBit_iff
+  , ``Role.Reduction.agree_iff
+  , ``Role.Contract.every_iff
+  , ``Role.Contract.sound
+  , ``Role.Contract.implements
+  , ``Role.Contract.Implements.transfer
+  , ``Role.ServiceChange.start
+  , ``Role.ServiceChange.progress
+  , ``Role.ServiceChange.preserved
+  , ``Role.ServiceChange.domain
+  , ``Role.ServiceChange.soundness
   , ``Role.Change.common
   , ``Role.Change.future
   , ``Role.Change.safe
@@ -353,6 +1440,9 @@ private def required : List Name :=
   , ``Role.History.exact_prefix
   , ``Role.History.source_cut
   , ``Role.History.necessary
+  , ``EndpointHistory.cut
+  , ``EndpointHistory.source
+  , ``EndpointHistory.necessary
   , ``Role.Live.replay
   , ``Role.Live.commits
   , ``Role.Network.execute_append
@@ -442,6 +1532,16 @@ private def required : List Name :=
   , ``Exclusion.Acquisition.extra_probe
   , ``Issuer.path_exact
   , ``Issuer.interval
+  , ``Issuer.Guard.bind_eval
+  , ``Issuer.Guard.bind_supports
+  , ``Issuer.Guard.bind_readOnce
+  , ``Issuer.Code.supports_readOnce
+  , ``Issuer.SharedCode.eval_compact
+  , ``Issuer.SharedCode.fresh_iff
+  , ``Issuer.SharedCode.fresh_expand
+  , ``Issuer.SharedCode.basis_compact
+  , ``Issuer.supports_eq
+  , ``Issuer.supports_exact
   , ``Issuer.basis_exact
   , ``Issuer.minimal_independent
   , ``Issuer.basis_unique
@@ -514,12 +1614,23 @@ private def required : List Name :=
   , ``UnusedDefinitions.source
   , ``UnusedDefinitions.specialized
   , ``ClosedContinuation.extend
+  , ``ClosedContinuation.key_exact
+  , ``ClosedContinuation.key_specializes
+  , ``ClosedContinuation.project_eq
   , ``ClosedContinuation.prepare_eq
   , ``ClosedContinuation.specialized
   , ``JoinArguments.expand_join_iff
   , ``JoinArguments.argument_scope
   , ``JoinSelection.align_iff_moves
   , ``JoinSelection.all_authored_paths
+  , ``Delimited.splice_meaning
+  , ``Delimited.usage
+  , ``Delimited.quiet_splice
+  , ``Delimited.quiet_lower
+  , ``Delimited.frames_exact
+  , ``Delimited.frames_expand
+  , ``Delimited.source_exact
+  , ``Delimited.machine_frames
   , ``JoinSoundness.elaboration
   , ``JoinSoundness.expansion
   , ``JoinSoundness.original_contract
@@ -544,6 +1655,14 @@ private def required : List Name :=
   , ``RelocationSearch.table_eq
   , ``LayoutMap.eligible
   , ``LayoutMap.table_eq
+  , ``LayoutMap.checks_iff
+  , ``LayoutMap.factor_iff
+  , ``LayoutMap.compact
+  , ``LayoutMap.unique
+  , ``LayoutMap.positions_iff
+  , ``LayoutMap.size
+  , ``LayoutMap.drive_map
+  , ``LayoutMap.quotient
   , ``UtilityTarget.decode
   , ``UtilityTarget.distinct
   , ``UtilityTarget.word_iff
@@ -595,6 +1714,8 @@ private def required : List Name :=
   , ``LoanObservation.distinguish
   , ``LoanObservation.source_equivalence
   , ``LoanFrontier.composition
+  , ``LoanFrontier.firstReleases_eq
+  , ``LoanFrontier.firstReleases_length_le
   , ``LoanFrontier.snapshot_execution
   , ``LoanFrontier.sequence_execution
   , ``LoanFrontier.reachable_available
@@ -732,7 +1853,10 @@ private def required : List Name :=
   , ``OpenHandler.MixedReplies.detects_own
   , ``OpenHandler.MixedReplies.covered
   , ``OpenHandler.MixedReplies.separates
-  , ``OpenHandler.MixedReplies.exact
+  ]
+
+private def requiredLast : List Name :=
+  [ ``OpenHandler.MixedReplies.exact
   , ``OpenHandler.MixedReplies.compare_none
   , ``OpenHandler.MixedReplies.compare_some
   , ``OpenHandler.MixedReplies.add_path_iff
@@ -755,6 +1879,7 @@ private def required : List Name :=
   , ``OpenHandler.Discard.Recursive.returns_exact
   , ``OpenHandler.Discard.Recursive.clients_iff
   , ``OpenHandler.Discard.Recursive.returns_suffice_iff
+  , ``OpenHandler.Discard.Recursive.Domain.enumerate_arrow
   , ``OpenHandler.Discard.Recursive.compile_correct
   , ``OpenHandler.Discard.Recursive.Search.table_covers
   , ``OpenHandler.Discard.Recursive.Search.table_paths
@@ -1286,6 +2411,38 @@ private def required : List Name :=
   , ``Protocol.QUIC.Vote.retry_budget
   , ``EndpointTarget.step_position
   , ``EndpointReplacement.unique_residual
+  , ``GraphMinimum.unique_address
+  , ``GraphMinimum.normalize
+  , ``GraphMinimum.unique_destination
+  , ``GraphMinimum.counterpart
+  , ``GraphMinimum.minimum
+  , ``GraphMinimum.total
+  , ``GraphMinimum.selected_iff
+  , ``GraphMinimum.round_trip
+  , ``GraphMinimum.compose
+  , ``GraphMinimum.distinct_sound
+  , ``LiveRevision.Same.refl
+  , ``LiveRevision.Same.symm
+  , ``LiveRevision.Same.trans
+  , ``LiveRevision.same_iff_physical
+  , ``LiveRevision.direct
+  , ``LiveRevision.lookup_fuse
+  , ``LiveRevision.fuse_iff
+  , ``LiveRevision.fuse_assoc
+  , ``LiveRevision.Valid.fuse
+  , ``LiveRevision.Same.step
+  , ``LiveRevision.Same.allowed
+  , ``LiveRevision.simulation
+  , ``LiveRevision.uninterrupted
+  , ``LiveRevision.exact_run
+  , ``LiveRevision.confluence
+  , ``LiveRevision.unique_position
+  , ``LiveRevision.Same.transfer
+  , ``LiveRevision.erase_guards
+  , ``LiveRevision.reconstruct
+  , ``LiveRevision.source
+  , ``LiveRevision.end_to_end
+  , ``LiveRevision.installed_execution
   , ``EndpointReplacement.same_offer
   , ``EndpointReplacement.transport
   , ``EndpointReplacement.switched_source
@@ -1338,11 +2495,22 @@ private def required : List Name :=
   , ``Link.CallWindow.cut_run
   , ``Link.CallWindow.optional_disjoint
   , ``Link.CallWindow.binding_unique
+  , ``Link.CallWindow.recover_binds
+  , ``Link.CallWindow.firstGap_spec
+  , ``Link.CallWindow.gap_calls
   , ``Link.CallWindow.accepts_iff
+  , ``ReplayJSON.object_iff
+  , ``ReplayJSON.lookup
   , ``Link.CallHistory.retries_keep_entry
+  , ``Link.CallHistory.collect_windows
+  , ``Link.CallHistory.scan_spec
+  , ``Link.CallHistory.scan_collect
+  , ``Link.CallHistory.inspectPrefix_spec
   , ``Link.CallHistory.projectCalls_iff
   , ``Link.CallHistory.first_difference
   , ``Link.CallHistory.check_iff
+  , ``Link.CallHistory.faithful_binds
+  , ``Link.CallHistory.noGap_iff
   , ``Link.CallHistory.readRooms_iff
   , ``Link.Buffered.of_synchronous
   , ``Link.Buffered.balance
@@ -1680,6 +2848,41 @@ private def required : List Name :=
   , ``Surface.Specializes.source_return
   , ``Surface.machine_source_run
   , ``Surface.machine_source_return
+  , ``Surface.Step.specialize
+  , ``Surface.Run.machine
+  , ``Surface.return_iff
+  , ``Surface.History.specialize
+  , ``Surface.Specializes.history
+  , ``Surface.equivalent_iff
+  , ``Surface.Cut.forward
+  , ``Surface.Cut.backward
+  , ``Surface.Cut.exact
+  , ``Surface.Cut.offer
+  , ``Surface.Cut.rendered
+  , ``Surface.Cut.resume
+  , ``Surface.entry
+  , ``Surface.Step.preserves
+  , ``Surface.History.preserves
+  , ``Surface.Checked.progress
+  , ``Surface.Checked.recheck_iff
+  , ``Surface.Local.minimal
+  , ``Surface.History.recover_eq
+  , ``Surface.History.checkpoint
+  , ``Surface.History.checkpoint_append
+  , ``Surface.History.futures
+  , ``Surface.recorded
+  , ``Surface.Cut.restart
+  , ``Surface.editNormal_eq
+  , ``Surface.Cut.edit_iff
+  , ``Surface.Checked.edit_iff
+  , ``Surface.Cut.same_edits_iff
+  , ``EditWitness.view_iff
+  , ``EditWitness.Shows.differs
+  , ``EditWitness.shortest_sound
+  , ``EditWitness.shortest_minimal
+  , ``EditWitness.shortest_none_iff
+  , ``Surface.diagnose_spec
+  , ``Surface.Decision.Spec.keep_iff
   , ``Surface.Examples.wrong_value_rejected
   , ``Surface.Examples.older_binding_kept
   , ``Surface.Examples.pending_receive_ignores_value
@@ -1716,6 +2919,8 @@ private def required : List Name :=
   , ``BranchExecution.run_embed_iff
   , ``BranchExecution.run_embed_origin
   ]
+
+private def required := requiredFirst ++ requiredMiddle ++ requiredLast
 
 private def permitted : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 

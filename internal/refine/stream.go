@@ -11,14 +11,8 @@ import (
 	"strings"
 )
 
-type streamOperands struct {
-	publish string
-	key     string
-	retire  string
-}
-
 // Translate the calls and their operands in source order.
-func completionCalls(stmts []ast.Stmt, operands streamOperands) (string, error) {
+func completionCalls(stmts []ast.Stmt) (string, error) {
 	var parts []string
 	for _, stmt := range stmts {
 		if branch, ok := stmt.(*ast.IfStmt); ok {
@@ -38,7 +32,7 @@ func completionCalls(stmts []ast.Stmt, operands streamOperands) (string, error) 
 			default:
 				return "", fmt.Errorf("unsupported completion guard %s", syntax(branch.Cond))
 			}
-			body, err := completionCalls(branch.Body.List, operands)
+			body, err := completionCalls(branch.Body.List)
 			if err != nil {
 				return "", err
 			}
@@ -46,11 +40,11 @@ func completionCalls(stmts []ast.Stmt, operands streamOperands) (string, error) 
 			continue
 		}
 		switch syntax(stmt) {
-		case operands.publish:
-			parts = append(parts, "[.publish "+operands.key+"]")
+		case "*dst = streamCompletionFromCQE(takt.NewRouteID(tok, route.generation), cqe)":
+			parts = append(parts, "[.publish ⟨q.token, q.generation⟩]")
 		case "b.routes.Delete(tok)":
 			parts = append(parts, "[.removeRoute q.token]")
-		case operands.retire:
+		case "b.backend.retirePolledContext(cqe)":
 			parts = append(parts, "[.retireContext q.token]")
 		default:
 			return "", fmt.Errorf("unsupported completion action %s", syntax(stmt))
@@ -125,27 +119,10 @@ func stream(files []*ast.File, constants *goConstants) (string, error) {
 	if len(write) < 3 || syntax(write[0]) != "tok := loadToken(cqe.Ext)" || syntax(write[len(write)-1]) != "return ok" {
 		return "", fmt.Errorf("unsupported stream route lookup or return")
 	}
-	var operands streamOperands
-	switch syntax(write[1]) {
-	case "route, ok := b.routes.Load(tok)":
-		operands = streamOperands{
-			publish: "*dst = streamCompletionFromCQE(takt.NewRouteID(tok, route.generation), cqe)",
-			key:     "⟨q.token, q.generation⟩",
-			retire:  "b.backend.retirePolledContext(cqe)",
-		}
-	case "id, ok := b.routes.Load(tok)":
-		if len(files) == 5 {
-			return "", fmt.Errorf("control custody requires the stream backend that passes the complete CQE to retirement")
-		}
-		operands = streamOperands{
-			publish: "*dst = streamCompletionFromCQE(id, cqe)",
-			key:     "q",
-			retire:  "b.backend.retirePolledContext(cqe.Ext)",
-		}
-	default:
+	if syntax(write[1]) != "route, ok := b.routes.Load(tok)" {
 		return "", fmt.Errorf("unsupported stream route lookup %s", syntax(write[1]))
 	}
-	dataCalls, err := completionCalls(write[2:len(write)-1], operands)
+	dataCalls, err := completionCalls(write[2 : len(write)-1])
 	if err != nil {
 		return "", err
 	}
@@ -153,7 +130,7 @@ func stream(files []*ast.File, constants *goConstants) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	controlCalls, err := completionCalls(cleanup, operands)
+	controlCalls, err := completionCalls(cleanup)
 	if err != nil {
 		return "", err
 	}

@@ -1,0 +1,19 @@
+resource buffer ballot;
+session ?Bool.?Bool.!Bool.?Bool.!Bool.!Bool.end;
+let pending = ballot;
+let result = reset {
+  let left = shift report {
+    recv Bool as vote;
+    let verdict = resume report(vote);
+    send verdict;
+    send verdict;
+    return verdict;
+  };
+  recv Bool as right;
+  send left && right;
+  recv Bool as final;
+  return final;
+};
+close;
+release pending;
+return result;

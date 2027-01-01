@@ -10,6 +10,7 @@ import {mkdtempSync, readFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
+import {checkScore} from "./score.mjs";
 
 const work = mkdtempSync(join(tmpdir(), "koto-memory-"));
 console.log("Role images and certificates in", work);
@@ -19,7 +20,7 @@ const koto = (command, ...args) => execFileSync("koto", [command, "-timeout", "8
 });
 async function compile(name) {
   const target = join(work, name + ".wasm");
-  koto("target", "-o", target, source(name));
+  koto("compile", "-o", target, source(name));
   const {instance} = await WebAssembly.instantiate(readFileSync(target));
   return instance.exports;
 }
@@ -29,7 +30,7 @@ const detailed = await compile("score");
 const output = join(work, "history.json");
 koto("relocate", "-history", "-o", output, source("keeper"), source("score"));
 const history = JSON.parse(readFileSync(output, "utf8"));
-assert.deepEqual(history.map(row => row.length), [2, 2, 2, 2]);
+checkScore(keeper, detailed, history);
 
 const kicks = {
   events: [0, 1],
@@ -134,31 +135,6 @@ function commit(role, pc, offer, bit) {
   assert.equal(role.KotoNext(pc, 0, 1 - bit), pc);
   return role.KotoNext(pc, 1, bit);
 }
-
-// Check a move at every poll boundary. Only the compact PC and tag
-// are live in the tracker. The detailed PC is an independent oracle.
-for (let word = 0; word < 256; word++) {
-  let pc = 0, tag = 0, expected = 0, score = 0;
-  for (let turn = 0; turn < 8; turn++) {
-    const goal = word >> turn & 1;
-    for (const bit of [0, goal]) {
-      const cell = history[pc][tag];
-      const dst = cell[0];
-      assert.equal(dst, expected);
-      assert.equal(detailed.KotoOffer(dst), keeper.KotoOffer(pc));
-      assert.equal(keeper.KotoNext(pc, 0, 1 - bit), pc);
-      assert.equal(detailed.KotoNext(dst, 0, 1 - bit), dst);
-      pc = keeper.KotoNext(pc, 1, bit);
-      tag = cell[1 + bit];
-      expected = detailed.KotoNext(expected, 1, bit);
-    }
-    score = (score + goal) % 4;
-    assert.equal(history[pc][tag][0], expected);
-    // The four turn entries in this layout are ordered by goal count.
-    assert.equal(expected, 2 * score);
-  }
-}
-console.log("Exact score at every cut of all 256 eight-verdict histories.");
 
 // Only a settled verdict counts. The score and window below are the test
 // oracle. The observer is given just the current cell and command.

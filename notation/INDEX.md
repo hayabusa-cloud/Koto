@@ -1,6 +1,6 @@
 # Notation Companions
 
-Read through the [notation ledger](../notation.md). These companions classify existing notation; they add no source plane.
+The [notation ledger](../notation.md) explains how to read a judgment. Use the meta-notation tables for the operations in a rule’s premises and the target tables for the evidence a host must supply. Both classify existing notation and introduce no new source plane.
 
 | File | Scope |
 |------|-------|

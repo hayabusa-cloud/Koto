@@ -184,7 +184,7 @@ private theorem under_runs (eq : HandlerCut.Equivalent loans s life p q)
 
 def Fresh (s : State) (life : Lifetime.State) := ∀ r ∈ s.owned, r ∉ life.retired
 
-private theorem free_commit (valid : a.Valid s after) (wf : s.WF)
+theorem free_commit (valid : a.Valid s after) (wf : s.WF)
     (empty : life.live = []) (fresh : Fresh s life) (loans : Lifetime.Loans) :
     ∃ ledger, Execution.Flow loans a life ledger ∧ ledger.live = [] ∧ Fresh after ledger := by
   cases valid with

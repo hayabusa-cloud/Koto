@@ -1,5 +1,5 @@
 import Proof.DiscoveryRollout
-import Lean.Data.Json
+import Proof.ReplayJSON
 
 /-! Read the two files that determine one applied handoff. A join names
     its kind in the policy. The linked pair supplies the original host. -/
@@ -19,7 +19,7 @@ open Lean (Json)
 
 private def parseJSON (bytes : ByteArray) : Except String Json := do
   let some text := String.fromUTF8? bytes | throw "invalid UTF-8 in handoff input"
-  Json.parse text
+  ReplayJSON.parseRecords text
 
 private def optionalList (row : Json) (key : String) : Except String (List Json) := do
   match row.getObjValD key with

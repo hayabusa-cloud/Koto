@@ -21,6 +21,13 @@ func LeanValue(v Value) string {
 // LeanResource encodes a parsed resource using its numeric identity.
 func LeanResource(r Resource) string { return fmt.Sprintf("⟨.%s, %d⟩", r.Kind, r.ID) }
 
+func writeSlotSchema(b *strings.Builder, owned string) {
+	fmt.Fprintf(b, `def slots := Koto.Installed.slotsOf %[1]s
+theorem schema : Koto.Installed.fits slots %[1]s := Koto.Installed.numbered rfl
+#print axioms schema
+`, owned)
+}
+
 // LeanAction encodes an action from a checked program.
 func (p Program) LeanAction(a Action) string {
 	switch a.Kind {

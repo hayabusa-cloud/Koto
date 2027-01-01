@@ -37,6 +37,69 @@ func TestPortStorage(t *testing.T) {
 	}
 }
 
+func TestProtocolSlotOrder(t *testing.T) {
+	const source = `protocol Player {
+		resource fd connection;
+		resource buffer first;
+		send true using first;
+		delegate first;
+		accept buffer second;
+		release second;
+		acquire buffer last;
+		close;
+		release last;
+		release connection;
+		return ();
+	}`
+	p, err := lang.ReadProtocol("player.koto", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.LeanSlotNames(); got != `["connection","first","second","last"]` {
+		t.Fatalf("slot order: %s", got)
+	}
+	want := map[string]int{"connection": 0, "first": 1, "second": 2, "last": 3}
+	for _, op := range p.Code {
+		if op.Slot.Name == "" {
+			continue
+		}
+		if id := p.Resource(op.Slot).ID; id != want[op.Slot.Name] {
+			t.Fatalf("%s: resource %d, want %d", op.Key(), id, want[op.Slot.Name])
+		}
+	}
+}
+
+// Repeat the player exchange from examples/ports with a fresh frame per turn.
+func BenchmarkProtocolCertificate(b *testing.B) {
+	for _, turns := range []int{1, 32, 128} {
+		b.Run(fmt.Sprintf("turns=%d", turns), func(b *testing.B) {
+			var src strings.Builder
+			src.WriteString(`protocol Player {
+  type Move = Red | Blue | Scout;
+  type Turn = (move: Move, ready: Bool);
+  type Event = Idle | Play(Turn);
+`)
+			for i := range turns {
+				fmt.Fprintf(&src, `  acquire buffer frame%[1]d;
+  send Play(Turn(Scout, true)) using frame%[1]d;
+  delegate frame%[1]d;
+  recv Move as seen%[1]d;
+`, i)
+			}
+			fmt.Fprintf(&src, "  close; return seen%d; }", turns-1)
+			data := []byte(src.String())
+			b.ReportAllocs()
+			for b.Loop() {
+				p, err := lang.ReadProtocol("player.koto", data)
+				if err != nil {
+					b.Fatal(err)
+				}
+				p.Certificate()
+			}
+		})
+	}
+}
+
 func TestPortOrdinals(t *testing.T) {
 	b, err := os.ReadFile("../../examples/ports/court.koto")
 	if err != nil {
@@ -59,13 +122,49 @@ func TestPortOrdinals(t *testing.T) {
 		t.Fatal(err, string(formatted))
 	}
 	image := p.Image()
-	q, err := lang.ReadProtocol("court.kir", image)
-	if err != nil || !bytes.Equal(q.Image(), image) {
-		t.Fatal(err)
+	for _, path := range []string{"court.kir", "-"} {
+		q, err := lang.ReadProtocol(path, image)
+		if err != nil || q == nil || !bytes.Equal(q.Image(), image) || q.Certificate() != p.Certificate() {
+			t.Fatalf("%s: reloading the court changed its image or proof inputs: %v", path, err)
+		}
+		if _, err := lang.ReadProtocol(path, append(image, '[', ']')); err == nil {
+			t.Fatalf("%s: accepted a second JSON value after the protocol", path)
+		}
 	}
 	bad := bytes.Replace(image, []byte(`"Size":7`), []byte(`"Size":8`), 1)
 	if _, err := lang.ReadProtocol("court.kir", bad); err == nil {
 		t.Fatal("accepted a changed ordinal bound")
+	}
+}
+
+func TestPortRankDifference(t *testing.T) {
+	// A four-way choice in the middle of a product. Pick occupies two
+	// ranks, so the following constructor cannot be indexed by rank.
+	p, err := lang.ReadProtocol("-", []byte(`protocol Vote {
+		type Move = Wait | Pick(Bool) | Pass;
+		type Turn = (home: Bool, move: Move, ready: Bool);
+		send Turn(true, Pick(true), false);
+		close;
+		return ();
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := p.Code[0]
+	want := send.Value.Eval(nil)
+	for _, tc := range []struct {
+		rank uint32
+		diff string
+	}{
+		{0, "Turn.home: expected true, got false"},
+		{8, "Turn.move: expected Pick, got Wait"},
+		{11, "Turn.move.Pick: expected true, got false"},
+		{13, "Turn.ready: expected false, got true"},
+		{15, "Turn.move: expected Pick, got Pass"},
+	} {
+		if got := p.RankMismatch(send.Type, want, tc.rank, ""); !strings.HasSuffix(got.Error(), tc.diff) {
+			t.Errorf("rank %d: want %q, got %v", tc.rank, tc.diff, got)
+		}
 	}
 }
 

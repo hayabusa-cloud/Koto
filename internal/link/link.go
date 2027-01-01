@@ -1,19 +1,18 @@
 // Copyright 2026 Hayabusa Cloud Co., Ltd.
 // SPDX-License-Identifier: MIT
 
-// Package link certifies rendezvous for finite endpoints and recurring roles.
-// Finite endpoints can also use buffered links.
+// Package link checks finite endpoints and recurring roles under rendezvous
+// or FIFO delivery and builds certificates for the Lean checker.
 package link
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"code.hybscloud.com/koto/internal/jsoninput"
 	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/verify"
 )
@@ -104,13 +103,15 @@ func readJSON(path string, dest any) ([]byte, error) {
 }
 
 func decodeJSON(path string, data []byte, dest any) error {
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(dest); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+	read := jsoninput.Read
+	switch dest.(type) {
+	case *cutFile, *changeFile:
+		// Here zero is a known count. Network manifests separately allow
+		// null to ask the linker to infer a peer.
+		read = jsoninput.ReadNonNull
 	}
-	if err := d.Decode(new(any)); err != io.EOF {
-		return fmt.Errorf("%s: expected one JSON object", path)
+	if err := read(bytes.NewReader(data), dest); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
 }
@@ -293,11 +294,19 @@ func schedule(endpoints []endpoint, roles []Role) ([]move, []lang.Value, error) 
 		if !changed {
 			var blocked []string
 			for i, c := range current {
-				if c.node.Kind != "return" {
-					blocked = append(blocked, fmt.Sprintf("%s %s %s", roles[i].Name, c.node.Action.Kind, roles[c.peers[0]].Name))
+				if c.node.Kind == "return" {
+					continue
 				}
+				op := "receive from"
+				if c.node.Action.Kind == "send" {
+					op = "send to"
+				}
+				action := len(endpoints[i].peers) - len(c.peers) + 1
+				blocked = append(blocked, fmt.Sprintf("role %q action %d (%s %q)",
+					roles[i].Name, action, op, roles[c.peers[0]].Name))
 			}
-			return nil, nil, fmt.Errorf("no matching rendezvous: %s", strings.Join(blocked, ", "))
+			// A maximal prefix can certify that no other order goes further.
+			return moves, nil, fmt.Errorf("no matching rendezvous for %s", strings.Join(blocked, ", "))
 		}
 	}
 }

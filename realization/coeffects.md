@@ -97,7 +97,7 @@ intoView(x,c) = inl x             ⇒ use(x)=use(τ_a)
 
 The last two lines are branch obligations. Exactly one branch survives; no `intoView` result replaces an owned focus with `Unit`. Contextual duplication therefore duplicates only unrestricted `τ_c`, while focused affine or linear authority remains subject to `Θ`.
 
-Principal-layer split: `cove` owns explicit ambient carriers (`View`, `SuspensionView`, `Checked`, `Guarded`, their Expr forms, and rule/report structure); `takt` owns resumable execution carriers (`takt.Dispatcher[D]`, `takt.Backend[B]`); `iox` owns error/progress classification.
+`cove` carries observations, requirements, checked and guarded values, rules and reports. Its `expr` package represents requirement trees. A tree projects to a predicate when building a rule or guard. `step.View` pairs context with a suspension. `world.Frontier` binds one preorder and a point to the indexed trace. See the [Go translation and its admission conditions](compilation.md#vi11--contextual-compilation). `takt` owns dispatch and backend execution. `iox` classifies progress and errors.
 
 `quoteReq` is lossy quotation into the explicit requirement fragment. A native `ReqExpr` retains its Boolean/pullback structure, but after `reflectReq` crosses to closure form, quotation can recover only an extensionally equal atom.
 
@@ -117,7 +117,7 @@ holds(later rel,c,0,v) = true
 holds(later rel,c,n+1,v) = holds(rel,c,n,v)
 ```
 
-The host nil-as-true convention requires the named target adapter above; it is not implicit Koto equality. `preorderHolds`, `forcingHolds`, `forcingMonotoneAt`, and `holds` are `Meta_K` observations. Ordinary application of a `Preorder`, `Forcing`, `ForcingExpr`, or `Relation` carrier is ill-typed, so no hidden callable coercion is admitted.
+A nil predicate and an unset tree are invalid. A host profile may explicitly select `NilReqAsTrue_Ω` at an optional input and apply `cove.OrDefault(r, cove.True[C]())` before quotation. `preorderHolds`, `forcingHolds`, `forcingMonotoneAt` and `holds` are `Meta_K` observations. Ordinary source application of a `Preorder`, `Forcing`, `ForcingExpr` or `Relation` carrier remains ill-typed.
 
 `World`, `StepIndex`, `Preorder`, `Transition`, `Forcing`, `ForcingExpr`, `Relation`, `IndexedView`, and `IndexedSuspensionView` are first-class χ/LR witnesses for step-indexed Kripke reasoning. They refine `Req`, `ReqExpr`, `View`, and `SuspensionView`; they do not create a new source plane and do not move runner realization into χ or turn realization memory `Μ` into source-owned state.
 

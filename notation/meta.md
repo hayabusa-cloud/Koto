@@ -134,7 +134,7 @@ MultiCallMiddleware =
   {m∈HostOnlyMiddleware | ∃event,next. callsNext(m,event,next)>1}
 ```
 
-`Middleware`, `MiddlewareIdentity`, `AffineMiddleware`, `HostOnlyMiddleware`, and `MultiCallMiddleware` are `Meta_K` sorts or values; `∘_L` is ordered `Meta_K` endomorphism composition. `callsNext`, `noEscape`, `commuteMW`, `wrap`, `lift_Ω`, and `mk_E` are the `Proof_K`, `Meta_K`, or `Target_K` operators expanded by `../realization/middleware.md`; none is source syntax.
+`Middleware`, `MiddlewareIdentity`, `AffineMiddleware`, `HostOnlyMiddleware`, and `MultiCallMiddleware` are `Meta_K` sorts or values. `∘_L` is ordered `Meta_K` endomorphism composition. `callsNext`, `noEscape`, `commuteMW`, `wrap`, `lift_Ω`, and `mk_E` are the `Proof_K`, `Meta_K`, or `Target_K` operators expanded by the [middleware rules](../realization/middleware.md). None is source syntax.
 
 ### Metatheory Law Operators
 
@@ -148,7 +148,7 @@ next      : RuntimeState_K ⇀ RuntimeObservation_K
 
 Write `release(t,x:R[κ])` when `t` consumes `x` in one declared authority transition. The notation `scopeOpen(a) ▷ scopeClose(a,x)` means that `x` closes the scope token opened by `a`.
 
-`SurfaceInput_K`, `CanonicalArtifact_K`, `Dispatcher_K`, `Focus_K`, `Handler_K`, `RuntimeState_K`, `RuntimeObservation_K`, and `ResourceRow_K` are meta-sorts, never source types. `elaborate` and `dispatch` are `Meta_K` partial functions. `step`, `next`, their resource-row projections, and scope events are `Realization_K`; their determinism and authority laws are stated in `../metatheory/logical-relations.md`.
+`SurfaceInput_K`, `CanonicalArtifact_K`, `Dispatcher_K`, `Focus_K`, `Handler_K`, `RuntimeState_K`, `RuntimeObservation_K`, and `ResourceRow_K` are meta-sorts, never source types. `elaborate` and `dispatch` are `Meta_K` partial functions. `step`, `next`, their resource-row projections, and scope events are `Realization_K`. The [logical relations](../metatheory/logical-relations.md) state their determinism and authority laws.
 
 ### Session Meta-Functions
 
@@ -529,9 +529,9 @@ abortWitness_{Ω,𝓗}(d,x) iff
   AbortLoweringWitness_{Ω,𝓗}(d,x)≠∅
 ```
 
-`../metatheory/sessions-outcomes.md`, `../typing.md`, and `../realization/coeffects.md` give the exact expansions of these declarations.
+See [sessions and outcomes](../metatheory/sessions-outcomes.md), the [typing rules](../typing.md) and [coeffect realization](../realization/coeffects.md) for the exact expansions of these declarations.
 
-The proof predicates can certify a rule or extension but are not object terms. The `Meta_K` projections and report discriminator cannot create proof evidence. `noRawSessionPerform` is exactly the range predicate of proof-relevant `elabΣ`: the defining clauses in `../metatheory/sessions-outcomes.md` admit a session operation only through its checked `perform^ψ` or `ExprEffect^ψ` image. `terminalSessionDisposition(d,Σ)` consumes every active role-local frontier in `Σ` exactly once as an exceptional exit; it does not add an `aborted` session type or a `Ctrl[E]` constructor.
+The proof predicates can certify a rule or extension but are not object terms. The `Meta_K` projections and report discriminator cannot create proof evidence. `noRawSessionPerform` is exactly the range predicate of proof-relevant `elabΣ`. The [defining clauses](../metatheory/sessions-outcomes.md) admit a session operation only through its checked `perform^ψ` or `ExprEffect^ψ` image. `terminalSessionDisposition(d,Σ)` consumes every active role-local frontier in `Σ` exactly once as an exceptional exit. It does not add an `aborted` session type or a `Ctrl[E]` constructor.
 
 ### Observation and Runner Helpers
 

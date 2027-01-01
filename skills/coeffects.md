@@ -61,7 +61,7 @@ extend (extend v f) g = extend v (λw. g (extend w f))
 needExpr(c, reqAll(χ₁,…,χₙ)) ↦ ∧ᵢ needExpr(c, χᵢ)
 ```
 
-For pure, total predicates at a fixed context, adding a true requirement leaves the Boolean answer unchanged, and adding a false one makes the answer false. Swapping two requirements gives the same answer. In `cove`, `ExprAll` tests its operands from left to right and stops at the first false one. Swapping them can therefore change which predicates run. [Reduction rules](../reduction.md#iii11--coeffects-comonads-and-commands)
+For pure, total predicates at a fixed context, adding a true requirement leaves the Boolean answer unchanged, and adding a false one makes the answer false. Swapping two requirements gives the same answer. In `code.hybscloud.com/cove/expr`, `expr.All` tests its operands from left to right and stops at the first false one. Swapping them can therefore change which predicates run. [Reduction rules](../reduction.md#iii11--coeffects-comonads-and-commands)
 
 ### 5. Compose with Effects
 
@@ -78,21 +78,27 @@ The effect handler discharges `Δ`; the coeffect evidence `χ` is supplied at th
 
 ### 6. Map to cove Carriers
 
-Coeffect terms map to `cove` carriers:
+Use the [contextual compilation rules](../realization/compilation.md#vi11--contextual-compilation) for `cove` and its `expr`, `step` and `world` subpackages.
 
 | Koto | Go |
 |------|----|
 | `View[τ_c,τ_a]` | `cove.View[⟦τ_c⟧_T,⟦τ_a⟧_T]` |
 | `Cmd[τ_c,τ_a,τ_b]` | `cove.Cmd[⟦τ_c⟧_T,⟦τ_a⟧_T,⟦τ_b⟧_T]` |
 | `Req[τ_c]` | `cove.Req[⟦τ_c⟧_T]` |
+| `ReqExpr[τ_c]` | `expr.Req[⟦τ_c⟧_T]` |
+| `need(c,r)`, `needExpr(c,χ)` | `r(c)`, `χ.Eval(c)` after binding the operands in source order |
+| `stepObserve(c,ξ)` | Decode the pair from `step.StartExpr(c,ξ)`. |
+| `stepObserveIndexed(c,n,ξ)` | Keep the result of `kont.StepExpr(ξ)` and wrap its suspension `h` with `world.Observe(order, world.Point[C]{World: c, Index: n}, h)`. |
 | `observe(c,a)` | `cove.Observe(⟦c⟧,⟦a⟧)` |
 | `extract v` | `v.Extract()` |
 | `duplicate v` | `cove.Duplicate(v)` |
 | `extend v f` | `cove.Extend(v,f)` |
 
+Retain the policy origin when projecting a tree with `χ.Predicate()`. For each indexed trace, record the preorder at observation. Verify that every `resumeTo` uses that binding before lowering to `s.ResumeTo(reply, after)`. Decode both observation and resumption by testing `Completed()` on the returned carrier.
+
 ### 7. Persist Reusable Output
 
-Persist reusable coeffect terms in `{target-root}/{target-scope}/lift/{concept}.md` only when the target project supplies a documentation root and the term has future target or framework value. Use derivation notes citing `../typing/coeffects.md`, `../reduction.md`, and `../realization/coeffects.md`. Update `{target-root}/{target-scope}/lift/INDEX.md` in that target-owned root.
+Persist reusable coeffect terms in `{target-root}/{target-scope}/lift/{concept}.md` only when the target project supplies a documentation root and the term has future target or framework value. In the derivation, cite the [coeffect typing rules](../typing/coeffects.md), [reduction rules](../reduction.md) and [coeffect realization](../realization/coeffects.md). Update `{target-root}/{target-scope}/lift/INDEX.md` in that target-owned root.
 
 ## Constraints
 

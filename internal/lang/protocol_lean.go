@@ -36,11 +36,9 @@ func (w *Word) lean(b *strings.Builder, names map[*Word]string) {
 
 // Slots are numbered by their introduction, including imports from peers.
 func (p *Protocol) Slots() []Slot {
-	out := append([]Slot(nil), p.Inputs...)
-	for _, a := range p.Code {
-		if a.Op == "acquire" || a.Op == "accept" {
-			out = append(out, a.Slot)
-		}
+	out := make([]Slot, len(p.slotIDs))
+	for slot, id := range p.slotIDs {
+		out[id] = slot
 	}
 	return out
 }
@@ -55,12 +53,11 @@ func (p *Protocol) LeanSlotNames() string {
 }
 
 func (p *Protocol) Resource(s Slot) Resource {
-	for id, v := range p.Slots() {
-		if s == v {
-			return Resource{v.Kind, v.Name, id}
-		}
+	id, ok := p.slotIDs[s]
+	if !ok {
+		panic("undeclared protocol slot")
 	}
-	panic("undeclared protocol slot")
+	return Resource{s.Kind, s.Name, id}
 }
 
 func (p *Protocol) LeanOp(a Port) string {
@@ -277,6 +274,18 @@ func leanOperands(b *strings.Builder, terms []*Word) {
 	b.WriteByte(']')
 }
 
+// PortSafety uses a returning execution named completion. A local check
+// constructs it from fresh names. A link already has the exchange witness.
+const PortSafety = `theorem endpointSafe {l es d} (path : run l (start endpoint) es = some d) :
+    Progress.Safe l d := Progress.preservation accepted completion path
+#print axioms endpointSafe
+theorem minimumEvents {l es d} (path : run l (start endpoint) es = some d) (n : Nat) :
+    (∃ more last, run l d more = some last ∧ Progress.Returned last ∧ more.length ≤ n) ↔
+      Progress.work d ≤ n + 1 :=
+  Progress.minimum (endpointSafe path) n
+#print axioms minimumEvents
+`
+
 // Certificate checks the normalized protocol shared by all readers.
 // Name resolution and encoding the normalized term are trusted.
 func (p *Protocol) Certificate() string {
@@ -284,6 +293,11 @@ func (p *Protocol) Certificate() string {
 	b.WriteString(PortHeader)
 	p.WriteLeanEndpoint(&b)
 	b.WriteString("theorem accepted : endpoint.valid = true := by decide\n#print axioms accepted\n")
+	b.WriteString(`theorem completion : Native.Frames.Completes endpoint :=
+  (Progress.completes_iff accepted).mpr (by decide +kernel)
+#print axioms completion
+`)
+	b.WriteString(PortSafety)
 	fmt.Fprintf(&b, "theorem host_calls (waits : Nat) : charge (List.replicate (endpoint.code.map Koto.Port.calls).sum waits) = %d * (waits+1) := direct_cost _ _\n", len(p.Code)-1)
 	b.WriteString("#print axioms host_calls\n")
 	b.WriteString(`theorem erased {l es d} (h : run l (start endpoint) es = some d) :

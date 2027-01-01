@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"code.hybscloud.com/cove"
+	"code.hybscloud.com/cove/step"
 	"code.hybscloud.com/iox"
 	"code.hybscloud.com/kont"
 	period "code.hybscloud.com/koto/examples/lobby/referee/period"
@@ -64,7 +64,7 @@ type cycleTable struct {
 	program
 	run     *cycleRun
 	ticket  uint32
-	pending cove.SuspensionView[struct{}, bool]
+	pending step.View[struct{}, bool]
 	report  *sess.Endpoint
 }
 
@@ -74,7 +74,7 @@ func (r *cycleTable) issue() error {
 	ballot := kont.Bind(kont.Perform(kont.Ask[bool]{}), func(bool) kont.Eff[bool] {
 		return source.callback()
 	})
-	_, view := cove.StepWith(struct{}{}, ballot)
+	_, view := step.Start(struct{}{}, ballot)
 	_, pending, err := takt.AdvanceSuspension(ballotAnswer{}, view)
 	if !iox.IsWouldBlock(err) || pending != view {
 		return fmt.Errorf("review changed while waiting for the ballot")
@@ -135,8 +135,9 @@ func (r *cycleTable) install(vote bool) error {
 		length += 6
 	}
 	returnOnly := round == 0 && same
-	old := r.pending.Extract()
-	view, allowed := cove.CheckSuspension(original, old, func(source reviewCycle) bool {
+	old := r.pending.Suspension
+	view := step.Observe(original, old)
+	allowed := view.PendingIf(func(source reviewCycle) bool {
 		mask := reviewCycle(1<<min(length, 3) - 1)
 		return returnOnly || (source^want)&mask != 0
 	})
@@ -163,7 +164,7 @@ func (r *cycleTable) install(vote bool) error {
 		return fmt.Errorf("ticket %d: spent ballot accepted a second reply", r.ticket)
 	}
 	r.run.rows[r.ticket] = fmt.Sprintf("%d %d %t %t %t %s", original, revision, same, dropped, closed, seen)
-	r.pending = cove.SuspensionView[struct{}, bool]{}
+	r.pending = step.View[struct{}, bool]{}
 	return nil
 }
 

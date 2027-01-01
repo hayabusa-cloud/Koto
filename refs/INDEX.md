@@ -1,5 +1,7 @@
 # Koto References
 
+Each record identifies a source and the particular claim it supports. For example, [request lifetimes](lifetimes.md) explains which completion ends a loan. [Release order](release-order.md) covers when the owner can reclaim the resource. The [Koto specification](../kernel.md) defines how those facts enter a judgment.
+
 | Source record | Scope |
 |---------------|-------|
 | [Progress in refinement](refinement.md) | Finite and infinite traces, typed peer experiments, choreography extraction, and replacement of a participant |
@@ -13,4 +15,4 @@
 | [Local reports](reports.md) | Independent encodings, constrained inputs, delayed reports, optional participants, precedence, live transfer and signal placement |
 | [Memory during a change](role-memory.md) | Future observations, delayed questions, deterministic tables and the scope of a local update |
 
-Retain only verified provenance needed to interpret a specification claim: source identity and version, supported claim, assumptions, and Koto plane mapping. Prefer primary papers, standards, official documentation, and source artifacts. External sources do not override local definitions; keep design rationale in [notes](../notes/INDEX.md) and index each source record here.
+When adding a record, keep the verified source identity and version, the supported claim, its assumptions and the Koto plane it concerns. Prefer primary papers, standards, official documentation and source artifacts. Index the record here and keep the design rationale in [notes](../notes/INDEX.md).

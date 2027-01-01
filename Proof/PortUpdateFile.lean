@@ -1,5 +1,7 @@
+import Proof.Artifact
 import Proof.PortDelivery
 import Proof.PortHistory
+import Proof.ReplayJSON
 
 /-! Bind a finite update problem to one reported protocol execution.
     Alternate turns change the received ranks and recompute the sends.
@@ -129,9 +131,9 @@ def write (checkHistory : List String → IO Unit) (bytes : ByteArray) (args : L
   let actual ← IO.FS.readBinFile spec
   unless actual == bytes do throw (IO.userError "update specification bytes differ")
   let some text := String.fromUTF8? actual | throw (IO.userError "invalid update specification")
-  unless (← IO.ofExcept (Json.parse text)) == a.json do
+  unless (← IO.ofExcept (ReplayJSON.parseRecords text)) == a.json do
     throw (IO.userError "update specification differs")
-  IO.FS.writeFile path (a.render p l events cut layout).compress
+  Koto.Artifact.writeText path (a.render p l events cut layout).compress
 
 end Specification
 end Koto.Port.Cut.Handoff

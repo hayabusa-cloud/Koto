@@ -1,5 +1,5 @@
 import Proof.DiscoveryPlacement
-import Lean.Data.Json
+import Proof.ReplayJSON
 
 /-! Compare the Go host's first messages and later answers with the
     checked arithmetic on the two independently compiled tables. -/
@@ -61,7 +61,7 @@ theorem observations {a b : Table} (ca : a.check = true) (cb : b.check = true)
 end Koto.Gallery.Direct
 
 private def readTable (path : System.FilePath) : IO Table := do
-  let json ← IO.ofExcept <| Lean.Json.parse (← IO.FS.readFile path)
+  let json ← IO.ofExcept <| Koto.ReplayJSON.parse (← IO.FS.readFile path)
   let applied ← IO.ofExcept <| json.getObjVal? "applied"
   let rollout ← IO.ofExcept <| applied.getObjVal? "rollout"
   let receipts ← IO.ofExcept <| rollout.getObjVal? "receipts"
@@ -77,7 +77,7 @@ def main (args : List String) : IO Unit := do
   let a ← readTable (root / "shared-paired-rollout.json")
   let b ← readTable (root / "lily-paired-rollout.json")
   let bytes ← IO.FS.readFile (root / "packets.json")
-  let packets : Array (Nat × Nat) ← IO.ofExcept <| Lean.fromJson? (← IO.ofExcept <| Lean.Json.parse bytes)
+  let packets : Array (Nat × Nat) ← IO.ofExcept <| Lean.fromJson? (← IO.ofExcept <| Koto.ReplayJSON.parse bytes)
   unless a.keys == 32 && b.keys == 32 && joint a b == 560 && separate a b == 640 && !leftFull a b do
     throw <| IO.userError "unexpected placement"
   unless packets.size == a.keys * b.keys do throw <| IO.userError "incomplete report pairs"

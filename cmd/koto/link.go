@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,8 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
+	"code.hybscloud.com/koto/internal/jsoninput"
 	"code.hybscloud.com/koto/internal/link"
 	"code.hybscloud.com/koto/internal/verify"
 )
@@ -25,10 +26,10 @@ func linkEndpoints(args []string) error {
 	ports := flags.Bool("protocol", false, "compose protocol roles using the declared peers for data and ownership")
 	role := flags.String("role", "", "with -protocol, compile a linked endpoint or native Go backend")
 	provider := flags.String("transport", "", "native urex provider for -role (framed or stream)")
-	pkg := flags.String("package", "", "with -transport, emit an importable Go package")
+	pkg := flags.String("package", "", "Go package name for a portable endpoint or native service")
 	out := flags.String("o", "", "file to write for -role (.go, .hpp, .cs, .ts, .wasm)")
 	check := flags.Bool("check", false, "compare the target and its proof with fresh -role output")
-	limit := flags.Uint64("max-noncommitting", 0, "per-action retry allowance for -protocol")
+	limit := flags.Uint64("max-noncommitting", 0, "per-action retry allowance for -protocol only (default 0, every poll must commit)")
 	proof := flags.Bool("emit-lean", false, "print the checked Lean certificate instead of the JSON result")
 	discover := flags.String("discover", "", "check peer discovery under arrivals and departures for one communicating pair")
 	applied := flags.String("applied", "", "check a handoff or rollout log and list the changes that preserve the peer")
@@ -37,45 +38,51 @@ func linkEndpoints(args []string) error {
 	recurring := flags.Bool("repeat", false, "link recurring roles synchronously or with -fifo, -placements or -pool")
 	pool := flags.String("pool", "", "derive optimal bit admissions from a shared slot budget, history and paused roles")
 	local := flags.Bool("local", false, "emit the checked local admission plan for -pool")
-	calls := flags.String("calls", "", "check host poll histories against the link (partial histories allowed with -protocol)")
-	fifo := flags.Bool("fifo", false, "derive the least uniform FIFO capacity for a complete execution")
+	calls := flags.String("calls", "", "check host poll histories against the link (partial histories allowed with -protocol or -repeat)")
+	fifo := flags.Bool("fifo", false, "derive the least uniform FIFO capacity for this execution or recording")
 	placements := flags.Bool("placements", false, "derive every minimal allocation of directed FIFO slots")
 	resize := flags.String("resize", "", "derive safe FIFO widths at a cut, with optional progress thresholds for one layout or every width")
 	replace := flags.String("replace", "", "check a role change using named reports or derive its progress guard")
-	timeout := flags.Duration("timeout", 2*time.Minute, "proof-checking timeout")
+	timeout := flags.Duration("timeout", defaultProofTimeout, "proof-checking timeout")
 	if err := parsePathFlags(flags, args); err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
 			return err
 		}
-		fmt.Println(`Usage: koto link [flags] network.json
+		return printHelp(flags, `Usage: koto link [flags] network.json
 
-Link one round by default. Use -repeat for recurring roles.
-For either, -fifo finds the minimum uniform queue capacity and
--placements lists all minimal allocations by route. Run them separately.
+Link one round or use -repeat for recurring roles.
+By default, each send and its matching receive happen together.
+Use -fifo to find the smallest uniform queue capacity or -placements
+to list the minimal allocations by route.
+With -repeat, use -pool budget.json to share a slot budget across roles.
+Add -local to emit the admission instructions for each role.
+
+Use -repeat -calls traces.json to check whether separate recordings
+can describe the same point in a match. Add -fifo to find the minimum
+queue capacity for those recordings and list the bits still in flight.
+
+Use -discover policy.json to check a pair across changes in membership.
+Add -applied log.json to check a handoff or rollout and list enabled changes.
+Use -receipts N to minimize the reply for a rollout with at most N grouped keys.
 
 Compile a linked endpoint with -protocol -role NAME -o endpoint.ts.
-For a Go backend add -transport framed|stream -o main.go.
-Select -package NAME to expose the worker and its owner to a service.
+Omit -transport to supply your own transport on any target.
+Use -package NAME -o role.go for a portable Go package.
+Add -transport framed|stream for a native Go service, or use
+-transport framed|stream -o main.go without -package for a command.
 
 Flags:`)
-		flags.SetOutput(os.Stdout)
-		flags.PrintDefaults()
-		return nil
 	}
 	if flags.NArg() != 1 || *timeout <= 0 {
 		return fmt.Errorf("link requires one network manifest and a positive timeout")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	var compile, native, library, extra bool
+	var compile, extra bool
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "role", "o", "check":
+		case "role", "o", "check", "transport", "package":
 			compile = true
-		case "transport":
-			compile, native = true, true
-		case "package":
-			compile, library = true, true
 		case "protocol", "timeout":
 		default:
 			extra = true
@@ -85,11 +92,20 @@ Flags:`)
 		if extra || !*ports || *role == "" || *out == "" || strings.HasSuffix(*out, "_test.go") {
 			return fmt.Errorf("expected -protocol -role NAME -o target with optional -check")
 		}
+		if err := checkTargetName(*out); err != nil {
+			return err
+		}
 		path, ext := flags.Arg(0), filepath.Ext(*out)
+		if *pkg != "" && ext != ".go" {
+			return fmt.Errorf("-package requires a .go target")
+		}
+		if err := checkProjectionOutput(*out, *check); err != nil {
+			return err
+		}
 		var b link.Backend
 		var err error
-		if native {
-			if *provider == "" || ext != ".go" || library && *pkg == "" {
+		if *provider != "" {
+			if ext != ".go" {
 				return fmt.Errorf("expected -transport framed|stream -o file.go with optional -package NAME")
 			}
 			b, err = link.PrepareService(path, *role, *provider, *pkg)
@@ -97,10 +113,7 @@ Flags:`)
 				_, err = verify.CheckBackend(ctx, b.Proof, path, b.Code)
 			}
 		} else {
-			if library {
-				return fmt.Errorf("-package requires -transport")
-			}
-			b, err = link.PrepareClient(path, *role)
+			b, err = link.PrepareClient(path, *role, *pkg)
 			if err == nil {
 				b.Code, err = verify.RenderClient(ctx, b.Proof, path, ext)
 			}
@@ -112,7 +125,7 @@ Flags:`)
 		if *check {
 			return checkArtifacts(files)
 		}
-		return writeArtifacts(files, b.Inputs...)
+		return writeManifestArtifacts(files, b.Inputs)
 	}
 	if *ports {
 		allowed := true
@@ -142,7 +155,13 @@ Flags:`)
 		}
 		return writeLink(cert, result, *proof)
 	}
-	if *limit != 0 {
+	// An explicit zero requests a check even when it equals the default.
+	var limitSet, synthesize bool
+	flags.Visit(func(f *flag.Flag) {
+		limitSet = limitSet || f.Name == "max-noncommitting"
+		synthesize = synthesize || f.Name == "receipts"
+	})
+	if limitSet {
 		return fmt.Errorf("-max-noncommitting requires -protocol")
 	}
 	if *fifo && *placements {
@@ -151,8 +170,6 @@ Flags:`)
 	if *applied != "" && *discover == "" {
 		return fmt.Errorf("-applied requires -discover")
 	}
-	var synthesize bool
-	flags.Visit(func(f *flag.Flag) { synthesize = synthesize || f.Name == "receipts" })
 	if synthesize && (*receipts <= 0 || *applied == "") {
 		return fmt.Errorf("-receipts requires a positive key limit and -applied with a rollout log")
 	}
@@ -164,7 +181,7 @@ Flags:`)
 			return fmt.Errorf("-discover requires its own link invocation")
 		}
 		options := link.ReceiptOptions{Limit: *receipts, Followup: *followup}
-		report, certificate, err := link.PrepareDiscoveryWithReceipts(ctx, flags.Arg(0), *discover, *applied, options)
+		report, certificate, err := link.PrepareDiscovery(ctx, flags.Arg(0), *discover, *applied, options)
 		if err != nil {
 			return err
 		}
@@ -217,8 +234,30 @@ Flags:`)
 		return printLink(ctx, certificate, &report, &report.Proof, *proof)
 	}
 	if *recurring {
-		if *replace != "" || *resize != "" || *calls != "" {
-			return fmt.Errorf("-repeat cannot be combined with -replace, -resize or -calls")
+		if *replace != "" || *resize != "" {
+			return fmt.Errorf("-repeat cannot be combined with -replace or -resize")
+		}
+		if *calls != "" {
+			if *placements {
+				return fmt.Errorf("with -repeat -calls, omit -placements for rendezvous or replace it with -fifo for queues")
+			}
+			report, cert, err := link.PrepareRecordings(flags.Arg(0), *calls, *fifo)
+			if err != nil {
+				return err
+			}
+			report.Proof, err = verify.CheckPortLink(ctx, cert, flags.Arg(0), *calls)
+			if err != nil {
+				return err
+			}
+			if report.Conflict != "" {
+				if *proof {
+					if _, err := fmt.Fprint(os.Stdout, cert); err != nil {
+						return err
+					}
+				}
+				return fmt.Errorf("incompatible recordings (%s): %s", report.Delivery, report.Conflict)
+			}
+			return writeLink(cert, report, *proof)
 		}
 		if *fifo {
 			report, certificate, err := link.PrepareRecurringFIFO(flags.Arg(0))
@@ -275,6 +314,9 @@ Flags:`)
 		}
 		if len(raw) == 0 {
 			return fmt.Errorf("%s: empty call history", *calls)
+		}
+		if err := jsoninput.Check(bytes.NewReader(raw)); err != nil {
+			return fmt.Errorf("%s: %w", *calls, err)
 		}
 		checked, err := verify.CheckImage(ctx, certificate, raw)
 		if err != nil {

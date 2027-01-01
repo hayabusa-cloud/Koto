@@ -2,6 +2,87 @@
 
 A recurring role describes one participant across turns. Each turn starts in a named state with immutable arguments. The participant follows the declared sequence of sends and receives, then either provides the arguments for its next turn or closes the session and releases its resources. The sequence must contain at least one action. The host can suspend the role between actions.
 
+[Check a service](#check-a-service) · [Write a role](#source-forms) · [Check a cycle](#checking-a-cycle) · [Replace a role](#replacing-a-role) · [Link recurring roles](#recurring-composition) · [Handle a pause](#when-a-player-pauses)
+
+## Check a service
+
+Suppose a player finds a key before a dungeon opens. A denial should leave the player holding the key. The next visit can spend it. Save the following role as `dungeon.koto`.
+
+```text
+role Gate {
+  type Visit = (foundKey: Bool, mayEnter: Bool);
+  type Turn = (open: Bool, keep: Bool);
+  fn decide(ready: Bool, allowed: Bool): Turn = Turn(ready && allowed, ready && !allowed);
+  fn enter(held: Bool, v: Visit): Turn = decide(held || v.foundKey, v.mayEnter);
+  reduce enter(false, Visit(true, false));
+  reduce fn holding(v: Visit): Turn = enter(true, v);
+  serve(false, enter) {
+    law access(held, v, t) = t.open == ((held || v.foundKey) && v.mayEnter);
+    law inventory(held, v, t) = t.keep == ((held || v.foundKey) && !t.open);
+  }
+}
+```
+
+`serve(initial, step)` takes a closed initial value and a pure function of the current state and one input message. Its result is a record with two fields in order. The first is the reply. The second is the next state and must have the initial state's type. Here Koto infers `?Visit.!Bool.repeat`. Only the reply goes on the wire. The host retries a pending action at the same address. The next turn begins when the last reply bit commits.
+
+```sh
+koto check dungeon.koto
+koto compile dungeon.koto
+```
+
+Each law names the state, the input and the **actual result** of the chosen step. These names are local to the law. Koto checks both laws for all eight combinations, including any states unreachable from the initial call. Try replacing the second field of `Turn` in `decide` with `false`. The first failure of `inventory` gives a replayable call, `reduce enter(false, Visit(true, false));`. The faulty decision returns `Turn(false, false)` and loses the key.
+
+The two reductions in the original role produce ordinary Koto expressions and declarations.
+
+```text
+Turn(false, true)
+fn holding(v: Visit): Turn = Turn(v.mayEnter, !v.mayEnter);
+```
+
+`reduce fn` binds the resulting function for later declarations. Koto reads the printed expression back and Lean checks equality on every argument. Once the player holds a key, the decision no longer depends on `foundKey`. The role still receives that field. Reductions run only on pure data. Neither the laws nor the example calls add instructions to the graph.
+
+For a larger example, suppose a match has 16 seats. A helper chooses between two seats when a round is active. Specializing the helper to an active round leaves a single choice.
+
+```text
+type Seat = A | B | C | D | E | F | G | H | I | J | K | L | M | N | O | P;
+fn pick(a: Seat, b: Seat, left: Bool, active: Bool): Seat = select(active && left, a, b);
+reduce fn winner(a: Seat, b: Seat, left: Bool): Seat = pick(a, b, left, true);
+```
+
+Insert these declarations before `serve` in the gate example. Koto prints `fn winner(a: Seat, b: Seat, left: Bool): Seat = select(left, a, b);`. The proof covers all 512 combinations of seats and choices.
+
+Lean can check each output bit separately. For instance, the first bit of `winner` reads only `left` and the first bit of each seat. Eight assignments cover those three inputs. Lean checks the other three output bits the same way. If a rewrite reads an extra input, Lean includes that input in the comparison too.
+
+The size of a helper also matters to its callers. A rewrite that mentions an input twice can exceed the expansion limit when a caller supplies a large expression. For each output bit, Koto checks the [node count and the number of uses of each input bit](../Proof/RoleReduction.lean).
+
+A caller can also reveal a comparison. For example, setting `a = x` and `b = !x` in `select(c, a, b)` gives `select(c, x, !x)`. Koto can then test `x` once and choose between `c` and `!c`.
+
+You can also write `select(c, ready(p), !ready(p))` directly. Near the [expression limit](#checking-a-cycle), the negation can force Koto to rearrange comparisons in just the second call. If the expression still exceeds the limit, Koto can share the operand when both calls reduce to the same tree, down to the input slots they read.
+
+If an expansion still exceeds the limit, Koto traces the oversized part back to the helper that produced it. Before restoring a helper's original body, Koto accounts for the arguments that would reappear, including those passed through other helpers. This lets Koto restore an outer comparison while keeping a simplification that eliminates a large argument. The [comparison proof](../examples/penalty-kick/inequality.lean) covers arbitrary arguments.
+
+Sometimes a simplification removes the expression Koto needs to recognize a comparison. If local retries cannot make the caller fit, Koto tries the original function bodies together. If a different expression then exceeds the limit, Koto can keep the simplifications it needs while restoring the helpers used by the first expression.
+
+For example, a [ballot](../internal/lang/role_data_test.go) computes `let live = active(big(bit));` and later sends a decision based on `live`. Reducing `active(x) = x && x` to `x` lets the binding use the large argument once. The send reads a single slot, so Koto can restore a comparison in the send without undoing that reduction. You may see a `reduce fn` declaration printed with its original body. Closed calls still reduce to values.
+
+### Change an implementation
+
+Copy `dungeon.koto` to `revised.koto`. Change the helper or replace it with a different implementation, keeping the same state, input and reply types. The revised service can even omit its law block and end in `serve(false, enter);`.
+
+```sh
+koto check -against dungeon.koto revised.koto
+koto compile -against dungeon.koto revised.koto
+koto check -against dungeon.koto -target revised_koto.go revised.koto
+```
+
+Koto takes the laws and initial state from the reference. It expands any helper used in those laws in the reference's scope. Changing a helper in the candidate cannot weaken an imported obligation. The reference must declare at least one law. The check covers the candidate's own laws as well.
+
+The second command repeats the checks and includes the reference predicates in the generated proof. Its theorem `Required.conforms` relates those predicates to the revised graph `Candidate.code`. You can import the original and revised proofs together. The portable revision exports `Candidate.replay` so the original proof can keep its own `main`. The last command runs that replay and checks the saved code and proof without rewriting either file. Supply the same reference when replaying the proof.
+
+A client proof that assumes only those laws applies to either implementation from the initial state. The [gate example](../examples/framed/README.md#compile-and-run-the-gate) applies the original proof to a [revised step](../examples/framed/gate/revised.koto) compiled for a different target. Unspecified behavior can differ. For instance, a law about opening the gate alone says nothing about keeping a key. Use [relocation](#replacing-a-role) to check an in-progress change with an outstanding reply.
+
+The finite checker admits up to 4,096 combinations of state and input for a service, or of parameters for a reduced function. The [graph and expression limits](#checking-a-cycle) also apply. For a different message order, multiple states, or retained resource bindings, write the session and states explicitly. The [Go example](../examples/framed/README.md#carry-a-key-between-visits) supplies eligibility from the room at arrival. Its host owns the connection and any buffer still in use.
+
 ## Carry a decision into the next turn
 
 The [keeper](../examples/penalty-kick/series/keeper.koto) starts by diving right. After a goal the keeper switches sides. After a save the keeper stays on the same side.
@@ -41,29 +122,45 @@ The [striker](../examples/penalty-kick/series/striker.koto) changes sides after 
 
 The empty `prefix` means the cycle starts with the first kick. After the fourth, the referee, striker and keeper are back at `cycle_entry`, the three instruction addresses `[0, 0, 0]`.
 
-To use the keeper in a browser, export its graph, check it against the source and generate TypeScript in a temporary directory.
+To use the keeper in a browser, stay in the same shell. Export the graph, check it against the source and generate TypeScript in a temporary directory.
 
 ```sh
 out=$(mktemp -d)
 koto ir -o "$out/keeper.kir" "$series/keeper.koto"
 koto ir -check -o "$out/keeper.kir" "$series/keeper.koto"
-koto target -o "$out/keeper.ts" "$out/keeper.kir"
+koto compile -o "$out/keeper.ts" "$out/keeper.kir"
 ```
 
-With Node.js and `koto` on the path, run `node examples/penalty-kick/series/play.mjs` from the repository root. The [driver](../examples/penalty-kick/series/play.mjs) links the same images it compiles to WebAssembly. It plays the four kicks twice with different keepers.
+With Node.js and `koto` on the path, run `node examples/penalty-kick/series/play.mjs` from the repository root. The [driver](../examples/penalty-kick/series/play.mjs) links the same images it compiles to WebAssembly. Each match repeats the four kicks twice.
 
 1. Start with a [keeper that remembers the last dive and verdict](../examples/penalty-kick/series/history.koto). While waiting for the third verdict, try switching to the striker. The session word matches, but the future offers differ. Keep the current role, then switch to the compact keeper above. The pending receive moves from address 7 to 3.
-2. During the next four kicks, switch to a [keeper that counts goals](../examples/penalty-kick/series/score.koto). Reject a late request bound to the previous implementation. Two goals later, the scoring keeper is at address 4. The compact keeper would be back at 0. Switch back using the checked table.
+2. On the fifth kick, switch to a [keeper that counts goals](../examples/penalty-kick/series/score.koto) while the verdict is pending. Reject a late request bound to the previous implementation. Switch back to the compact keeper after the eighth kick.
 
-The players see the same four kicks in both cases. The driver repeats this exercise 50 times, for 400 kicks and 200 live changes.
+Should the new keeper count the two goals from the first four kicks? Both choices produce the same dives. The driver alternates between two contracts for the switch at address 1.
+
+| What the host preserves | Resume address | Goals remembered at the switch | Score after eight kicks, modulo four |
+| --- | ---: | ---: | ---: |
+| Future messages | 1 | 0 | 2 |
+| Future messages and [the score since kickoff](#move-to-the-state-reached-by-this-match) | 5 | 2 | 0 |
+
+The ordinary table can choose either equivalent address. This one selects 1. To preserve the score, the host keeps one extra bit from kickoff. Even while another keeper plays, the host can [read the compact address](#recover-the-compact-address) from the table it would use to switch back. Only the installed keeper advances on a live poll.
+
+The players see the same four kicks under both contracts. The driver plays 50 matches, for 400 kicks and 200 live changes.
+
+During the first switch back, the driver records the players’ offers and replies separately. It [checks the recordings](#combine-independent-recordings) against the original images on either side of the keeper’s read. Before the read, the referee’s verdict occupies one queue slot. After the read, the three histories also agree under rendezvous. Both reports recover the addresses in the running WebAssembly modules.
 
 ## Source forms
 
+For a Go host, you may follow the final brace of the role with a [Go block](../compiler.md#embedding-go). The role below determines the state graph and the session. The block supplies Go declarations for the host.
+
 ```text
-role    ::= "role" name "{" declaration* "session" transfer+ "repeat" ";"
-             "start" call ";" state+ "}"
+role    ::= "role" name "{" declaration* (service | machine) "}"
+service ::= "serve" "(" expr "," name ")" (";" | "{" law+ "}")
+law     ::= "law" name "(" name "," name "," name ")" "=" expr ";"
+machine ::= "session" transfer+ "repeat" ";" "start" call ";" state+
 declaration ::= "type" name "=" (name ("|" name)+ | fields) ";"
-              | "fn" name fields ":" type "=" expr ";"
+              | ["reduce"] "fn" name fields ":" type "=" expr ";"
+              | "reduce" expr ";"
               | "resource" ("buffer" | "fd") name ";"
 fields  ::= "(" [name ":" type ("," name ":" type)* [","]] ")"
 type    ::= "Bool" | name
@@ -92,6 +189,8 @@ Pure functions can use their parameters, constructors and previously declared fu
 
 Enums declare \(2^k\) distinct cases for \(k\ge1\). Each case uses the zero-based index in declaration order, most significant bit first. This gives every input pattern a meaning. Records concatenate their fields' bits. One transfer in the source can therefore consume several Boolean host calls. Neither participant may run ahead of a pending bit. The [Beacon example](../examples/beacon/README.md) uses a three-bit event and a two-bit reply.
 
+For a two-field record, try `koto check -json examples/framed/gate/gate.koto`. The `wire_fields` entries for `Visit.foundKey` and `Visit.mayEnter` share message number 0. The [Go host](../examples/framed/gate/host.go) takes one visit from a queue and retains its second field for the next read. The reply is message 1. That is why the report counts three bit transfers for two messages. [Follow the visit to the socket](../examples/framed/README.md#from-the-room-to-the-socket)
+
 ## Contract
 
 Write \(D_i=(\vec x_i,I_i,b_i)\) for a declaration and \(k=(i,\vec v)\) for a closed entry. Each \(I_i\) is a pure predicate on that state's arguments. The role supplies a start key \(k_0\), an ordered resource context \(\Theta\) and one session word \(w\). The repeated protocol is guarded by \(|w|>0\). State arguments carry data. The role retains the same exclusive resource bindings across every recurrence.
@@ -111,21 +210,84 @@ The arguments are evaluated simultaneously. A terminal arm also consumes the who
 
 ## Checking a cycle
 
+The [kernel program](../metatheory/realization.md#a-recurring-role) includes both branches of every receive before the role runs. A worker may change between polls. The I/O owner keeps outstanding work and the identities of every request it has already accepted.
+
 The finite data fragment lowers to Boolean slots. A closed entry expands to a finite tree of sends, receives, and exits. A table \(E\) pairs each discovered key with a target address. Admission checks the start at address zero and every pair in \(E\), including its argument width, invariant and both answers to every receive. A recurring leaf must lead to its exact successor in \(E\). No proof follows an unbounded back edge. Every turn consumes a fixed number of wire actions, independent of how long the session runs.
 
 The [role proof](../Proof/Role.lean) establishes equality of offered operations for every finite sequence of poll outcomes in the normalized source and the target. The state relation at a back edge must reestablish the successor's invariant. This is a safety condition. Fair service, delivery, clock accuracy and settlement of physical loans require host evidence.
 
 The parser, nominal type checking, flattening to Boolean expressions, and correspondence of the generated Lean terms to the input text remain trust assumptions. The target uses the [endpoint ABI](endpoint-ir.md).
 
-The [compiler](../internal/lang/role_graph.go) reserves one address per distinct reachable state and argument tuple, then emits its turn. This canonical layout is part of role image admission. The graph and a single expanded Boolean expression each have a limit of 4,096 nodes. A record holds at most 4,096 bits. Specialization can grow exponentially with the number of received bits. The limits bound accepted output, with additional time and memory required for checking. The number of turns is unrestricted.
+The [compiler](../internal/lang/role_graph.go) reserves one address per distinct reachable state and argument tuple, then emits its turn. The expanded graph and each expanded Boolean expression have a limit of 4,096 nodes. A record holds at most 4,096 bits. Specialization can grow exponentially with the number of received bits. The graph limit applies before address sharing. The number of turns is unrestricted.
+
+For each bit, Koto expresses equality as `select(x, y, !y)`. The two occurrences of `y` can multiply the size of a nested comparison such as `a != (b != (c != d))`. If the expansion exceeds the limit, Koto revisits comparisons from the inside out and puts the larger operand in the test, where it occurs once. Substituting a helper’s arguments can change which operand is larger. The [comparison proof](../examples/penalty-kick/inequality.lean) shows that each rewrite preserves the result and scope and never enlarges the current expression.
 
 A [role check report](../tooling.md#machine-readable-results) counts reachable state entries, graph instructions and wire actions per turn. It lists retained resources and required host methods. Each `wire_fields` entry identifies the zero-based message index (`message`), direction (`send`), field path (`path`), `type`, bit `offset` within the turn, `width` and ordered `cases`. State fields stay local to the role.
 
-`ir`, `target`, `compile` and `verify` accept role source or its image. For a direct Go host, a turn boundary leaves `done` false. Only the terminal arm finishes the machine. The execution trace checker accepts finite endpoints only.
+`ir`, `compile`, `check` and `trace` accept role source or its image. For a direct Go host, a turn boundary leaves `done` false. Only the terminal arm finishes the machine. The I/O owner keeps the same loan ledger across turns. [Replay two rounds](../examples/execution/README.md#a-loan-across-rounds) to see why closing the session can still leave a buffer in use.
+
+### Share recurring addresses
+
+The [referee](../examples/penalty-kick/series/referee.koto) needs to remember the shot while waiting for the dive. Once both directions are known, only the verdict and the player awaiting it matter. A save on the left and a save on the right can use the same pair of sends.
+
+```sh
+out=$(mktemp -d)
+src=examples/penalty-kick/series/referee.koto
+koto ir -o "$out/full.kir" "$src"
+koto ir -compact -o "$out/referee.kir" "$src"
+koto ir -compact -check -o "$out/referee.kir" "$src"
+koto compile -o "$out/referee.ts" "$out/referee.kir"
+koto relocate -o "$out/move.json" "$out/full.kir" "$out/referee.kir"
+```
+
+The expanded image has 11 instructions. The compact image has seven. One receives the shot, two receive the dive depending on the shot, and four send the verdict. The two players still receive separate messages. A retry stays on the same instruction.
+
+Koto compares each offer, its position in the turn and both possible continuations, following calls into later turns. For a service it preserves the [live request or reply](#change-a-rule-during-a-request), including the state the next turn will see. Every reachable source call still has its own proof obligation.
+
+Use the compact image as input to subsequent commands. Direct compilation of the source keeps the expanded layout. If no addresses can be shared, both exports are identical. When changing a running worker, apply the checked [relocation](#replacing-a-role) and keep its I/O owner reachable through settlement.
+
+### Bound internal work
+
+How much work can a role do between visible events? The [gate](../examples/framed/gate/gate.koto) needs at most two consecutive internal reductions. It binds an incoming bit and tests it before offering another receive or a send. When it sends the reply, it binds the result and calls the next state.
+
+Try the same limit on [Round](../examples/execution/round.koto). The player can ask to play again, so Koto rejects the limit.
+
+```sh
+koto check -max-silent 2 examples/execution/round.koto
+```
+
+```text
+koto: role Round exceeds -max-silent 2 (minimum 3)
+  With received bits [true], wire action 2 of the first turn binds the bit, tests it and enters Play.
+```
+
+Round sends first. When the player replies `true`, the call to `Play` adds a third reduction. A `false` reply leads directly to a visible close operation. The limit must cover both choices, even if a particular player always stops.
+
+The example counts messages and wire actions from one, including sends. The bit list contains only committed receives, in order. For a record or enum, Koto also shows how much of the message those bits determine. With `-max-silent 1`, the gate and the [beacon referee](../examples/beacon/referee.koto) both exceed the limit on the first receive.
+
+| Field shown for `[true]` | What the example tells you |
+| --- | --- |
+| `Visit.foundKey=true` | The gate knows the player found a key. It has yet to read `mayEnter`. |
+| `Event.command[0:1]=[true]` | The referee has the first bit of a two-bit [command](../examples/beacon/README.md#message-encoding). Both `Claim` (`10`) and `Expire` (`11`) remain possible. |
+
+The range `[0:1]` starts at bit zero and ends just before bit one within the field. A [service handoff](#change-a-rule-during-a-request) uses the same notation for a partial request or reply.
+
+Check the gate with a limit of two and compile Round with a limit of three. You can apply the same check to the saved target.
+
+```sh
+koto check -json -max-silent 2 examples/framed/gate/gate.koto
+out=$(mktemp -d)
+koto compile -max-silent 3 -o "$out/round.ts" examples/execution/round.koto
+koto check -max-silent 3 -target "$out/round.ts" examples/execution/round.koto
+```
+
+The [certificate](../metatheory/realization.md#a-recurring-role) checks the least bound for the normalized role. The JSON field `max_silent_steps` includes startup and covers any number of turns. An uncommitted poll leaves the instruction in place. [Replay the first turn](../examples/execution/README.md#a-loan-across-rounds) to see the same receive attempted twice.
+
+The generated table dispatches once per poll and carries no step counter. The limit measures reductions in the kernel model. Callback duration, time waiting for a completion and processor cycles are outside that model.
 
 ## Replacing a role
 
-For two layouts with the same wire schema and resource bindings, let \(R\) be a relation on their addresses. A pair belongs to the greatest admissible relation when the offers agree and both successful reply choices lead back into \(R\). A pending poll leaves the pair unchanged. A resume row also needs a common arrival from both entries with the same observations. A missing row refuses that cut. The host transfers the control position once and keeps every physical owner reachable. A table cannot recover lost custody.
+By default, `relocate` preserves every future offer. For two layouts with the same wire schema and resource bindings, let \(R\) be a relation on their addresses. A pair belongs to the greatest admissible relation when the offers agree and both successful reply choices lead back into \(R\). A pending poll leaves the pair unchanged. A resume row also needs a common arrival from both entries with the same observations. A missing row refuses that cut. The host transfers the control position once and keeps every physical owner reachable. A table cannot recover lost custody.
 
 [Role relocation](../internal/lang/role_change.go) explores pairs of addresses from the two entries. A pair fails if its offers differ now or if some committed reply leads to a pair that already failed. When several new addresses are reachable at one old address, a single safe destination suffices.
 
@@ -136,6 +298,65 @@ The frontend compares nominal wire schemas and resource names. The search admits
 Use `koto relocate -o resume.json old.kir new.kir` to get a destination or `null` per old address. Use `-pc 1 -o change.lean` for a single cut. Both commands also accept role sources. Even if both versions have the same next send, a difference many rounds later can prevent the move. The test compares offers visible through the host ABI. Any stronger observation, such as a private score a later observer may request, must have its own contract.
 
 For example, two histories can leave the keeper facing the same way with different scores. [Changing the scoreboard](role-memory.md) derives how much information to retain when a new observer asks about past play.
+
+### Change a rule during a request
+
+North and South bid for one prize. The [original rule](../examples/prize/north.koto) gives ties to North. The [revision](../examples/prize/south.koto) gives them to South. Both must award the prize to exactly one bidder when anyone bids, except during the one round of cooldown that follows a winning tie.
+
+Suppose North has just heard “you won.” South is still waiting for `false`. Can the new rule send that reply?
+
+Run the [prize round](../examples/prize/play.mjs) from the repository root with Node.js 24 and `koto` on your `PATH`.
+
+```sh
+node examples/prize/play.mjs
+```
+
+The example starts in WebAssembly and switches to TypeScript. North bids alone in the next round of both games.
+
+```text
+Only North bids | pc 6 | switch before South receives false | North wins next round
+Both bid | pc 3 | switch after South receives false | No winner next round
+```
+
+At address 6, North won outright. The new rule can send `false` to South and start another ordinary round. At address 3, North won a tie. The new rule can never owe South `false` **and** enter cooldown, because it awards every winning tie to South. The old rule must finish the reply. The new rule can then take over at the start of cooldown.
+
+#### Check the contract and the live position
+
+By default, `koto relocate` preserves every future offer. It refuses every address in this example because a future tie can distinguish the rules. If the players rely only on the four laws in `north.koto`, use that service as the reference. From `examples/prize`, run the following commands.
+
+```sh
+koto check -json -against north.koto south.koto
+out=$(mktemp -d)
+koto relocate -against north.koto -o "$out/resume.json" north.koto south.koto
+koto relocate -against north.koto -check -o "$out/resume.json" north.koto south.koto
+cat "$out/resume.json"
+```
+
+In the first report, `service.laws` is empty because the revision declares no laws. `against.service.laws` lists the four imported laws. Koto checks them for all eight combinations of state and bids. Relocation checks both implementations against those laws and determines where the new one can resume.
+
+The rule in effect when the last input bit commits decides the award. A poll that would block leaves the position unchanged.
+
+| When the host asks to move | What must survive |
+|---|---|
+| After North bids | The cooldown state and North's bid. South's bid can complete the request under the new rule. |
+| After both bids | The entire chosen award and the next cooldown state, even if the first send would block. |
+| After one reply | The remaining reply and the next cooldown state. |
+
+Between polls, look up the old program counter in the table. A number is the new address. On `null`, keep the old worker and try again after it advances. In the two runs above, entry 6 is `6` and entry 3 is `null`. Always use the table for the installed pair of programs. The host, pending I/O and buffer owners stay in place.
+
+To inspect the refusal, ask for address 3 directly.
+
+```sh
+koto relocate -against north.koto -pc 3 -o "$out/change.lean" north.koto south.koto
+```
+
+The command fails with `pending Award.south=false with next state rest=true`. Try `-pc 6` to check the successful switch, or `-pc 1` to switch after North bids. If a cut splits an enum, Koto shows the relevant bits using a zero-based, half-open range within the field.
+
+The [proof](../Proof/ServiceChange.lean) checks the obligations at each address against both compiled graphs and preserves the contract across repeated moves. Only the table is needed at handoff. The example also explores every reachable position in both directions, including retries.
+
+For this pair, compiling `south.koto` with and without `-against north.koto` produces identical portable endpoint bytes on all five targets. The reference changes the proof. A host that changes rules still pays for the transfer, including the table lookup.
+
+The [Go version](../examples/framed/README.md#change-a-tie-breaker-during-play) changes rules while both framed payloads are on loan. It compares the certified tables with the embedded inputs in the Go compilation reports and replays both receipt histories.
 
 ### Move to the state reached by this match
 
@@ -148,17 +369,42 @@ koto relocate -history -o history.json keeper.koto score.koto
 koto relocate -history -check -o history.json keeper.koto score.koto
 ```
 
-Both inputs may be sources or checked images. Install the table from entry. Keep the old program counter and one integer tag, initially both zero. At each poll read `history[pc][tag]`. A cell holds three integers in the order `[destination, onFalse, onTrue]`.
+Both inputs may be sources or checked images. [Finite endpoints](endpoint-ir.md#recover-the-exact-destination) use the same format. Install the table from entry. Keep the old program counter and one integer tag, initially both zero. At each poll read `history[pc][tag]`. A cell holds three integers in the order `[destination, onFalse, onTrue]`.
 
 - To move now, resume the replacement at `destination`. Keep the same host, outstanding operation and resource bindings. Run one machine.
 - If the poll is pending, keep the PC and tag as they are.
 - On commitment, advance the old PC normally and replace the tag with `onFalse` or `onTrue` from the cell you read **before** advancing. Use the received bit. For other operations both choices coincide.
 
-The tag is local to the current PC. Each row enumerates the distinct replacement addresses reachable at that old PC. A row of length one needs no extra information. Two cells per row suffice for the score keeper, so the observer needs one extra bit and no event log. The host still supplies storage for the table and updates the tag with the PC. The [driver](../examples/penalty-kick/series/memory.mjs) compares every cut against the replacement running independently on the same replies.
+For example, after three goals the keeper sends its next dive and waits for the verdict at PC 3 with tag 1. The cell `history[3][1]` is `[7, 1, 0]`. A move now resumes the score keeper at address 7, still waiting. A pending poll leaves the cell unchanged. A save keeps tag 1. A fourth goal wraps the score to zero and takes the keeper back to PC 0 with tag 0.
 
-`-history` requires agreement from entry on every input, including both replies to each receive. A mismatch reports a committed path to different offers. Supplying only `-pc` cannot reconstruct the missing tag. Use ordinary relocation when a common arrival and agreement on future offers suffice.
+The tag is local to the current PC. Each row lists the distinct replacement addresses reachable there. A row of length one needs no extra information. The score keeper needs two cells per row. Given the table and the compact keeper’s PC, the host needs one extra bit to recover the score without an event log. The [scoreboard example](role-memory.md#replay-and-scope) checks every reachable transition against both WebAssembly roles.
+
+`-history` requires agreement from entry on every input, including both replies to each receive. For example, replace `select(goal, !left, left)` with `left` in a copy of the keeper. Koto reports a difference after `[send false, recv true]`. Both keepers dive right and concede a goal. On the next kick the original sends `true` and the replacement sends `false`.
+
+With `-pc`, Koto accepts any destination that shares a path to the given address and agrees on all future offers. If none qualifies, Koto reports either that no common path reaches the address or how one reachable replacement would diverge from that point. Supplying only `-pc` cannot reconstruct a missing history tag.
 
 The [certificate](../Proof/RoleHistory.lean) checks the initial pair and all four combinations of commitment and reply at every cell. It also checks a path to each destination and rejects duplicate destinations in a row. Consequently even an encoder that knows the whole match needs at least as many distinct names at that PC. This cost applies to the exact address with arbitrary replies, given the old PC and no other history. The proof paths are omitted from the JSON table.
+
+### Recover the compact address
+
+On the third kick, the keeper that remembers the last verdict waits at address 7. Its return table maps 7 to compact address 3. Can the host use 3 to update the score tag even if it never switches back?
+
+Yes. An ordinary return table preserves future offers. In the compact keeper, those offers uniquely identify each address. The two receives look alike until we ask which way the keeper would dive after a save.
+
+| Compact address | Current offer | Next offer if the poll commits with bit zero |
+| ---: | --- | --- |
+| 0 | Dive right | Receive verdict |
+| 1 | Receive verdict | Dive right |
+| 2 | Dive left | Receive verdict |
+| 3 | Receive verdict | Dive left |
+
+The pairs identify each compact address. They say nothing about the next dive after a goal. A keeper that always dives left after a goal has the same four pairs. After two goals in a row, that keeper dives left again while the original dives right.
+
+The [driver](../examples/penalty-kick/series/score.mjs) therefore tries both verdicts on the WebAssembly images before play. From address 7, a save must lead to an address that maps to 2 and a goal to one that maps to 0. A blocked poll must leave the keeper at 7.
+
+During play the [host](../examples/penalty-kick/series/play.mjs) reads the return table at the installed address **before** advancing. It uses the resulting compact address and the saved tag to select a history cell. Only a committed poll updates the tag. The host still needs the tables, but it can omit a second program counter and a second call to `KotoNext`.
+
+This shortcut has a direction. Score keeper addresses 1 and 5 agree on every future offer, so an ordinary table going the other way cannot tell which score the match reached. Keep the reference address separately if the host lacks a checked return row or a way to identify the address uniquely.
 
 ## Recurring composition
 
@@ -166,9 +412,35 @@ The synchronous linker assigns one peer to each message in the word. For each ro
 
 If a prefix reaches vector \(v\) and a nonempty sequence of complete rounds returns to \(v\), the same sequence is executable any finite number of times. The witness establishes one recurring synchronous schedule. It assumes committed transfers and disjoint host resources. It gives no scheduling guarantee for other interleavings.
 
-`koto link -repeat` uses the [link manifest](linking.md) with one peer slot per typed transfer. The linker infers omitted peers from the named message types and hints, then checks the full paired schemas. Use explicit peers when inference is ambiguous. All members must be recurring roles. A cycle must be found within 4,096 bit transfers. An exit along the selected path, a blocked rendezvous or exhaustion of the search budget prevents admission. The JSON result contains the prefix, period and cycle entry positions. Use `-emit-lean` to inspect the certificate. [Network proof](../Proof/RoleNetwork.lean)
+`koto link -repeat` uses the [link manifest](linking.md) with one peer slot per message. To infer a missing peer, Koto checks the hints and compares the message types down to each field. Type names, field names, field order and enum case order must agree. For example, `type Event = In | Out` and `type Event = Out | In` both use one bit, but they give that bit opposite meanings. If more than one peer still fits across complete matchings, name the peer in the manifest.
+
+All members must be recurring roles. A cycle must be found within 4,096 bit transfers. An exit along the selected path, a blocked rendezvous or exhaustion of the search budget prevents admission. The JSON result contains the prefix, period and cycle entry positions. Use `-emit-lean` to inspect the certificate. [Network proof](../Proof/RoleNetwork.lean)
 
 The network certificate checks the normalized per-role graphs, the chosen bit routes and the repeated transfers. The Go reader connects the manifest, peer inference and nominal types to those inputs. The members and their routes stay fixed. Physical time requires a separate contract.
+
+### Combine independent recordings
+
+A keeper can start the next round before the referee reads the new dive. If each side records its own calls, can the two files describe the same match? Add `-calls` to check the recorded prefixes. This check needs no shared clock or preselected schedule.
+
+```sh
+series=examples/penalty-kick/series
+koto link -repeat -fifo -calls "$series/cut.json" "$series/series.json"
+```
+
+The [index](../examples/penalty-kick/series/cut.json) uses format `koto/role-calls/1`. Its `traces` object maps each role name in the manifest to one [role recording](execution.md#recurring-roles). Trace paths are relative to the index. Source and image paths are relative to the manifest.
+
+Koto checks each local execution from entry, then finds an order for its committed sends and receives. The order respects every role’s sequence and the peer of each typed message. A recording may end between the bits of a message or during final cleanup. A retry leaves the current bit in place. Close, release and provider events remain in the local execution.
+
+| Delivery contract | What must hold at the cut |
+| --- | --- |
+| Rendezvous | Each send and its matching receive commit together. |
+| `-fifo` | Each receive takes the oldest bit from the specified sender. A sent bit can still be waiting in its directed queue. |
+
+On success, the `koto/role-cut/1` report includes the checked address, held resources and outstanding requests in each participant’s `execution`. With `-fifo`, `turns` gives one possible order. `minimum_uniform_capacity` is the least number of bit slots per directed queue that can explain this recording from empty queues. `in_flight` lists the remaining bits in delivery order. Every matching order leaves exactly those bits. The minimum applies to this prefix. The next turn may require more space, and a successful prefix alone does not guarantee that the remaining bits will be read.
+
+A disagreement between valid recordings produces an error. With `-emit-lean`, the command also writes the checked refusal on standard output and exits unsuccessfully. A FIFO refusal excludes every uniform capacity. Malformed input or a failed local check has no such proof.
+
+The [penalty example](../examples/penalty-kick/README.md#which-messages-are-still-in-flight) distinguishes the two contracts. The [live sender](../examples/framed/README.md#two-rounds-share-one-frame-slot) shows why the last message can arrive before its buffer is available.
 
 ### When everyone sends first
 
@@ -354,3 +626,5 @@ Run `koto link -repeat -emit-lean series.json` in the series directory. The cert
 Between those commitments the host may retry a pending action or request a change using an [ordinary relocation table](#replacing-a-role). In the [model](../Proof/RoleLive.lean), `Live.Update.ofCheck` consumes the table's `certified` proof. A request for a different current graph or a missing destination leaves the cursor in place. An accepted change transfers control without polling. Keep the wiring, resource owners and pending I/O intact.
 
 Each participant can make these choices independently. Every poll still offers the operation of the original role, and the committed offers follow the shared schedule. The implementation may take longer to repeat its private state. Use [history tracking](#move-to-the-state-reached-by-this-match) if that state is part of the application contract.
+
+What if other implementations ran between two exact handoffs? At the first handoff, the tracker identifies where both roles would be after the same polls. Start from either of those addresses and allow any sequence of polls and ordinary checked changes. Both runs offer the same actions. Feed each poll to the tracker once, including pending attempts. At the next handoff, the tracker again identifies both addresses from the start of play. The [proof](../examples/penalty-kick/series/Memory.lean) establishes this condition at entry in `Cut.entry` and restores it after each such sequence in `Cut.advance`. The host still checks which implementation is active before installing a change.

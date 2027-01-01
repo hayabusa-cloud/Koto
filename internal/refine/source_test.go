@@ -103,17 +103,6 @@ func streamCompletionFromCQE(id takt.RouteID, cqe *uring.ExtCQE) takt.StreamComp
  return completion
 }`
 
-const legacyStreamBackend = `package urex
-func (b *StreamBackend) writeStreamCompletion(dst *takt.StreamCompletion[CQEResult], cqe *uring.ExtCQE) bool {
- tok := loadToken(cqe.Ext); id, ok := b.routes.Load(tok)
- if ok { *dst = streamCompletionFromCQE(id, cqe) }
- if !cqe.HasMore() { b.routes.Delete(tok); b.backend.retirePolledContext(cqe.Ext) }
- return ok
-}
-func (b *StreamBackend) releaseControlCQE(cqe *uring.ExtCQE) {
- if !cqe.HasMore() { b.backend.retirePolledContext(cqe.Ext) }
-}`
-
 const extendedCQE = `package uring
 type ExtCQE struct { Flags uint32 }
 func (c *ExtCQE) HasMore() bool { return cqeHasMore(c.Flags) }`
@@ -291,14 +280,21 @@ func TestSourceRecognition(t *testing.T) {
 }
 
 func TestStreamRouteGeneration(t *testing.T) {
-	for _, changed := range []string{"0", "route.generation + 1"} {
-		source := strings.Replace(streamBackend, "tok, route.generation", "tok, "+changed, 1)
+	for changed, source := range map[string]string{
+		"zero": strings.Replace(streamBackend, "tok, route.generation", "tok, 0", 1),
+		"next": strings.Replace(streamBackend, "tok, route.generation", "tok, route.generation + 1", 1),
+		"no generation": strings.NewReplacer(
+			"route, ok := b.routes.Load(tok)", "id, ok := b.routes.Load(tok)",
+			"takt.NewRouteID(tok, route.generation)", "id",
+			"retirePolledContext(cqe)", "retirePolledContext(cqe.Ext)",
+		).Replace(streamBackend),
+	} {
 		var files []refine.Source
 		for _, text := range []string{source, extendedCQE, cqeFlags, linuxFlags} {
 			files = append(files, refine.Source{Path: "input.go", Data: []byte(text)})
 		}
 		if _, err := refine.Certificate(t.Context(), "urex", files...); err == nil {
-			t.Fatalf("accepted publication with generation %s", changed)
+			t.Fatalf("accepted invalid route (%s)", changed)
 		}
 	}
 }
@@ -508,7 +504,7 @@ example (b : List UInt8) (cap n m : Nat) (valid : b.length ≤ cap) (left right 
 		{"quic-byte-field", []string{quic}, 0, "b[n:end:end], end", "b[n:end:end], n"},
 		{"quic-byte-field", []string{quic}, 0, "0x3fff), 2", "0x3ffe), 2"},
 		{"urex", host, 0, "b.routes.Delete(tok); b.backend.retirePolledContext(cqe)", "b.backend.retirePolledContext(cqe); b.routes.Delete(tok)"},
-		{"urex", []string{legacyStreamBackend, extendedCQE, cqeFlags, linuxFlags}, 0, "if ok", "if !ok"},
+		{"urex", host, 0, "if ok", "if !ok"},
 		{"urex", host, 2, "!= 0", "== 0"},
 		{"urex", host, 3, "1 << 1", "1 << 4"},
 		{"urex", custody, 4, "hold.pending++", "hold.pending--"},

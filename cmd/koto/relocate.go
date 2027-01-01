@@ -11,28 +11,48 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"time"
 
 	"code.hybscloud.com/koto/internal/lang"
+	"code.hybscloud.com/koto/internal/paths"
 	"code.hybscloud.com/koto/internal/verify"
 )
 
 func relocateEndpoint(args []string) error {
 	flags := flag.NewFlagSet("relocate", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	var via []string
+	flags.Func("via", "include a finite intermediate `endpoint` (repeat in revision order)", func(path string) error {
+		if path == "" {
+			return fmt.Errorf("-via requires a nonempty path")
+		}
+		via = append(via, path)
+		return nil
+	})
 	pc := flags.Int("pc", -1, "current address in the old layout")
-	history := flags.Bool("history", false, "track the exact replacement address from entry for two recurring roles")
+	history := flags.Bool("history", false, "track the exact replacement address from entry for finite endpoints or recurring roles")
+	against := flags.String("against", "", "preserve a reference service's laws and every pending request or reply")
 	output := flags.String("o", "", "JSON resume table, or a Lean certificate for -pc")
 	check := flags.Bool("check", false, "verify the saved output and its proof without writing")
 	hostReport := flags.String("host-report", "", "with -check, match the table to its embedded input in the Go host's adjacent compilation report")
-	const usage = "koto relocate [-check [-host-report target.go.json]] [-history] -o resume.json OLD NEW\n       koto relocate [-check] -pc address -o change.lean OLD NEW\n       Each endpoint is a .koto source or .kir image. Use - for one input on stdin."
-	timeout := flags.Duration("timeout", 2*time.Minute, "proof-checking timeout")
+	const usage = relocateTableUsage + "\n       " + relocatePCUsage
+	timeout := flags.Duration("timeout", defaultProofTimeout, "proof-checking timeout")
 	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Println("Usage: " + usage)
-			flags.SetOutput(os.Stdout)
-			flags.PrintDefaults()
-			return nil
+			return printHelp(flags, fmt.Sprintf(`Usage: %s
+
+Use a .koto source for the compiler's layout or a .kir image for its exact
+addresses. Use '-' for one endpoint on standard input.
+
+For finite endpoints, -via checks each move in order and writes one table.
+A null entry keeps the original worker in place, even if a direct move
+would be possible. Repeat the same arguments with -check to verify the
+table and its .proof.lean companion.
+
+For an exact destination after the actual polls, install -history from
+entry. Start the tag at zero, update it on commits and keep it on retries.
+Each table[pc][tag] holds [destination, onFalse, onTrue].
+
+Flags:`, usage))
 		}
 		return err
 	}
@@ -52,13 +72,27 @@ func relocateEndpoint(args []string) error {
 	if *history && single {
 		return fmt.Errorf("-history needs the full table from entry and cannot be used with -pc")
 	}
-	if flags.Arg(0) == "-" && flags.Arg(1) == "-" {
-		return fmt.Errorf("only one endpoint can come from stdin")
+	if *against != "" && (*history || filepath.Ext(*against) != ".koto") {
+		return fmt.Errorf("-against requires a .koto reference service and cannot be used with -history")
 	}
-	var endpoints [2]lang.Endpoint
-	var roles [2]*lang.Role
-	var data [2][]byte
-	for i, path := range flags.Args() {
+	if len(via) != 0 && (single || *history || *against != "") {
+		return fmt.Errorf("-via requires a finite resume table and cannot be used with -pc, -history or -against")
+	}
+	paths := append([]string{flags.Arg(0)}, via...)
+	paths = append(paths, flags.Arg(1))
+	stdin := false
+	for _, path := range paths {
+		if path == "-" {
+			if stdin {
+				return fmt.Errorf("only one endpoint can come from stdin")
+			}
+			stdin = true
+		}
+	}
+	endpoints := make([]lang.Endpoint, len(paths))
+	roles := make([]*lang.Role, len(paths))
+	data := make([][]byte, len(paths))
+	for i, path := range paths {
 		if ext := filepath.Ext(path); path != "-" && ext != ".kir" && ext != ".koto" {
 			return fmt.Errorf("expected a .koto source, .kir image, or '-', got %s", path)
 		}
@@ -66,14 +100,14 @@ func relocateEndpoint(args []string) error {
 		if err != nil {
 			return err
 		}
-		roles[i], err = lang.ReadRole(path, src)
-		if err == nil && roles[i] == nil {
-			endpoints[i], err = readEndpoint(path, src)
-		}
+		endpoint, role, err := lang.ReadProgram(path, src)
 		if err != nil {
 			return err
 		}
-		data[i] = src
+		if role != nil && len(via) != 0 {
+			return fmt.Errorf("-via requires finite endpoints, got a recurring role in %s", path)
+		}
+		endpoints[i], roles[i], data[i] = endpoint, role, src
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
@@ -81,7 +115,21 @@ func relocateEndpoint(args []string) error {
 	var to int
 	var certificate string
 	var err error
-	if *history || roles[0] != nil || roles[1] != nil {
+	var reference []byte
+	if *against != "" {
+		if roles[0] == nil || roles[1] == nil {
+			return fmt.Errorf("-against requires two services")
+		}
+		reference, err = os.ReadFile(*against)
+		if err != nil {
+			return err
+		}
+		required, parseErr := lang.ReadRole(*against, reference)
+		if parseErr != nil {
+			return parseErr
+		}
+		to, certificate, err = roles[0].ServiceRelocation(roles[1], required, *pc)
+	} else if roles[0] != nil || roles[1] != nil {
 		if roles[0] == nil || roles[1] == nil {
 			return fmt.Errorf("recurring relocation requires two recurring roles")
 		}
@@ -90,24 +138,31 @@ func relocateEndpoint(args []string) error {
 		} else {
 			to, certificate, err = roles[0].RoleRelocation(roles[1], *pc)
 		}
+	} else if *history {
+		certificate, err = endpoints[0].History(endpoints[1])
 	} else if single {
 		to, certificate, err = endpoints[0].Relocation(endpoints[1], *pc)
 	} else {
-		certificate, err = endpoints[0].RelocationTable(endpoints[1])
+		certificate, err = lang.RelocationPath(endpoints)
+	}
+	if err != nil {
+		return err
+	}
+	var table []byte
+	switch {
+	case reference != nil:
+		table, err = verify.VerifyServiceChange(ctx, certificate, data[0], data[1], reference, single)
+	case single:
+		_, err = verify.CheckReplacement(ctx, certificate, data[0], data[1])
+	default:
+		table, err = verify.RenderRelocationTable(ctx, certificate, data...)
 	}
 	if err != nil {
 		return err
 	}
 	if single {
-		if _, err := verify.CheckReplacement(ctx, certificate, data[0], data[1]); err != nil {
-			return err
-		}
 		files = []artifact{{*output, []byte(certificate)}}
 	} else {
-		table, err := verify.RenderRelocationTable(ctx, certificate, data[0], data[1])
-		if err != nil {
-			return err
-		}
 		files = []artifact{{*output, table}, {*output + ".proof.lean", []byte(certificate)}}
 	}
 	if *check {
@@ -118,22 +173,22 @@ func relocateEndpoint(args []string) error {
 		}
 		return checkArtifacts(files)
 	}
-	if err := writeArtifacts(files, flags.Args()...); err != nil {
+	if err := writeArtifacts(files, append(paths, *against)...); err != nil {
 		return err
 	}
 	if single {
-		fmt.Printf("resume at %d (old address %d)\n", to, *pc)
+		return reportf("resume at %d (old address %d)\n", to, *pc)
 	}
 	return nil
 }
 
 // The host may embed a different backing file under the table's logical name.
 func checkEmbeddedTable(reportPath string, table artifact) error {
-	host, err := filepath.Abs(filepath.Dir(reportPath))
+	host, err := paths.Resolve(parentDir(reportPath))
 	if err != nil {
 		return err
 	}
-	path, err := filepath.Abs(table.path)
+	path, err := paths.Entry(table.path)
 	if err != nil {
 		return err
 	}

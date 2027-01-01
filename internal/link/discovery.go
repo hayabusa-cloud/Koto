@@ -71,14 +71,9 @@ type Assignment struct {
 }
 
 // PrepareDiscovery specializes a communicating pair to a population policy.
-// As for Prepare, only a successful replay of the certificate licenses output.
-func PrepareDiscovery(network, input, applied string) (DiscoveryReport, string, error) {
-	return PrepareDiscoveryWithReceipts(context.Background(), network, input, applied, ReceiptOptions{})
-}
-
-// PrepareDiscoveryWithReceipts also synthesizes a minimum shared reply
-// when the caller supplies a positive key limit.
-func PrepareDiscoveryWithReceipts(ctx context.Context, network, input, applied string, options ReceiptOptions) (DiscoveryReport, string, error) {
+// A positive key limit requests a minimum shared reply. Only a successful
+// replay of the certificate licenses output.
+func PrepareDiscovery(ctx context.Context, network, input, applied string, options ReceiptOptions) (DiscoveryReport, string, error) {
 	limit := options.Limit
 	if options.Followup && limit <= 0 {
 		return DiscoveryReport{}, "", fmt.Errorf("-followup requires -receipts")
@@ -206,11 +201,9 @@ func (p discoveryPolicy) index(host string) (map[string]offerKind, error) {
 	return kinds, nil
 }
 
-// replay retains the latest generation even after retirement. Reversing the
-// last update positions gives exactly the order of Lean's move-to-front book.
+// replay retains the latest generation even after retirement.
 func (p discoveryPolicy) replay(kinds map[string]offerKind) ([]Offer, error) {
 	book := make(map[string]Offer)
-	last := make(map[string]int)
 	for i, e := range p.Events {
 		t := book[e.ID]
 		valid := false
@@ -230,13 +223,14 @@ func (p discoveryPolicy) replay(kinds map[string]offerKind) ([]Offer, error) {
 		if !valid || strings.TrimSpace(e.ID) == "" {
 			return nil, fmt.Errorf("event %d: invalid or stale %q for %q generation %d", i+1, e.Op, e.ID, e.Generation)
 		}
-		book[e.ID], last[e.ID] = t, i
+		book[e.ID] = t
 	}
+	// Take each ticket at its last update, in Lean's move-to-front order.
 	out := make([]Offer, 0, len(book))
-	for i := len(p.Events) - 1; i >= 0; i-- {
-		id := p.Events[i].ID
-		if last[id] == i {
-			out = append(out, book[id])
+	for _, e := range slices.Backward(p.Events) {
+		if ticket, ok := book[e.ID]; ok {
+			out = append(out, ticket)
+			delete(book, e.ID)
 		}
 	}
 	return out, nil

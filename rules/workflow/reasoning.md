@@ -28,7 +28,7 @@ The table also applies to API design, concurrency, documentation and refactoring
 | Code review / reading target code | `⟦target⟧⁻¹ = e` plus `Γ \| Θ ⊢ e @ r : T \| Δ ▷ Θ'` |
 | Bug diagnosis | `e_actual`, `e_expected`, and the violated typing/reduction/law statement |
 | Performance analysis | Identify the Cont or Expr representation, the hot path, and where reification or allocation occurs |
-| Semantic documentation | notation from `../../notation.md` plus the invariant or law being documented |
+| Semantic documentation | notation from [`../../notation.md`](../../notation.md) plus the invariant or law being documented |
 | Other semantic work | The question, the relevant judgment or law, its derivation, and the remaining proof obligations |
 
 If the program or its assumptions are still unknown, state what is missing before drawing a semantic conclusion.

@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"code.hybscloud.com/cove"
+	"code.hybscloud.com/cove/step"
 	"code.hybscloud.com/kont"
 	"code.hybscloud.com/koto/examples/lobby/wire"
 	"code.hybscloud.com/sess"
@@ -101,7 +101,8 @@ func installOffers(reports [2]*sess.Endpoint, vote *kont.Suspension[bool], query
 	right := receiveEvidence[uint8](reports[1])
 	available := left | right
 	decision := mixedDecision{compatible: available == allOffers}
-	view, drop := cove.CheckSuspension(available, vote, func(menu uint8) bool {
+	view := step.Observe(available, vote)
+	drop := view.PendingIf(func(menu uint8) bool {
 		if query == 0 { // identity permits the ordinary return
 			return true
 		}
@@ -137,10 +138,13 @@ func installOffers(reports [2]*sess.Endpoint, vote *kont.Suspension[bool], query
 	return decision, nil
 }
 
+// The fixture lists numeric arms. A []uint8 would decode as base64.
+type ballotArm uint8
+
 type mixedRow struct {
 	Left, Right, Original, Proposed uint8
 	Compatible                      bool
-	Arms                            []uint8
+	Arms                            []ballotArm
 }
 
 type mixedRun struct {
@@ -193,7 +197,7 @@ func (t *mixedTable) install(answer bool) error {
 		if answer {
 			index++
 		}
-		if expected := row.Arms[index%uint32(len(row.Arms))]; got.arm != expected {
+		if expected := row.Arms[index%uint32(len(row.Arms))]; ballotArm(got.arm) != expected {
 			return fmt.Errorf("resumed arm %d, expected %d", got.arm, expected)
 		}
 		t.run.arms[got.arm].Add(1)

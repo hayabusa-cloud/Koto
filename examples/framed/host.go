@@ -16,6 +16,7 @@ type Host struct {
 	Frames   *urex.Framed
 	Endpoint urex.Endpoint
 	receipt  urex.Receipt
+	issued   map[urex.Record]struct{}
 }
 
 // SendBool commits the source send when the provider accepts the record.
@@ -39,11 +40,21 @@ func (h *Host) SendBool(value bool) (uint64, error) {
 		_ = draft.Abort()
 		return 0, err
 	}
+	// Only the identity survives settlement. A refused record still belongs
+	// to this call, so return it without issuing another send.
+	if _, used := h.issued[record]; used {
+		_ = record.Return()
+		return 0, urex.ErrInvalidParam
+	}
 	receipt, err := h.Frames.TrySend(h.Endpoint, record)
 	if err != nil {
 		_ = record.Return()
 		return 0, err
 	}
+	if h.issued == nil {
+		h.issued = make(map[urex.Record]struct{})
+	}
+	h.issued[record] = struct{}{}
 	h.receipt = receipt
 	return 0, nil
 }

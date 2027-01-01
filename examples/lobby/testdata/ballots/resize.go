@@ -6,6 +6,8 @@ package main
 import (
 	"fmt"
 	"slices"
+
+	"code.hybscloud.com/koto/examples/lobby/internal/input"
 )
 
 type liveRoute struct {
@@ -13,7 +15,7 @@ type liveRoute struct {
 	Old               int `json:"old_slots"`
 	Minimum           int `json:"minimum_slots"`
 	Fixed             bool
-	Queued            []value
+	Queued            []input.Value
 }
 
 func (q liveRoute) allows(width int) bool {
@@ -160,7 +162,8 @@ func (cut *liveCut) match(r *room) error {
 			return fmt.Errorf("%s: outstanding ballot count differs from the live cut", q.Sender)
 		}
 		for j, v := range q.Queued {
-			if v.Type != "Bool" || sender[received+j].Value != v.Bool {
+			ballot, ok := v.AsBool()
+			if !ok || sender[received+j].Value != ballot {
 				return fmt.Errorf("%s: outstanding ballot %d differs from the live cut", q.Sender, j)
 			}
 		}

@@ -32,11 +32,14 @@ func TestUpdatePopulation(t *testing.T) {
 	}
 	for _, tc := range []struct{ from, to, want string }{
 		{`"tags": 2`, `"tags": 0`, "positive tags"},
+		{`"tags": 2`, `"tags": 1, "tags": 2`, "/tags"},
 		{`"tags": 2`, `"tags": 1, "other": true`, "unknown field"},
+		{`[0]`, `[null]`, `unexpected null at "/turns/0/inputs/0"`},
 		{`[0]`, `[0,1]`, "received ranks"},
 		{`[0]`, `[6]`, "outside receive"},
 		{`[1]`, `[0]`, "repeats"},
-		{`"kept":0`, `"kept":null`, "needs kept"},
+		{`,"kept":0`, "", "needs kept"},
+		{`"kept":0`, `"kept":null`, `unexpected null at "/turns/0/kept"`},
 		{",\n    " + `{"inputs":[5],"kept":0}`, "", "omit the recorded"},
 		{`"generation":1`, `"generation":2`, "per live request"},
 		{`"token":1`, `"token":2`, "per live request"},

@@ -56,7 +56,7 @@ theorem run_cons {q : Poll} (h : run (target a) i (q :: qs) = some (ops,j)) :
   obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj eq)
   exact ⟨op,d,tail,step,hs,rfl⟩
 
-private theorem installed (u : Update) (h : run (target a) i qs = some (ops,j)) :
+theorem installed (u : Update) (h : run (target a) i qs = some (ops,j)) :
     ∃ k, run (target (install u (a,i)).1) (install u (a,i)).2 qs = some (ops,k) := by
   obtain ⟨b,c,t,r,rows,bad,ok,rfl⟩ := u
   by_cases eq : a = b

@@ -6,29 +6,20 @@ package trace
 
 import (
 	"bytes"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"iter"
 	"math/big"
 	"slices"
+	"text/scanner"
 
+	"code.hybscloud.com/koto/custody"
+	"code.hybscloud.com/koto/internal/jsoninput"
 	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/refine"
 )
 
-type Key struct {
-	Token      uint64 `json:"token"`
-	Generation uint64 `json:"generation"`
-}
-
-func (q Key) valid() bool {
-	return q.Token != 0 && q.Generation != 0
-}
-
-func (q Key) String() string {
-	return fmt.Sprintf("(token=%d, generation=%d)", q.Token, q.Generation)
-}
+type Key = custody.Request
 
 type request struct {
 	Key
@@ -38,12 +29,12 @@ type request struct {
 }
 
 type event struct {
-	offer      string  // Checked source action at this physical poll.
-	Kind       string  `json:"kind"`
-	Token      *uint64 `json:"token,omitempty"`
-	Generation *uint64 `json:"generation,omitempty"`
-	More       *bool   `json:"more,omitempty"`
-	Capture    *int    `json:"capture,omitempty"`
+	site       pollSite // Checked instruction for a physical or proposed cutover poll.
+	Kind       string   `json:"kind"`
+	Token      *uint64  `json:"token,omitempty"`
+	Generation *uint64  `json:"generation,omitempty"`
+	More       *bool    `json:"more,omitempty"`
+	Capture    *int     `json:"capture,omitempty"`
 	replyFields
 }
 
@@ -87,10 +78,15 @@ func (f replyFields) check(bound bool) error {
 	return nil
 }
 
-func (f replyFields) observation() observation {
-	r := observation{progress: *f.Progress, control: *f.Control, value: f.Value != nil && *f.Value}
-	if f.Error != nil {
-		r.failure = *f.Error
+func (e event) observation() observation {
+	r := observation{progress: *e.Progress, control: *e.Control}
+	// Cutover ignores placeholders until commit. Ordinary recordings
+	// retain them for exact JSON replay.
+	if e.Value != nil && (r.control == "ok" || e.site.action == nil) {
+		r.value = *e.Value
+	}
+	if e.Error != nil {
+		r.failure = *e.Error
 	}
 	return r
 }
@@ -155,76 +151,107 @@ type Result struct {
 type ledger struct {
 	issued, live, results, cancellations []Key
 	retired                              []lang.Resource
+	// Absence means never admitted. A final completion leaves a false
+	// entry so the same token and generation cannot be admitted again.
+	active map[Key]bool
 }
 
-// Check replays a parsed source and a JSON trace; it never executes host code.
-func Check(p lang.Program, data []byte) (Result, error) {
-	return CheckEndpoint(lang.Endpoint{Program: p}, data)
+// Preserve admission order without shifting the whole queue on every
+// completion. Settled keys can be discarded at the next custody check.
+func (s *ledger) pending() []Key {
+	s.live = slices.DeleteFunc(s.live, func(q Key) bool { return !s.active[q] })
+	return s.live
 }
 
-func CheckEndpoint(endpoint lang.Endpoint, data []byte) (Result, error) {
-	return CheckAdmission(endpoint, data, nil)
-}
-
-// CheckAdmission binds a trace to an independently supplied physical admission contract.
-func CheckAdmission(endpoint lang.Endpoint, data, contract []byte) (Result, error) {
-	return CheckIssuers(endpoint, data, contract, nil)
-}
-
-// CheckIssuers checks the actual delivered permissions against the selected
-// issuer implementations as well as the release evidence seen by the owner.
-func CheckIssuers(endpoint lang.Endpoint, data, contract []byte, sources []*refine.Issuer) (Result, error) {
-	return CheckHandoff(endpoint, data, contract, sources, nil)
-}
-
-// CheckHandoff also binds a proposed retry policy to the credit at the final ticket.
-func CheckHandoff(endpoint lang.Endpoint, data, contract []byte, sources []*refine.Issuer, proposal []byte) (Result, error) {
-	p := endpoint.Program
-	cursor, out, err := newCursor(endpoint)
-	if err != nil {
-		return Result{}, err
+func (s *ledger) lastBorrower(loans map[Key][]lang.Resource, slot lang.Resource) (Key, bool) {
+	for _, q := range slices.Backward(s.pending()) {
+		if slices.Contains(loans[q], slot) {
+			return q, true
+		}
 	}
-	var in *input
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&in); err != nil {
-		return Result{}, fmt.Errorf("trace JSON: %w", err)
-	}
-	if in == nil || in.Requests == nil || in.Events == nil {
-		return Result{}, fmt.Errorf("trace requires requests and events arrays")
-	}
-	if err := d.Decode(new(any)); err != io.EOF {
-		return Result{}, fmt.Errorf("trace must contain one JSON object")
-	}
+	return Key{}, false
+}
+
+// Replay appends in event order. Reports and Lifetime.State put the newest
+// entry first. Convert once, after the final event and before either reader.
+func (s *ledger) finish() {
+	slices.Reverse(s.issued)
+	slices.Reverse(s.pending())
+	slices.Reverse(s.results)
+	slices.Reverse(s.cancellations)
+	slices.Reverse(s.retired)
+}
+
+func (in *input) bindings(p lang.Program) (map[string]lang.Resource, map[Key][]lang.Resource, error) {
 	resources := make(map[string]lang.Resource, len(p.Resources))
 	for _, r := range p.Resources {
 		resources[r.Name] = r
 	}
 	loans := make(map[Key][]lang.Resource, len(in.Requests))
 	for i, q := range in.Requests {
-		if !q.Key.valid() || q.Loans == nil {
-			return Result{}, fmt.Errorf("request %d: require nonzero token and generation and a loans array", i+1)
+		if !q.Key.Valid() || q.Loans == nil {
+			return nil, nil, fmt.Errorf("request %d: require nonzero token and generation and a loans array", i+1)
 		}
 		if _, exists := loans[q.Key]; exists {
-			return Result{}, fmt.Errorf("request %d: duplicate key %v", i+1, q.Key)
+			return nil, nil, fmt.Errorf("request %d: duplicate key %v", i+1, q.Key)
 		}
 		loans[q.Key] = []lang.Resource{}
 		for _, name := range q.Loans {
 			r, exists := resources[name]
 			if !exists {
-				return Result{}, fmt.Errorf("request %d: unknown resource %q", i+1, name)
+				return nil, nil, fmt.Errorf("request %d: unknown resource %q", i+1, name)
 			}
 			if slices.Contains(loans[q.Key], r) {
-				return Result{}, fmt.Errorf("request %d: duplicate loan %q", i+1, name)
+				return nil, nil, fmt.Errorf("request %d: duplicate loan %q", i+1, name)
 			}
 			loans[q.Key] = append(loans[q.Key], r)
 		}
+	}
+	return resources, loans, nil
+}
+
+// These errors identify invalid inputs supplied separately from the history.
+// A well-formed proposal can still be refused by the replay.
+var (
+	ErrAdmissionBinding = errors.New("admission binding")
+	ErrRetryPolicy      = errors.New("retry policy")
+	ErrUpdateSpec       = errors.New("update specification")
+	ErrEditSyntax       = errors.New("invalid edit")
+)
+
+// Options supplies evidence independently of the reported events.
+// A nil document is absent. A supplied empty document must pass its parser.
+type Options struct {
+	Admission   []byte           // physical admission contract
+	Issuers     []*refine.Issuer // current issuer followed by any replacement
+	RetryPolicy []byte           // proposed policy at the final ticket
+	Edit        []byte           // proposed source continuation at the recorded instruction
+	EditPath    string           // diagnostic location, excluded from the certificate
+}
+
+// Check replays a finite endpoint and its JSON trace without executing host code.
+func Check(endpoint lang.Endpoint, data []byte, options Options) (Result, error) {
+	p := endpoint.Program
+	cursor, out, err := newCursor(endpoint, options.Edit != nil)
+	if err != nil {
+		return Result{}, err
+	}
+	var in *input
+	if err := jsoninput.Read(bytes.NewReader(data), &in); err != nil {
+		return Result{}, fmt.Errorf("trace JSON: %w", err)
+	}
+	if in == nil || in.Requests == nil || in.Events == nil {
+		return Result{}, fmt.Errorf("trace requires requests and events arrays")
+	}
+	resources, loans, err := in.bindings(p)
+	if err != nil {
+		return Result{}, err
 	}
 	captures, err := resolveCaptures(in)
 	if err != nil {
 		return Result{}, err
 	}
-	authority, err := newAdmission(contract, in, resources, loans, sources)
+	authority, err := newAdmission(options.Admission, in, resources, loans, options.Issuers)
 	if err != nil {
 		return Result{}, err
 	}
@@ -236,8 +263,9 @@ func CheckHandoff(endpoint lang.Endpoint, data, contract []byte, sources []*refi
 	}
 	encoded := make([]string, 0, len(in.Events))
 	for i, e := range in.Events {
-		if in.Cutover != nil && e.Kind == "poll" && !cursor.done() {
-			in.Events[i].offer = p.LeanAction(cursor.action())
+		if in.Cutover != nil && e.Kind == "poll" {
+			e.site = cursor.offerAt(cursor.position)
+			in.Events[i].site = e.site
 		}
 		if authority != nil {
 			if err := authority.messages(i, in.Permissions); err != nil {
@@ -250,8 +278,18 @@ func CheckHandoff(endpoint lang.Endpoint, data, contract []byte, sources []*refi
 				released = &p.Resources[a.Resource]
 			}
 		}
-		label, err := step(p, loans, &state, cursor, e)
+		label, err := cursor.step(loans, &state, e)
 		if err != nil {
+			if blocked, ok := err.(*blockedRelease); ok && p.Choice != nil {
+				// Reconstruct the chosen arm only for a failed release.
+				replies := make([]bool, 0, len(cursor.committed))
+				for _, past := range in.Events[:i] {
+					if past.Kind == "poll" && *past.Control == "ok" {
+						replies = append(replies, past.Value != nil && *past.Value)
+					}
+				}
+				blocked.at = p.PositionAfter(replies)
+			}
 			return Result{}, fmt.Errorf("event %d (%s): %w", i+1, e.Kind, err)
 		}
 		if authority != nil {
@@ -279,14 +317,11 @@ func CheckHandoff(endpoint lang.Endpoint, data, contract []byte, sources []*refi
 		}
 		encoded = append(encoded, label)
 	}
-	prefix := p
-	prefix.Actions = cursor.committed
-	prefix.Choice = nil
-	prefix.Result = lang.Value{Type: lang.Unit}
-	residual, err := lang.Check(prefix)
+	residual, err := p.ResidualAfter(cursor.committed)
 	if err != nil {
 		return Result{}, err
 	}
+	state.finish()
 	result := Result{
 		Events: len(in.Events), Position: cursor.position, SourceDone: cursor.done(), Captures: captures,
 		Polls: polls, Noncommitting: noncommitting,
@@ -320,33 +355,38 @@ func CheckHandoff(endpoint lang.Endpoint, data, contract []byte, sources []*refi
 		result.Retired = append(result.Retired, r.Name)
 	}
 	if in.Cutover != nil {
-		result.Cutover, err = checkCutover(endpoint, in, loans)
+		result.Cutover, err = checkCutover(cursor, in, loans)
 		if err != nil {
 			return Result{}, err
 		}
 	}
 	var policy *retryPolicy
-	if proposal != nil {
+	if options.RetryPolicy != nil {
 		if result.Cutover == nil || result.Budget == nil {
 			return Result{}, fmt.Errorf("-retry-policy requires cutover and max_noncommitting in the trace")
 		}
-		policy, err = readRetryPolicy(proposal)
+		policy, err = readRetryPolicy(options.RetryPolicy)
 		if err != nil {
-			return Result{}, fmt.Errorf("retry policy: %w", err)
+			return Result{}, fmt.Errorf("%w: %w", ErrRetryPolicy, err)
 		}
 	}
+	decision := policy != nil || options.Edit != nil
 	if cursor.tree != nil {
 		result.Fragment = "F_branch"
 		if result.SourceDone {
 			value := cursor.current.Value
 			result.Returned = &value
 		}
-		result.Certificate = branchCertificate(endpoint, cursor, out, in.Requests, loans, encoded, state, result, policy)
+		result.Certificate = branchCertificate(endpoint, cursor, out, in.Requests, loans, encoded, state, result, decision)
 	} else {
 		result.Certificate = certificate(p, out.Residual, in.Requests, loans, encoded, state, result)
 	}
-	if policy != nil {
-		result.Certificate += policy.certificate(endpoint, result)
+	if decision {
+		check, err := decisionCertificate(endpoint, result, policy, options.Edit, options.EditPath)
+		if err != nil {
+			return Result{}, err
+		}
+		result.Certificate += check
 	}
 	return result, nil
 }
@@ -366,73 +406,88 @@ func pollPotential(limit uint64, actions int, credit uint64) string {
 	return result.String()
 }
 
-func step(p lang.Program, loans map[Key][]lang.Resource, state *ledger, cursor *sourceCursor, e event) (string, error) {
+func (cursor *sourceCursor) step(loans map[Key][]lang.Resource, state *ledger, e event) (string, error) {
 	if e.Capture != nil {
 		return "", fmt.Errorf("capture requires a cqe delivery from the captures array")
 	}
-	if e.Kind == "poll" {
-		if e.Token != nil || e.Generation != nil || e.More != nil || e.Progress == nil || e.Control == nil {
-			return "", fmt.Errorf("poll requires progress and control; request fields are forbidden")
-		}
-		if cursor.done() {
-			return "", fmt.Errorf("poll after source completion")
-		}
-		bound := cursor.current != nil && cursor.current.Kind == "receive"
-		if err := e.replyFields.check(bound); err != nil {
-			return "", err
-		}
-		a := cursor.action()
-		reply := e.observation()
-		if err := poll(p, loans, state, cursor, a, reply.control, reply.value); err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("(.poll %s %s)", p.LeanAction(a), reply.lean(cursor.tree != nil)), nil
+	if e.Kind != "poll" {
+		return state.recordHost(loans, e)
 	}
-	if e.Kind != "admit" && e.Kind != "result" && e.Kind != "cancel" && e.Kind != "cqe" {
-		return "", fmt.Errorf("unknown event kind %q", e.Kind)
+	if e.Token != nil || e.Generation != nil || e.More != nil || e.Progress == nil || e.Control == nil {
+		return "", fmt.Errorf("poll requires progress and control; request fields are forbidden")
 	}
-	if e.Token == nil || e.Generation == nil || e.Progress != nil || e.Control != nil || e.Error != nil || e.Value != nil {
-		return "", fmt.Errorf("host event requires token and generation; poll fields are forbidden")
+	site := cursor.offerAt(cursor.position)
+	if site.action == nil {
+		return "", fmt.Errorf("poll after source completion")
 	}
-	if (e.Kind == "cqe") != (e.More != nil) {
-		return "", fmt.Errorf("more is required exactly for cqe")
+	if err := e.replyFields.check(site.binds); err != nil {
+		return "", err
 	}
-	q := Key{*e.Token, *e.Generation}
-	borrowed, declared := loans[q]
-	if !declared {
-		return "", fmt.Errorf("undeclared request %v", q)
+	reply := e.observation()
+	if err := cursor.poll(loans, state, reply); err != nil {
+		return "", err
 	}
-	if e.Kind == "admit" {
-		if slices.Contains(state.issued, q) {
-			return "", fmt.Errorf("request %v already issued", q)
-		}
-		for _, r := range borrowed {
-			if slices.Contains(state.retired, r) {
-				return "", fmt.Errorf("request %v borrows released resource %q", q, r.Name)
-			}
-		}
-		state.issued = append([]Key{q}, state.issued...)
-		state.live = append([]Key{q}, state.live...)
-	} else {
-		if !slices.Contains(state.live, q) {
-			return "", fmt.Errorf("request %v is not live", q)
-		}
-		switch e.Kind {
-		case "result":
-			state.results = append([]Key{q}, state.results...)
-		case "cancel":
-			state.cancellations = append([]Key{q}, state.cancellations...)
-		case "cqe":
-			if !*e.More {
-				state.live = slices.DeleteFunc(state.live, func(k Key) bool { return k == q })
-			}
-		}
+	return fmt.Sprintf("(.poll %s %s)", cursor.program.LeanAction(*site.action), reply.lean(cursor.code != nil)), nil
+}
+
+func (state *ledger) recordHost(loans map[Key][]lang.Resource, e event) (string, error) {
+	if err := state.host(loans, e); err != nil {
+		return "", err
 	}
 	extra := ""
 	if e.More != nil {
 		extra = fmt.Sprintf(" %t", *e.More)
 	}
+	q := Key{Token: *e.Token, Generation: *e.Generation}
 	return fmt.Sprintf("(.host (.%s %s%s))", e.Kind, leanKey(q), extra), nil
+}
+
+func (state *ledger) host(loans map[Key][]lang.Resource, e event) error {
+	if e.Kind != "admit" && e.Kind != "result" && e.Kind != "cancel" && e.Kind != "cqe" {
+		return fmt.Errorf("unknown event kind %q", e.Kind)
+	}
+	if e.Token == nil || e.Generation == nil || e.Progress != nil || e.Control != nil || e.Error != nil || e.Value != nil {
+		return fmt.Errorf("host event requires token and generation; poll fields are forbidden")
+	}
+	if (e.Kind == "cqe") != (e.More != nil) {
+		return fmt.Errorf("more is required exactly for cqe")
+	}
+	q := Key{Token: *e.Token, Generation: *e.Generation}
+	borrowed, declared := loans[q]
+	if !declared {
+		return fmt.Errorf("undeclared request %v", q)
+	}
+	if e.Kind == "admit" {
+		if _, issued := state.active[q]; issued {
+			return fmt.Errorf("request %v already issued", q)
+		}
+		for _, r := range borrowed {
+			if slices.Contains(state.retired, r) {
+				return fmt.Errorf("request %v borrows released resource %q", q, r.Name)
+			}
+		}
+		if state.active == nil {
+			state.active = make(map[Key]bool)
+		}
+		state.active[q] = true
+		state.issued = append(state.issued, q)
+		state.live = append(state.live, q)
+	} else {
+		if !state.active[q] {
+			return fmt.Errorf("request %v is not live", q)
+		}
+		switch e.Kind {
+		case "result":
+			state.results = append(state.results, q)
+		case "cancel":
+			state.cancellations = append(state.cancellations, q)
+		case "cqe":
+			if !*e.More {
+				state.active[q] = false
+			}
+		}
+	}
+	return nil
 }
 
 // Keep the ledger order and the full request identity across token reuse.
@@ -446,18 +501,32 @@ func borrowers(live []Key, loans map[Key][]lang.Resource, slot lang.Resource) it
 	}
 }
 
+type blockedRelease struct {
+	name string
+	at   scanner.Position
+	key  Key
+}
+
+func (e *blockedRelease) Error() string {
+	where := ""
+	if e.at.IsValid() {
+		where = " at " + e.at.String()
+	}
+	return fmt.Sprintf("release %q%s blocked by live request %v", e.name, where, e.key)
+}
+
 // poll applies a typed reply after the caller has matched the current offer.
-func poll(p lang.Program, loans map[Key][]lang.Resource, state *ledger, cursor *sourceCursor, a lang.Action, control string, value bool) error {
-	if control != "ok" {
+func (cursor *sourceCursor) poll(loans map[Key][]lang.Resource, state *ledger, reply observation) error {
+	if reply.control != "ok" {
 		return nil
 	}
-	if a.Kind == "release" {
-		r := p.Resources[a.Resource]
-		for q := range borrowers(state.live, loans, r) {
-			return fmt.Errorf("release %q at %s blocked by live request %v", r.Name, a.Position, q)
+	if a := cursor.action(); a.Kind == "release" {
+		r := cursor.program.Resources[a.Resource]
+		if q, ok := state.lastBorrower(loans, r); ok {
+			return &blockedRelease{name: r.Name, at: a.Position, key: q}
 		}
-		state.retired = append([]lang.Resource{r}, state.retired...)
+		state.retired = append(state.retired, r)
 	}
-	cursor.commit(value)
+	cursor.commit(reply.value)
 	return nil
 }

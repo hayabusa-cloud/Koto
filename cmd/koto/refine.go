@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"code.hybscloud.com/koto/internal/refine"
 	"code.hybscloud.com/koto/internal/verify"
@@ -23,17 +22,16 @@ func refineSource(args []string) error {
 	flags.SetOutput(io.Discard)
 	output := flags.String("o", "", "standalone Lean certificate output")
 	layout := flags.String("layout", "", "resource and per-entry exclusion ranges for issuer refinement")
-	timeout := flags.Duration("timeout", 2*time.Minute, "proof-checking timeout")
+	timeout := flags.Duration("timeout", defaultProofTimeout, "proof-checking timeout")
 	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Println("Usage: koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go")
-			fmt.Println("       koto refine -o proof.lean websocket-text receiver.go [declarations.go ...]")
-			fmt.Println("       koto refine -o proof.lean quic-vote|quic-vote-end vote_end.go vote.go")
-			fmt.Println("       koto refine -o proof.lean urex stream_backend.go cqe_extended_unix.go cqe_flags_unix.go io_uring_linux.go [backend.go]")
-			fmt.Println("       koto refine -layout ranges.json -o proof.lean issuer original.go [revised.go ...]")
-			flags.SetOutput(os.Stdout)
-			flags.PrintDefaults()
-			return nil
+			return printHelp(flags,
+				"Usage: koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go",
+				"       koto refine -o proof.lean websocket-text receiver.go [declarations.go ...]",
+				"       koto refine -o proof.lean quic-vote|quic-vote-end vote_end.go vote.go",
+				"       koto refine -o proof.lean urex stream_backend.go cqe_extended_unix.go cqe_flags_unix.go io_uring_linux.go [backend.go]",
+				"       koto refine -layout ranges.json -o proof.lean issuer original.go [revised.go ...]",
+			)
 		}
 		return err
 	}
@@ -69,7 +67,7 @@ func refineSource(args []string) error {
 		if err != nil {
 			return err
 		}
-		paths := append([]string{*layout}, flags.Args()[1:]...)
+		paths := append([]string{namedInput(*layout)}, flags.Args()[1:]...)
 		if err = writeArtifacts([]artifact{{*output, []byte(certificate)}}, paths...); err != nil {
 			return err
 		}
@@ -89,6 +87,5 @@ func refineSource(args []string) error {
 	if err := writeArtifacts([]artifact{{*output, []byte(certificate)}}, flags.Args()[1:]...); err != nil {
 		return err
 	}
-	fmt.Printf("checked %s against the %s contract\n", strings.Join(flags.Args()[1:], ", "), flags.Arg(0))
-	return nil
+	return reportf("checked %s against the %s contract\n", strings.Join(flags.Args()[1:], ", "), flags.Arg(0))
 }

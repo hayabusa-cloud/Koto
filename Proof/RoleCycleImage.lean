@@ -1,3 +1,4 @@
+import Proof.Artifact
 import Proof.RoleCycleSearch
 import Proof.RoleCycleLive
 
@@ -99,7 +100,7 @@ def render (original : ByteArray) (names : List String) (s : Source) (c : Cycle 
     (_ : Certified s c) (args : List String) : IO UInt32 := do
   let [input,outputPath] := args | throw <| IO.userError "supply the source and output paths"
   checkSource input original names s
-  IO.FS.writeFile outputPath ((image (bind names c)).compress ++ "\n")
+  Koto.Artifact.writeText outputPath ((image (bind names c)).compress ++ "\n")
   return 0
 
 end Cycle

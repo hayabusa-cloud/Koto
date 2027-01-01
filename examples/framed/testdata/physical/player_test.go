@@ -85,6 +85,10 @@ func TestHandoff(t *testing.T) {
 				if !ok || report.Failed {
 					t.Fatal(report, s.h.fault)
 				}
+				var verify func(*urex.Runtime)
+				if n == 3 {
+					verify = s.h.runtime.KotoHandoff()
+				}
 				old := w
 				w, err = s.Replace(old)
 				if err != nil {
@@ -101,6 +105,7 @@ func TestHandoff(t *testing.T) {
 					urex.KotoStored(first, false, 0, s.h.frames[0].word)
 				}
 				if n == 3 {
+					verify(s.h.runtime)
 					// No pump since TrySend. The old role must still own the word.
 					if !report.Blocked || pc != 2 || s.h.cursor.position != pc ||
 						s.h.frames[0].word != 6 || s.h.frames[0].loan == nil {

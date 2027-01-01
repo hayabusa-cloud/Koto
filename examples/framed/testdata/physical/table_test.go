@@ -138,6 +138,7 @@ func TestOverlap(t *testing.T) {
 					if before.Residents != 2 || before.Used.Receipts != 4 {
 						t.Fatal("expected four outstanding receipts", before)
 					}
+					verify := h.runtime.KotoHandoff()
 					old := w
 					w, err = s.Replace(old)
 					if err != nil {
@@ -149,6 +150,7 @@ func TestOverlap(t *testing.T) {
 					if got, ok := w.Drive(n); !ok || got != r || h.policy.Stats().Used != before.Used {
 						t.Fatal("replayed poll changed the reservation inventory", got)
 					}
+					verify(h.runtime)
 					if name != "drain" {
 						break
 					}

@@ -59,9 +59,10 @@ type Transport[H any] interface {
 	Poll(Offer) (Completion, uint64, error)
 }
 
-// ErrCompletion leaves the offer pending. A late completion still belongs
-// to its original request and must be accounted for by the transport.
-var ErrCompletion = errors.New("completion for another position or peer")
+// ErrCompletion leaves the offer pending. A completion for another
+// position, exchange or peer still belongs to its original request and
+// must be accounted for by the transport.
+var ErrCompletion = errors.New("completion for another position, exchange or peer")
 
 // ErrRank terminates the endpoint on a malformed receive.
 var ErrRank = errors.New("invalid protocol rank")
@@ -79,15 +80,33 @@ func Bind[E, H any, P Endpoint[E], T Transport[H]](host *H) Bound[E, H, P, T] {
 
 func (m *protocol[E, H, P, T]) Step(host *H) (uint64, uint32, bool, error) {
 	p := P(&m.endpoint)
-	action := Action(p.KotoOffer())
-	if action == Return {
-		return 0, p.KotoValue(), true, nil
+	o := currentOffer(p)
+	if o.Action == Return || o.Action > Accept {
+		return stopped(o)
 	}
+	reply, n, err := T(host).Poll(o)
+	return commit(p, o, reply, n, err)
+}
+
+func currentOffer[E any, P Endpoint[E]](p P) Offer {
+	action := Action(p.KotoOffer())
 	if action > Accept {
+		return Offer{Action: action}
+	}
+	if action == Return {
+		return Offer{Action: action, Value: p.KotoValue()}
+	}
+	return Offer{p.KotoPosition(), action, p.KotoPeer(), p.KotoSlot(), p.KotoSize(), p.KotoValue()}
+}
+
+func stopped(o Offer) (uint64, uint32, bool, error) {
+	if o.Action != Return {
 		return 0, 0, false, ErrRank
 	}
-	offer := Offer{p.KotoPosition(), action, p.KotoPeer(), p.KotoSlot(), p.KotoSize(), p.KotoValue()}
-	reply, n, err := T(host).Poll(offer)
+	return 0, o.Value, true, nil
+}
+
+func commit[E any, P Endpoint[E]](p P, offer Offer, reply Completion, n uint64, err error) (uint64, uint32, bool, error) {
 	if err != nil {
 		return n, 0, false, err
 	}

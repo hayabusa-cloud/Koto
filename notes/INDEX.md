@@ -1,6 +1,6 @@
 # Koto Notes
 
-Brief design rationale. Definitions and obligations belong to the [specification](../kernel.md).
+Start here for the reasoning behind a design choice. Follow the [specification](../kernel.md) for definitions and obligations, or the [source records](../refs/INDEX.md) for the evidence behind a claim.
 
 | Note | Scope |
 |------|-------|

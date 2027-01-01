@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"text/scanner"
 )
 
 // MaxBranchNodes bounds cold elaboration and generated graph size.
@@ -23,7 +24,6 @@ type Tree struct {
 	Next, No  *Tree
 	replyUsed bool // the source specialization has two arms even if they coincide
 	pruned    bool // at the root, the certificate erases unused scalar definitions
-	factored  bool // certificates can name continuations shared after distinct sends
 }
 
 func (t *Tree) sharedReply() bool { return t.Next == t.No && !t.replyUsed }
@@ -55,7 +55,7 @@ func reserved(name string) bool {
 	return false
 }
 
-func (p Program) Extended() bool {
+func (p Program) extended() bool {
 	if p.Choice != nil || p.Result.Name != "" || p.Result.choice != nil {
 		return true
 	}
@@ -67,10 +67,43 @@ func (p Program) Extended() bool {
 	return false
 }
 
+// PositionAfter locates the next source action after a checked prefix.
+// Each committed poll contributes one bit. Only a named receive reads it.
+// Equal continuations can share a graph address even when their lines differ.
+func (p Program) PositionAfter(replies []bool) scanner.Position {
+	env := make(map[string]Value)
+	for {
+		for _, a := range p.Actions {
+			switch a.Kind {
+			case "move":
+				continue
+			case "let":
+				env[a.Bind] = a.Value.eval(env)
+				continue
+			}
+			if len(replies) == 0 {
+				return a.Position
+			}
+			if a.Kind == "recv" && a.Bind != "" {
+				env[a.Bind] = Value{Type: a.Payload, Bool: replies[0]}
+			}
+			replies = replies[1:]
+		}
+		if p.Choice == nil {
+			return p.ResultPosition
+		}
+		if p.Choice.Condition.eval(env).Bool {
+			p = p.Choice.Yes
+		} else {
+			p = p.Choice.No
+		}
+	}
+}
+
 // Direct returns the straight-line program after erasing checked ownership
 // moves. The admitted tree supplies the selected physical release operands.
 func (p Program) Direct(tree *Tree) (Program, bool) {
-	if !p.Extended() {
+	if !p.extended() {
 		return p, true
 	}
 	if p.Choice != nil || !slices.ContainsFunc(p.Actions, func(a Action) bool { return a.Kind == "move" }) {
@@ -78,7 +111,7 @@ func (p Program) Direct(tree *Tree) (Program, bool) {
 	}
 	direct := p
 	direct.Actions = slices.DeleteFunc(slices.Clone(p.Actions), func(a Action) bool { return a.Kind == "move" })
-	if direct.Extended() {
+	if direct.extended() {
 		return p, false
 	}
 	for i := range direct.Actions {
@@ -88,24 +121,33 @@ func (p Program) Direct(tree *Tree) (Program, bool) {
 	return direct, true
 }
 
-type sourcePoint struct {
-	body  *Program
-	index int
-}
-
-type closedContinuation struct {
+type continuation struct {
 	owners []int
 	tree   *Tree
 }
 
-// A present key is a receive whose suffix has no free scalar names.
-type closedCuts map[sourcePoint][]closedContinuation
+type receiveCut struct {
+	live    []string
+	byValue map[string][]continuation
+}
 
-// unusedBindings computes lexical support backwards. In the pruned source a
-// dead scalar definition makes no demands on earlier bindings.
-func unusedBindings(p *Program, prune bool, cuts closedCuts) (map[*Action]bool, int) {
-	unused := make(map[*Action]bool)
-	receives := 0
+// At one lexical point each name has a fixed type. Only Bool can vary.
+// Take the key before the false arm mutates the specialization environment.
+func (c *receiveCut) key(env map[string]Value) string {
+	bits := make([]byte, (len(c.live)+7)/8)
+	for i, name := range c.live {
+		if env[name].Bool {
+			bits[i/8] |= 1 << (i % 8)
+		}
+	}
+	return string(bits)
+}
+
+// Work backwards from observable uses. A dead definition makes no demands
+// on earlier bindings. Only live Boolean replies need separate continuations.
+func liveBindings(p *Program) (map[*Action]bool, map[*Action]*receiveCut) {
+	dead := make(map[*Action]bool)
+	cuts := make(map[*Action]*receiveCut)
 	var readValue func(Value, map[string]bool)
 	readValue = func(v Value, names map[string]bool) {
 		if c := v.choice; c != nil {
@@ -128,61 +170,47 @@ func unusedBindings(p *Program, prune bool, cuts closedCuts) (map[*Action]bool, 
 		}
 		for i := len(body.Actions) - 1; i >= 0; i-- {
 			a := &body.Actions[i]
-			if prune && a.Kind == "let" && !names[a.Bind] {
-				unused[a] = true
-				continue
-			}
-			if a.Kind == "recv" && a.Bind != "" && a.Payload == Bool && !names[a.Bind] {
-				unused[a] = true
-				receives++
-			}
-			if a.Kind == "recv" || a.Kind == "let" {
+			switch a.Kind {
+			case "recv":
+				used := names[a.Bind]
 				delete(names, a.Bind)
-			}
-			if a.Kind == "send" || a.Kind == "let" {
+				if used && a.Payload == Bool {
+					// Every visit uses the same order for the incoming values.
+					cuts[a] = &receiveCut{live: slices.Collect(maps.Keys(names))}
+				}
+			case "let":
+				if !names[a.Bind] {
+					dead[a] = true
+					continue
+				}
+				delete(names, a.Bind)
+				readValue(a.Value, names)
+			case "send":
 				readValue(a.Value, names)
 			}
 			if a.renaming != nil {
 				readValue(a.renaming.test, names)
 			}
-			if cuts != nil && a.Kind == "recv" && a.Payload == Bool && a.Bind != "" && len(names) == 0 {
-				cuts[sourcePoint{body, i}] = nil
-			}
 		}
 		return names
 	}
 	visit(p)
-	return unused, receives
+	return dead, cuts
 }
 
-// Elaborate checks the surface branches before specializing immutable values.
+// elaborate checks the surface branches before specializing immutable values.
 // Even a statically unselected branch must satisfy the shared contract.
-func Elaborate(p Program) (*Tree, BranchResult, error) {
+func (p Program) elaborate() (*Tree, BranchResult, error) {
 	out, err := checkBranches(p)
 	if err != nil {
 		return nil, BranchResult{}, err
 	}
-	unused, shared := unusedBindings(&p, false, nil)
-	tree, err := specializeBranches(&p, unused, nil)
-	if err == errBranchBudget {
-		// Keep the addresses and proof format of every previously admitted
-		// source. Try the existing erasure proof before factoring closed cuts.
-		cuts := make(closedCuts)
-		pruned, more := unusedBindings(&p, true, cuts)
-		if more > shared {
-			tree, err = specializeBranches(&p, pruned, nil)
-			if err == nil {
-				tree.pruned = true
-			}
-		}
-		if err == errBranchBudget && len(cuts) != 0 {
-			tree, err = specializeBranches(&p, pruned, cuts)
-		}
-	}
+	tree, err := specializeBranches(&p)
 	return tree, out, err
 }
 
-func specializeBranches(p *Program, unused map[*Action]bool, cuts closedCuts) (*Tree, error) {
+func specializeBranches(p *Program) (*Tree, error) {
+	dead, cuts := liveBindings(p)
 	type entry struct {
 		op        Instruction
 		next, no  *Tree
@@ -197,7 +225,6 @@ func specializeBranches(p *Program, unused map[*Action]bool, cuts closedCuts) (*
 		if len(seen) == MaxBranchNodes {
 			return nil, errBranchBudget
 		}
-		t.factored = cuts != nil
 		seen[key] = t
 		return t, nil
 	}
@@ -209,7 +236,7 @@ func specializeBranches(p *Program, unused map[*Action]bool, cuts closedCuts) (*
 			if a.Kind != "let" && a.Kind != "move" {
 				break
 			}
-			if a.Kind == "let" && !unused[&body.Actions[index]] {
+			if a.Kind == "let" && !dead[&body.Actions[index]] {
 				env[a.Bind] = a.Value.eval(env)
 			}
 			if a.renaming != nil && !a.renaming.test.eval(env).Bool {
@@ -243,8 +270,20 @@ func specializeBranches(p *Program, unused map[*Action]bool, cuts closedCuts) (*
 			node.Action.Bind = ""
 			if a.Payload == Bool {
 				node.Kind = "receive"
-				point := sourcePoint{body, index}
-				if saved, closed := cuts[point]; closed {
+				cut := cuts[&body.Actions[index]]
+				if cut == nil {
+					// Keep the poll and share its successor across both replies.
+					tail, err := build(body, index+1, env, owners, depth+1)
+					if err != nil {
+						return nil, err
+					}
+					node.Next, node.No = tail, tail
+					return intern(node)
+				}
+				// Only an earlier fork can reach this receive more than once.
+				if forks != 0 {
+					key := cut.key(env)
+					saved := cut.byValue[key]
 					for _, entry := range saved {
 						if slices.Equal(entry.owners, owners) {
 							return entry.tree, nil
@@ -254,17 +293,12 @@ func specializeBranches(p *Program, unused map[*Action]bool, cuts closedCuts) (*
 					// the physical release operands for this immutable assignment.
 					defer func() {
 						if err == nil {
-							cuts[point] = append(saved, closedContinuation{owners, result})
+							if cut.byValue == nil {
+								cut.byValue = make(map[string][]continuation)
+							}
+							cut.byValue[key] = append(saved, continuation{owners, result})
 						}
 					}()
-				}
-				if unused[&body.Actions[index]] {
-					tail, err := build(body, index+1, env, owners, depth+1)
-					if err != nil {
-						return nil, err
-					}
-					node.Next, node.No = tail, tail
-					return intern(node)
 				}
 				forks++
 				if forks > MaxBranchNodes {
@@ -299,7 +333,11 @@ func specializeBranches(p *Program, unused map[*Action]bool, cuts closedCuts) (*
 	for i := range owners {
 		owners[i] = i
 	}
-	return build(p, 0, map[string]Value{}, owners, 0)
+	tree, err := build(p, 0, map[string]Value{}, owners, 0)
+	if err == nil {
+		tree.pruned = len(dead) != 0
+	}
+	return tree, err
 }
 
 func checkBranches(p Program) (BranchResult, error) {
@@ -380,9 +418,7 @@ func checkBranches(p Program) (BranchResult, error) {
 		if err != nil {
 			return BranchResult{}, fmt.Errorf("%s: %w", body.ResultPosition, err)
 		}
-		leaf := p
-		leaf.Actions, leaf.Result, leaf.Choice = path, Value{Type: kind}, nil
-		residual, err := checkLinear(leaf)
+		residual, err := p.ResidualAfter(path)
 		return BranchResult{kind, residual}, err
 	}
 	names := make([]string, len(p.Resources))
@@ -392,10 +428,10 @@ func checkBranches(p Program) (BranchResult, error) {
 	return walk(p, nil, map[string]Type{}, names)
 }
 
-type layoutSizes struct{ full, shared, height int }
+type layoutSizes struct{ shared, height int }
 
-// The original layout only shares a lexically unused Boolean reply. Bound
-// both traversals before choosing the representation of addresses or evidence.
+// The residual proof shares each unused reply. Count this syntax separately
+// from the number of instructions in the compiled graph.
 func (t *Tree) layoutSizes() layoutSizes {
 	counts := make(map[*Tree]layoutSizes)
 	var size func(*Tree) layoutSizes
@@ -407,11 +443,10 @@ func (t *Tree) layoutSizes() layoutSizes {
 			return n
 		}
 		yes, no := size(p.Next), size(p.No)
-		full := min(MaxBranchNodes+1, 1+yes.full+no.full)
 		if p.sharedReply() {
 			no.shared = 0
 		}
-		n := layoutSizes{full, min(MaxBranchNodes+1, 1+yes.shared+no.shared), 1 + max(yes.height, no.height)}
+		n := layoutSizes{min(MaxBranchNodes+1, 1+yes.shared+no.shared), 1 + max(yes.height, no.height)}
 		counts[p] = n
 		return n
 	}
@@ -422,55 +457,31 @@ func (t *Tree) layoutSizes() layoutSizes {
 func (t *Tree) Depth() int { return t.layoutSizes().height - 1 }
 
 // NeedsIndexedProof reports whether to check the graph by instruction address.
-func (t *Tree) NeedsIndexedProof() bool { return t.factored || t.layoutSizes().shared > MaxBranchNodes }
+func (t *Tree) NeedsIndexedProof() bool { return t.layoutSizes().shared > MaxBranchNodes }
 
-func (t *Tree) Lower() []Instruction {
-	if t.factored {
-		return t.Compact()
-	}
-	// Existing source traces name preorder addresses. Keep that layout whenever
-	// it fits, including the established layout for unused Boolean receives.
-	n := t.layoutSizes()
-	if n.shared > MaxBranchNodes {
-		return t.Compact()
-	}
-	share := n.full > MaxBranchNodes
-	var code []Instruction
-	var emit func(*Tree) int
-	emit = func(tree *Tree) int {
-		pc := len(code)
-		code = append(code, Instruction{Kind: tree.Kind, Action: tree.Action, Value: tree.Value})
-		if tree.Next != nil {
-			next := emit(tree.Next)
-			code[pc].Next = next
+// RequiredBindings lists each host method once, in first-use order. A checked
+// graph supplies the physical operands after specialization and ownership moves.
+// Only a straight-line source without a graph uses its actions directly.
+func (p Program) RequiredBindings(graph []Instruction) []string {
+	keys := []string{}
+	seen := make(map[string]bool)
+	add := func(a Action) {
+		key := p.BindingKey(a)
+		if !seen[key] {
+			keys = append(keys, key)
+			seen[key] = true
 		}
-		if tree.No != nil {
-			if share && tree.sharedReply() {
-				code[pc].No = code[pc].Next
-			} else {
-				no := emit(tree.No)
-				code[pc].No = no
+	}
+	if graph == nil {
+		for _, a := range p.Actions {
+			add(a)
+		}
+	} else {
+		for _, row := range graph {
+			if row.Kind != "return" {
+				add(row.Action)
 			}
 		}
-		return pc
 	}
-	emit(t)
-	return code
-}
-
-func (p Program) ResolvedActions() ([]Action, error) {
-	if !p.Extended() {
-		return p.Actions, nil
-	}
-	tree, _, err := Elaborate(p)
-	if err != nil {
-		return nil, err
-	}
-	var actions []Action
-	for _, instruction := range tree.Lower() {
-		if instruction.Kind != "return" {
-			actions = append(actions, instruction.Action)
-		}
-	}
-	return actions, nil
+	return keys
 }

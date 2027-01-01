@@ -1,8 +1,8 @@
 # Target Mapping
 
-> How a Koto model maps into a required target artifact: repository Markdown, Go, C#, C++, TypeScript, or WASM.
+Start with the [compiler guide](../../compiler.md) to generate an endpoint. The conventions below describe how to justify a mapping to repository Markdown, Go, C#, C++, TypeScript or WebAssembly. They also cover representations beyond the current compiler’s output.
 
-Mapping is a translation step. The Koto model is the formal authority. Target code or target repository artifacts must preserve semantics, control-flow structure, resource ownership, and performance obligations.
+The Koto model defines the contract. Each target artifact must preserve its semantics, control flow, resource ownership and performance obligations.
 
 ## 1  Mapping Invariants
 
@@ -41,8 +41,8 @@ Use this target when the request is about maintaining the Koto repository canon 
 | `Expr[τ]`             | `kont.Expr[⟦τ⟧_T]` |
 | `! ? ⊕ &`             | ordered `sess.Send` / `sess.Recv` / `sess.SelectL` / `sess.SelectR` / `sess.Offer` effect composition over `*sess.Endpoint`; the local session remains an explicit caller/Koto contract |
 | `Outcome[τ_e]`        | closed `KOutcome[⟦τ_e⟧_T]` tag; `Outcome[HostError]` alone admits the explicit `error` bridge via `nil` / `iox.ErrWouldBlock` / `iox.ErrMore` / other error |
-| `Frontier[τ_c,τ_a;Δ]`     | closed done/suspended discriminator over the full `(⟦τ_a⟧_T, cove.SuspensionView[⟦τ_c⟧_T,⟦τ_a⟧_T])` pair; the completed state is retained |
-| `IndexedFrontier[τ_c,τ_a;Δ]` | closed done/suspended discriminator over the full indexed host pair |
+| `Frontier[τ_c,τ_a;Δ]` | Decode `(⟦τ_a⟧_T, step.View[⟦τ_c⟧_T,⟦τ_a⟧_T])` as done or suspended. Keep the view in both arms and the result on completion. |
+| `IndexedFrontier[τ_c,τ_a;Δ]` | Decode `(⟦τ_a⟧_T, world.Frontier[⟦τ_c⟧_T,⟦τ_a⟧_T])` the same way. Bind the trace order at [observation](../../realization/compilation.md#vi11--contextual-compilation). |
 | `Obs[P,E]`, `Π`       | payload plus explicit `iox` control classification and merge policy |
 | `R[Fd] R[BufReg] R[Token[Ring]]` | `iofd`, buffer, and token surfaces with explicit ownership scope |
 | `Shadow[Ring]`        | `uring.CQEView` or equivalent observation type |
@@ -128,7 +128,7 @@ A task, future, promise, coroutine, or host import alone does not establish an `
 
 ## 5  Cross-References
 
-- vocabulary — `../modeling/vocabulary.md`
-- workflow — `../../intake.md`
-- two-world reasoning — `../workflow/two-world.md`
-- runtime package roles — `../runtime/packages.md`
+- [Vocabulary](../modeling/vocabulary.md)
+- [Workflow](../../intake.md)
+- two-world reasoning — [`../workflow/two-world.md`](../workflow/two-world.md)
+- [Runtime package roles](../runtime/packages.md)

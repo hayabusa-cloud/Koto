@@ -20,11 +20,11 @@ func TestJoinOwnerPermutation(t *testing.T) {
 		let (bit: Bool,x: buffer,y: buffer,z: buffer) = if first { (true,a,b,c) } else { (false,b,c,a) };
 		let (u: buffer,v: buffer,w: buffer) = if second { (x,y,z) } else { (z,x,y) };
 		send bit; release u; release v; release w; close; return bit;`
-	p, err := lang.Parse("cycle.koto", strings.NewReader(source))
+	p, err := lang.ReadEndpoint("cycle.koto", []byte(source))
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, out, err := lang.Elaborate(p)
+	root, out, err := p.Elaborate()
 	if err != nil || !slices.Equal(out.Resources, []lang.Resource{p.Resources[0], p.Resources[2]}) || out.HasSession {
 		t.Fatalf("caller ledger %+v, error %v", out, err)
 	}
@@ -72,9 +72,9 @@ func TestJoinOwnerPermutation(t *testing.T) {
 	}
 	bad := strings.Replace(source, "let (bit:", "let moved = a; let (bit:", 1)
 	bad = strings.Replace(bad, "if first { (true,a,b,c) }", "if true { (true,moved,b,c) }", 1)
-	q, err := lang.Parse("stale.koto", strings.NewReader(bad))
+	q, err := lang.ReadEndpoint("stale.koto", []byte(bad))
 	if err == nil {
-		_, err = lang.Check(q)
+		_, _, err = q.Check()
 	}
 	if err == nil || !strings.Contains(err.Error(), "moved") {
 		t.Fatalf("stale owner on untaken edge: %v", err)
@@ -92,15 +92,15 @@ func TestJoinArguments(t *testing.T) {
 		else { send false; release right; release left; close; return false; }`
 	graph := func(source string) ([]lang.Instruction, lang.Program) {
 		t.Helper()
-		p, err := lang.Parse("vote.koto", strings.NewReader(source))
+		p, err := lang.ReadEndpoint("vote.koto", []byte(source))
 		if err != nil {
 			t.Fatal(err)
 		}
-		root, out, err := lang.Elaborate(p)
+		root, out, err := p.Elaborate()
 		if err != nil || out.Type != lang.Bool || len(out.Resources) != 0 || out.HasSession {
 			t.Fatalf("result %+v, %v", out, err)
 		}
-		return root.Compact(), p
+		return root.Compact(), p.Program
 	}
 	code, p := graph(string(doc))
 	comparison, _ := graph(explicit)
@@ -134,9 +134,9 @@ func TestJoinArguments(t *testing.T) {
 		if tc.contains == "expected Bool" {
 			changed = strings.Replace(changed, "if vote", "if true", 1)
 		}
-		p, err := lang.Parse("bad.koto", strings.NewReader(changed))
+		p, err := lang.ReadEndpoint("bad.koto", []byte(changed))
 		if err == nil {
-			_, err = lang.Check(p)
+			_, _, err = p.Check()
 		}
 		if err == nil || !strings.Contains(err.Error(), tc.contains) {
 			t.Errorf("change %q to %q: %v", tc.before, tc.after, err)
@@ -150,11 +150,11 @@ func TestJoinSimultaneousScope(t *testing.T) {
 	  let (x: Bool, a: buffer) = if b { (!b, moved) } else { (b, moved) };
 	  let (y: Bool, h: buffer) = if x { (!x, a) } else { (x, a) };
 	  release h; close; return y;`
-	p, err := lang.Parse("nested.koto", strings.NewReader(input))
+	p, err := lang.ReadEndpoint("nested.koto", []byte(input))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, out, err := lang.Elaborate(p)
+	tree, out, err := p.Elaborate()
 	if err != nil || len(out.Resources) != 0 || out.HasSession || out.Type != lang.Bool {
 		t.Fatalf("nested binding: %+v, %v", out, err)
 	}
@@ -163,7 +163,7 @@ func TestJoinSimultaneousScope(t *testing.T) {
 	}
 	// A later position on the same edge cannot use an earlier new scalar.
 	bad := "session none; let (x: Bool, y: Bool) = if true { (true, true) } else { (false, x) }; return y;"
-	if _, err := lang.Parse("forward.koto", strings.NewReader(bad)); err == nil || !strings.Contains(err.Error(), "unbound value") {
+	if _, err := lang.ReadEndpoint("forward.koto", []byte(bad)); err == nil || !strings.Contains(err.Error(), "unbound value") {
 		t.Fatal(err)
 	}
 }
@@ -172,11 +172,11 @@ func TestJoinCommonOwners(t *testing.T) {
 	const start = "resource buffer payload; session ?Bool.!Bool.end; recv Bool as vote;"
 	graph := func(input string) []lang.Instruction {
 		t.Helper()
-		p, err := lang.Parse("common.koto", strings.NewReader(input))
+		p, err := lang.ReadEndpoint("common.koto", []byte(input))
 		if err != nil {
 			t.Fatal(err)
 		}
-		tree, out, err := lang.Elaborate(p)
+		tree, out, err := p.Elaborate()
 		if err != nil || out.HasSession || len(out.Resources) != 0 || out.Type != lang.Bool {
 			t.Fatalf("elaborating shared join: %+v, %v", out, err)
 		}
@@ -210,9 +210,9 @@ func TestJoinCommonOwners(t *testing.T) {
 		{"let moved = payload; let (h: buffer) = if true { (payload) } else { (payload) }; release h;", "moved"},
 		{"let (h: buffer, k: buffer) = if true { (payload, payload) } else { (payload, payload) }; release h; release k;", "moved"},
 	} {
-		p, err := lang.Parse("invalid.koto", strings.NewReader("resource buffer payload; session none; "+tc.body+" return ();"))
+		p, err := lang.ReadEndpoint("invalid.koto", []byte("resource buffer payload; session none; "+tc.body+" return ();"))
 		if err == nil {
-			_, err = lang.Check(p)
+			_, _, err = p.Check()
 		}
 		if err == nil || !strings.Contains(err.Error(), tc.message) {
 			t.Errorf("%s: got %v, want %q", tc.body, err, tc.message)

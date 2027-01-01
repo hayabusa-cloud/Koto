@@ -32,11 +32,9 @@ type Cutover struct {
 	hasOffers bool
 }
 
-func checkCutover(ep lang.Endpoint, in *input, loans map[Key][]lang.Resource) (*Cutover, error) {
-	cursor, _, err := newCursor(ep)
-	if err != nil {
-		return nil, err
-	}
+func checkCutover(physical *sourceCursor, in *input, loans map[Key][]lang.Resource) (*Cutover, error) {
+	// Replay from the entry with the same checked addresses and a fresh ledger.
+	cursor := &sourceCursor{program: physical.program, code: physical.code}
 	var state ledger
 	var next int
 	result := new(Cutover)
@@ -55,8 +53,8 @@ func checkCutover(ep lang.Endpoint, in *input, loans map[Key][]lang.Resource) (*
 			}
 			grant := ".take"
 			if c.Op == "take-drained" {
-				if len(state.live) != 0 {
-					return nil, fmt.Errorf("cutover row %d: I/O custodian still holds live request %s", i+1, state.live[0])
+				if live := state.pending(); len(live) != 0 {
+					return nil, fmt.Errorf("cutover row %d: I/O custodian still holds live request %s", i+1, live[len(live)-1])
 				}
 				grant = ".takeDrained"
 			}
@@ -72,7 +70,7 @@ func checkCutover(ep lang.Endpoint, in *input, loans map[Key][]lang.Resource) (*
 			if k != next {
 				return nil, fmt.Errorf("cutover row %d: host event %d, expected %d", i+1, k, next)
 			}
-			if _, err := step(ep.Program, loans, &state, cursor, in.Events[k]); err != nil {
+			if err := state.host(loans, in.Events[k]); err != nil {
 				return nil, fmt.Errorf("cutover row %d: %w", i+1, err)
 			}
 		case "poll":
@@ -80,7 +78,7 @@ func checkCutover(ep lang.Endpoint, in *input, loans map[Key][]lang.Resource) (*
 				return nil, fmt.Errorf("cutover row %d: poll requires a ticket", i+1)
 			}
 			t := *c.Ticket
-			e, cmd, err := c.proposal(ep.Program, cursor, in.Events, k, t)
+			e, cmd, err := c.proposal(cursor, in.Events, k, t)
 			if err != nil {
 				return nil, fmt.Errorf("cutover row %d: %w", i+1, err)
 			}
@@ -94,21 +92,19 @@ func checkCutover(ep lang.Endpoint, in *input, loans map[Key][]lang.Resource) (*
 			case t < result.Ticket:
 				result.Stale++
 				continue
-			case cursor.done() || ep.Program.LeanAction(cursor.action()) != e.offer:
+			case cursor.done() || cursor.action().Offer() != e.site.action.Offer():
 				result.Refused++
 				continue
 			}
-			// The reached source decides whether a wire receive binds the supplied bit.
 			reply := e.observation()
-			if err := poll(ep.Program, loans, &state, cursor, cursor.action(), reply.control, reply.value); err != nil {
+			if err := cursor.poll(loans, &state, reply); err != nil {
 				result.Refused++
 				continue
 			}
 			if k >= 0 && k != next {
 				return nil, fmt.Errorf("cutover row %d: accepted poll %d, expected %d", i+1, k, next)
 			}
-			if k < 0 && (next >= len(in.Events) || in.Events[next].Kind != "poll" ||
-				in.Events[next].offer != e.offer || in.Events[next].observation() != reply) {
+			if k < 0 && (next >= len(in.Events) || !in.Events[next].matches(e.site, reply)) {
 				return nil, fmt.Errorf("cutover row %d: accepted offer disagrees with physical event %d", i+1, next)
 			}
 			result.Ticket++
@@ -120,12 +116,28 @@ func checkCutover(ep lang.Endpoint, in *input, loans map[Key][]lang.Resource) (*
 	if next != len(in.Events) {
 		return nil, fmt.Errorf("cutover covers %d of %d physical events", next, len(in.Events))
 	}
+	if cursor.code != nil && result.hasOffers {
+		// Only direct offers name a separate instruction. Indexed polls
+		// already refer to the checked physical event.
+		for i, c := range in.Cutover {
+			if c.Offer == nil {
+				result.commands[i] = "(" + result.commands[i] + ", false)"
+			}
+		}
+	}
 	return result, nil
+}
+
+// Only a successful receive binds a value. A bound false must remain
+// distinct from the default bit of a discarded receive.
+func (e event) matches(site pollSite, reply observation) bool {
+	return e.Kind == "poll" && e.site.action.Offer() == site.action.Offer() &&
+		e.observation() == reply && (reply.control != "ok" || e.site.binds == site.binds)
 }
 
 // A position names an action in the checked image, even if it has never
 // committed. Indexed commands retain the original physical event position.
-func (c command) proposal(p lang.Program, cursor *sourceCursor, events []event, k int, ticket uint64) (event, string, error) {
+func (c command) proposal(cursor *sourceCursor, events []event, k int, ticket uint64) (event, string, error) {
 	if c.Offer == nil {
 		if k < 0 || events[k].Kind != "poll" {
 			return event{}, "", fmt.Errorf("poll requires a physical poll index or an offer")
@@ -136,22 +148,18 @@ func (c command) proposal(p lang.Program, cursor *sourceCursor, events []event, 
 		return event{}, "", fmt.Errorf("an offer requires its own source position and excludes an event index")
 	}
 	pc := *c.Offer.Position
-	var action lang.Action
-	bound := false
-	switch {
-	case cursor.tree == nil && pc >= 0 && pc < len(p.Actions):
-		action = p.Actions[pc]
-	case cursor.tree != nil && pc >= 0 && pc < len(cursor.code) && cursor.code[pc].Kind != "return":
-		action = cursor.code[pc].Action
-		bound = cursor.code[pc].Kind == "receive"
-	default:
+	site := cursor.offerAt(pc)
+	if site.action == nil {
 		return event{}, "", fmt.Errorf("position %d does not offer a source action", pc)
 	}
-	if err := c.Offer.check(bound); err != nil {
+	if err := c.Offer.check(site.binds); err != nil {
 		return event{}, "", err
 	}
-	e := event{Kind: "poll", offer: p.LeanAction(action), replyFields: c.Offer.replyFields}
-	return e, fmt.Sprintf("(.offer %d ((offerAt %d %t).get (by decide)) %s)", ticket, pc, bound, e.observation().lean(true)), nil
+	e := event{Kind: "poll", site: site, replyFields: c.Offer.replyFields}
+	if cursor.code != nil {
+		return e, fmt.Sprintf("((offerAt %d %t %d %s).get (by decide))", pc, site.binds, ticket, e.observation().lean(true)), nil
+	}
+	return e, fmt.Sprintf("(.offer %d ((offerAt %d %t).get (by decide)) %s)", ticket, pc, site.binds, e.observation().lean(true)), nil
 }
 
 func writeCutover(b *strings.Builder, c *Cutover, budget *Budget, branch bool) {
@@ -164,24 +172,19 @@ func writeCutover(b *strings.Builder, c *Cutover, budget *Budget, branch bool) {
 		events, final = "(events.map BranchExecution.embedEvent)", "(BranchExecution.embedState finalState)"
 		initial = "(BranchExecution.embedState ⟨⟨Certificate.program, Certificate.initial⟩, {}⟩)"
 	}
-	if c.hasOffers {
-		if branch {
-			b.WriteString(`def offerAt (pc : Nat) (binds : Bool) : Option Sequence.Action :=
-  match BranchCertificate.target[pc]?, binds with
-  | some (.action a _), false => some a
-  | some (.receive _ _), true => some (.recv .bool)
-  | _, _ => none
-`)
-		} else {
+	fmt.Fprintf(b, "def cutStart : BranchExecution.State := %s\n", initial)
+	fmt.Fprintf(b, "def cutEnd : Cutover.State := ⟨%s, %d⟩\n", final, c.Ticket)
+	fmt.Fprintf(b, "def cutEvents : List BranchExecution.Event := %s\n", events)
+	if branch && c.hasOffers {
+		writeBranchSchedule(b, c.commands)
+	} else {
+		if c.hasOffers {
 			b.WriteString(`def offerAt (pc : Nat) (binds : Bool) : Option Sequence.Action :=
   if binds then none else Certificate.target.code[pc]?
 `)
 		}
+		fmt.Fprintf(b, "def schedule : List Cutover.Command := [%s]\n", strings.Join(c.commands, ", "))
 	}
-	fmt.Fprintf(b, "def schedule : List Cutover.Command := [%s]\n", strings.Join(c.commands, ", "))
-	fmt.Fprintf(b, "def cutStart : BranchExecution.State := %s\n", initial)
-	fmt.Fprintf(b, "def cutEnd : Cutover.State := ⟨%s, %d⟩\n", final, c.Ticket)
-	fmt.Fprintf(b, "def cutEvents : List BranchExecution.Event := %s\n", events)
 	fmt.Fprintf(b, "def counts : Cutover.Counts := ⟨%d,%d,%d⟩\n", c.Grants, c.Stale, c.Refused)
 	b.WriteString(`theorem scheduled : Cutover.replay loans cutEvents ⟨cutStart,0⟩ 0 {} schedule =
     some (cutEnd,cutEvents.length,counts) := by decide
@@ -215,5 +218,31 @@ theorem retry_policy (g : RetryPolicy.Graph n) (x : Fin n) (single : Cutover.Pro
 #print axioms inherited_credit
 #print axioms resumed_budget
 #print axioms retry_policy
+`)
+}
+
+// Branch.Reply has a bit even for a discarded receive. Keep the offered
+// instruction's binding until Lean has compared it with the reached source.
+func writeBranchSchedule(b *strings.Builder, commands []string) {
+	b.WriteString(`def offerAt (pc : Nat) (binds : Bool) (ticket : Nat) (r : Branch.Reply) :
+    Option (Cutover.Command × Bool) :=
+  match BranchCertificate.target[pc]?, binds with
+  | some (.action a _), false => some (.offer ticket a r, false)
+  | some (.receive _ _), true => some (.offer ticket (.recv .bool) r, true)
+  | _, _ => none
+def readSchedule (s : Cutover.State) :
+    List (Cutover.Command × Bool) → Option (List Cutover.Command)
+  | [] => some []
+  | (cmd, binds) :: rest => do
+    let (packet, _) ← cmd.resolve cutEvents
+    let (next, out) ← Cutover.deliver loans s packet
+    if let (.offer .., some (.poll (.recv .bool) ⟨⟨_, .ok⟩, _⟩)) := (cmd, out) then
+      guard (binds == (s.endpoint.source.program matches .receive ..))
+    return cmd :: (← readSchedule next rest)
+`)
+	fmt.Fprintf(b, "def submitted : List (Cutover.Command × Bool) := [%s]\n", strings.Join(commands, ", "))
+	b.WriteString(`theorem bindings : (readSchedule ⟨cutStart,0⟩ submitted).isSome := by decide
+#print axioms bindings
+def schedule := (readSchedule ⟨cutStart,0⟩ submitted).get bindings
 `)
 }

@@ -54,6 +54,14 @@ koto ir -timeout 30m -o referee.kir referee.koto
 
 Keep `referee.kir` and its proof `referee.kir.proof.lean` together. You can check the pair against the source before generating code.
 
+## Check a local rule
+
+For a repeated request and reply, write a pure function of state and input. Return a record whose first field is the reply and whose second field is the next state. In the role, use `serve(initial, step)` to repeat it. Each `law` names the state, input and actual result. Use `reduce` for a concrete case or `reduce fn` to specialize a function.
+
+Run `koto check -json dungeon.koto` to inspect the laws, reductions and host requirements. Keep an accepted source as a reference. After a change, run `koto check -against dungeon.koto revised.koto`. If a law fails, replay the reported call. Pass the same `-against dungeon.koto` to `compile` and `check -target` to carry the laws into the saved proof. Check a live handoff separately with `koto relocate`.
+
+Run `koto compile dungeon.koto` for Go or `koto compile -target ts dungeon.koto` for TypeScript. Check the generated client and its proof with `koto check -target dungeon_koto.ts dungeon.koto`. Compilation runs the local checks itself.
+
 ## Link a round
 
 Each player sends a direction and returns the referee’s reply. For a direction, `true` means left and `false` means right. Save this player as `left.koto`.
@@ -108,9 +116,9 @@ Check both graphs and their proofs against the sources. Generate the Go referee 
 ```sh
 koto ir -check -o referee.kir referee.koto
 koto ir -check -o striker.kir left.koto
-koto target -o referee.go referee.kir
+koto compile -o referee.go referee.kir
 go build referee.go
-koto target -o striker.wasm striker.kir
+koto compile -o striker.wasm striker.kir
 ```
 
 Each host asks its endpoint for the next action and supplies the result. For a different client, change the output extension to `.cs`, `.hpp`, or `.ts`. A coding agent can also pipe a draft into `koto check -json -` for feedback before saving it.
@@ -130,7 +138,20 @@ go get code.hybscloud.com/urex
 go list -m code.hybscloud.com/urex code.hybscloud.com/uring
 ```
 
-The server owns the event loop and its completions. In the Koto source tree, `examples/framed/` shows how `koto compile` binds an endpoint to concrete Go methods that call `urex`.
+The server owns the event loop and its completions. By default, `koto compile` generates a portable endpoint whose host inspects each action. To bind Go methods directly, supply `-binding host.json -host directory -o directory/role.go`. A trailing Go block selects the source directory and its `host.json` automatically for Go output. For a linked protocol, `koto link -protocol -role` can generate a Go service with a `urex` transport. See `koto help link` for the options.
+
+Before writing a Go host, run `koto check -json referee.koto`. For each key in `required_bindings`, choose a method name and implement the type in `go_signatures`. For example, the referee reads both players’ choices through one `recv.bool` method returning `(bool, uint64, error)`.
+
+You can put Go imports and host methods in a single `go { ... }` block after the endpoint. Keep the game rule in Koto and use the methods to supply observations or perform actions. `koto check` parses the block. For Go output, `koto compile` and `koto check -target` use the adjacent `host.json` by default. Pass `-portable` to both commands to generate and check a Go endpoint without the host. The portable image includes the source, so keep private server code in separate Go files.
+
+To follow a decision through a real host, open `examples/framed/gate/gate.koto` in the Koto sources. A player spends a key to enter a dungeon. The Go block checks eligibility once per visit. When a send blocks, the host retries the same reply. Run these checks from the repository root.
+
+```sh
+koto check -json examples/framed/gate/gate.koto
+GOWORK=off go -C examples/framed test -count=1 -run '^TestGate$' -v .
+```
+
+The two reachable entries represent a player with and without a key. The test closes the entrance while the second reply waits. The player still gets in, then needs another key on the next visit.
 
 ## Bootstrap
 

@@ -1,0 +1,16 @@
+role Round {
+  resource buffer banner;
+  session !Bool.?Bool.repeat;
+  start Play(true);
+  state Play(first: Bool) {
+    send first;
+    recv Bool as again;
+    if again {
+      become Play(false);
+    } else {
+      close;
+      release banner;
+      return ();
+    }
+  }
+}

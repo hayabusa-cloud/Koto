@@ -28,12 +28,12 @@ func TestDirectCodeLayout(t *testing.T) {
 		var code []byte
 		var relocations []string
 		active, size := false, -1
-		for _, line := range strings.Split(string(output), "\n") {
+		for line := range strings.SplitSeq(string(output), "\n") {
 			if strings.HasPrefix(line, symbol+" STEXT ") {
 				active = true
-				for _, field := range strings.Fields(line) {
-					if strings.HasPrefix(field, "size=") {
-						size, err = strconv.Atoi(strings.TrimPrefix(field, "size="))
+				for field := range strings.FieldsSeq(line) {
+					if value, ok := strings.CutPrefix(field, "size="); ok {
+						size, err = strconv.Atoi(value)
 						if err != nil {
 							t.Fatal(err)
 						}

@@ -1,3 +1,4 @@
+import Proof.Artifact
 import Proof.RoleGrowthRoutes
 
 /-! Read a finite policy separately from the role body. A null binding
@@ -56,13 +57,13 @@ def render (input policy : ByteArray) (names : List String) (s : Source) (g : Gr
   checkInputs source manifest input policy names s entry rows
   let ext := (System.FilePath.mk output).extension.getD ""
   if ext == "json" then
-    IO.FS.writeFile output ((image g ok).compress ++ "\n")
+    Koto.Artifact.writeText output ((image g ok).compress ++ "\n")
   else
     let root : Fin rows.length := ⟨entry,ok.1⟩
     if retain (graph ok) g (lookup ok) root = 0 then
       throw <| IO.userError "a reachable installation requires the exact reply count"
     let m := calls (graph ok) g (lookup ok) root
-    IO.FS.writeBinFile output (← IO.ofExcept (Resume.native ext m))
+    Koto.Artifact.writeBytes output (← IO.ofExcept (Resume.native ext m))
   return 0
 
 end Koto.RecursiveFunctions.Usage.Roles.Growth.Route

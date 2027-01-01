@@ -6,6 +6,7 @@ package link
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"code.hybscloud.com/koto/internal/lang"
@@ -58,6 +59,12 @@ func (net network) bitSchedule(run fifoRun) []Turn {
 // Match the original messages on each directed route before erasing values.
 // A receiver may consume only the oldest outstanding message from its sender.
 func recurringQueues(path string) (network, []*lang.Role, error) {
+	return recurringRoutes(path, true)
+}
+
+// An unbounded repetition requires every reachable turn to recur.
+// Finite recordings also admit a terminal turn followed by local cleanup.
+func recurringRoutes(path string, forever bool) (network, []*lang.Role, error) {
 	net, roles, err := loadRecurring(path)
 	if err != nil {
 		return network{}, nil, err
@@ -65,7 +72,7 @@ func recurringQueues(path string) (network, []*lang.Role, error) {
 	sends := make(map[route][]int)
 	for i, ep := range net.endpoints {
 		for _, ins := range roles[i].Code {
-			if ins.Action.Kind == "close" {
+			if forever && ins.Action.Kind == "close" {
 				return network{}, nil, fmt.Errorf("recurring FIFO role %q can exit", net.roles[i].Name)
 			}
 		}
@@ -106,11 +113,14 @@ func recurringQueues(path string) (network, []*lang.Role, error) {
 		}
 		// One Unit per committed bit. Reaching the end of this finite
 		// projection means reentry in the role, without a close or release.
+		if !forever {
+			continue
+		}
 		unit := lang.Value{Type: lang.Unit}
 		ep.tree = &lang.Tree{Kind: "return", Value: unit}
-		for j := len(ep.Session) - 1; j >= 0; j-- {
+		for _, step := range slices.Backward(ep.Session) {
 			action := lang.Action{Kind: "recv", Payload: lang.Unit}
-			if ep.Session[j].Send {
+			if step.Send {
 				action = lang.Action{Kind: "send", Value: unit}
 			}
 			ep.tree = &lang.Tree{Kind: "action", Action: action, Next: ep.tree}
@@ -119,9 +129,8 @@ func recurringQueues(path string) (network, []*lang.Role, error) {
 	return net, roles, nil
 }
 
-func writeRecurringNetwork(b *strings.Builder, net network, roles []*lang.Role) {
+func writeRecurringMembers(b *strings.Builder, net network, roles []*lang.Role) {
 	b.WriteString("section\nopen Koto.Role\n")
-	var members []string
 	for i, role := range roles {
 		role.WriteRoleFacts(b, i)
 		fmt.Fprintf(b, "def player%[1]d : FIFO.Member := ⟨Member%[1]d.spec, Member%[1]d.code, Member%[1]d.entries, [", i)
@@ -131,10 +140,19 @@ func writeRecurringNetwork(b *strings.Builder, net network, roles []*lang.Role) 
 			}
 			fmt.Fprintf(b, "(%t, %d)", net.endpoints[i].Session[j].Send, peer)
 		}
-		fmt.Fprintf(b, "]⟩\ntheorem admitted%[1]d : FIFO.Checked player%[1]d := ⟨Member%[1]d.checked, by decide, rfl⟩\n", i)
+		b.WriteString("]⟩\n")
+	}
+	b.WriteString("end\n")
+}
+
+func writeRecurringNetwork(b *strings.Builder, net network, roles []*lang.Role) {
+	writeRecurringMembers(b, net, roles)
+	var members []string
+	for i := range roles {
+		fmt.Fprintf(b, "theorem admitted%[1]d : Role.FIFO.Checked player%[1]d := ⟨Member%[1]d.checked, by decide, rfl⟩\n", i)
 		members = append(members, fmt.Sprintf("player%d", i))
 	}
-	fmt.Fprintf(b, "end\ndef initial : Vector Role.FIFO.Member %d := #v[%s]\n", len(roles), strings.Join(members, ", "))
+	fmt.Fprintf(b, "def initial : Vector Role.FIFO.Member %d := #v[%s]\n", len(roles), strings.Join(members, ", "))
 	b.WriteString(`abbrev team (i : Fin initial.size) := initial[i]
 abbrev startNetwork := (Role.FIFO.room (Role.FIFO.words team)).roles
 abbrev endNetwork : Link.Network initial.size := fun _ => Role.FIFO.frame []

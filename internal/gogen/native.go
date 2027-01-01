@@ -26,6 +26,12 @@ var commandSource string
 //go:embed native/service.go.txt
 var serviceSource string
 
+//go:embed native/open.go.txt
+var openSource string
+
+//go:embed native/entry.go.txt
+var entrySource string
+
 //go:embed native/framed.go.txt
 var framedSource string
 
@@ -66,10 +72,21 @@ type nativePlan struct {
 // with one send and no other uses can be the provider's draft itself.
 func specialize(p *lang.Protocol, peers []int, count int) (nativePlan, error) {
 	n := nativePlan{calls: make([]nativeCall, len(p.Code)), in: make([]int, count), out: make([]int, count)}
-	if len(p.Inputs) != 0 || len(peers) == 0 {
-		return n, fmt.Errorf("native role requires a peer and no imported resources")
+	if len(peers) == 0 {
+		return n, fmt.Errorf("native role requires a peer")
 	}
 	soleUse := map[lang.Slot]string{}
+	cells := make(map[lang.Slot]int)
+	// An input is live before the first poll. It has no acquisition
+	// that could have reserved a provider draft for a lone send.
+	for _, slot := range p.Inputs {
+		if slot.Kind != "buffer" {
+			return n, fmt.Errorf("native input %s requires a host binding for %s", slot.Name, slot.Kind)
+		}
+		soleUse[slot] = "input"
+		cells[slot] = n.cells
+		n.cells++
+	}
 	for _, op := range p.Code {
 		if op.Slot.Name == "" {
 			continue
@@ -89,7 +106,6 @@ func specialize(p *lang.Protocol, peers []int, count int) (nativePlan, error) {
 	// A cell belongs to the role only between introduction and a
 	// successful release or delegation. The latter's receipt lives on
 	// independently. Resolve reuse here so retries keep literal addresses.
-	cells := make(map[lang.Slot]int)
 	var free []int
 	for k, op := range p.Code {
 		cell := -1
@@ -309,9 +325,20 @@ func nativePolicy(residents, outputs int, framed bool) string {
 		spans*outputs+inputBlocks*messages, 4*residents, 2*residents)
 }
 
+// CheckPackage applies the same naming rule to portable and native libraries.
+func CheckPackage(name string) error {
+	if name == "documentation" {
+		return fmt.Errorf("Go ignores files in package %q\n  Choose another name with -package", name)
+	}
+	if name == "main" || !validBindingName(name) {
+		return fmt.Errorf("expected an importable Go package name")
+	}
+	return nil
+}
+
 // Native emits a command or service. The provider is a concrete type throughout
 // the hot path, and the source contains no connection or transport choices.
-func Native(p *lang.Protocol, peers []int, names []string, provider, pkg string) ([]byte, string, error) {
+func Native(p *lang.Protocol, peers []int, names []string, role int, provider, pkg string) ([]byte, string, error) {
 	var transport string
 	switch provider {
 	case "framed":
@@ -324,6 +351,9 @@ func Native(p *lang.Protocol, peers []int, names []string, provider, pkg string)
 	plan, err := specialize(p, peers, len(names))
 	if err != nil {
 		return nil, "", err
+	}
+	if len(p.Inputs) > 0 && pkg == "" {
+		return nil, "", fmt.Errorf("initial buffers require -package to receive ownership from the host")
 	}
 	b := Binding{Package: "main", Host: "owner", Machine: "machine", native: plan.calls}
 	machine, err := GeneratePort(p, b)
@@ -351,7 +381,7 @@ func Native(p *lang.Protocol, peers []int, names []string, provider, pkg string)
 		return nil, "", fmt.Errorf("missing machine body")
 	}
 	owner := strings.Replace(ownerSource, "urex.PolicyOptions[int]{}", nativePolicy(residents, plan.outputs, provider == "framed"), 1)
-	api := serviceSource
+	var api string
 	if plan.cells > 0 {
 		fields := fmt.Sprintf("type owner struct {\n\tframes [%d]buffer", plan.cells)
 		owner = strings.Replace(owner, "type owner struct {", fields, 1) + "\n" + bufferSource
@@ -360,10 +390,16 @@ func Native(p *lang.Protocol, peers []int, names []string, provider, pkg string)
 		owner = strings.Replace(owner, "import (", "import (\n\t\"os\"", 1)
 		api = commandSource
 	} else {
-		if pkg == "_" || pkg == "main" || !token.IsIdentifier(pkg) {
-			return nil, "", fmt.Errorf("expected an importable Go package name")
+		if err := CheckPackage(pkg); err != nil {
+			return nil, "", err
 		}
 		owner = strings.Replace(owner, "package main", "package "+pkg, 1)
+		open := openSource
+		if len(p.Inputs) > 0 {
+			owner = strings.Replace(owner, `"code.hybscloud.com/iox"`, "\"code.hybscloud.com/iox\"\n\t\"code.hybscloud.com/koto/custody\"", 1)
+			open = fmt.Sprintf(entrySource, role+1, len(p.Inputs))
+		}
+		api = fmt.Sprintf(serviceSource, open)
 	}
 	code, err := format.Source([]byte(owner + "\n" + api + "\n" + transport + "\n" + data.String() + string(body)))
 	if err != nil {
@@ -461,7 +497,7 @@ func nativeDeployment(code []byte) (string, error) {
 		return "", fmt.Errorf("invalid native inventory")
 	}
 	return fmt.Sprintf(`def provision : List (Nat × Nat) × Nat × Nat × Nat := ([%s],%d,%d,%d)
-def frames : Target.Layout := Native.Frames.layout %d nativeCalls
+def frames : Target.Layout := Native.Frames.layout %d nativeCalls endpoint.inputs.length
 theorem bufferStorage : (nativeCalls.map Native.Call.cells).foldl max 0 = frames.width := by decide +kernel
 #print axioms bufferStorage
 theorem connections : provision.1.map (fun x => (files[x.1]?).map Manifest.Input.name) = [%s] := by decide +kernel

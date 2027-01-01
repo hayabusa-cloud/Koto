@@ -274,15 +274,36 @@ abbrev Rows := Nat → List Window
 def Binds (n : Nat) (event : Fin m → Event) (rows : Rows) (clock : Clock m) : Prop :=
   ∀ r : Fin n, (localIds event r).map (clock r) = rows r
 
+/-- Zero-based position in the log of a participating role. -/
+def slot (event : Fin m → Event) (r : Nat) (i : Fin m) : Nat :=
+  (localIds event r).idxOf i
+
 def recover (event : Fin m → Event) (rows : Rows) : Clock m := fun r i =>
-  ((rows r)[(localIds event r).idxOf i]?).getD ⟨0, 0⟩
+  ((rows r)[slot event r i]?).getD ⟨0, 0⟩
+
+private theorem row_at {event : Fin m → Event} {rows : Rows} {clock : Clock m}
+    (bound : Binds n event rows clock) (r : Fin n) (i : Fin m)
+    (member : i ∈ localIds event r) : (rows r)[slot event r i]? = some (clock r i) := by
+  unfold slot
+  rw [← bound r, List.getElem?_map,
+    List.getElem?_eq_getElem (List.idxOf_lt_length_of_mem member), List.getElem_idxOf]
+  rfl
 
 theorem recover_at {event : Fin m → Event} {rows : Rows} {clock : Clock m}
     (bound : Binds n event rows clock) (r : Fin n) (i : Fin m)
     (member : i ∈ localIds event r) : recover event rows r i = clock r i := by
-  unfold recover
-  rw [← bound r, List.getElem?_map,
-    List.getElem?_eq_getElem (List.idxOf_lt_length_of_mem member), List.getElem_idxOf]
+  rw [recover, row_at bound r i member]
+  rfl
+
+theorem recover_binds {event : Fin m → Event} {rows : Rows}
+    (sizes : ∀ r : Fin n, (localIds event r).length = (rows r).length) :
+    Binds n event rows (recover event rows) := by
+  intro r
+  have unique : (localIds event r).Nodup := (List.nodup_finRange m).filter (takesPart event r)
+  apply List.ext_getElem (by rw [List.length_map, sizes r])
+  intro k h hk
+  rw [List.length_map] at h
+  rw [List.getElem_map, recover, slot, unique.idxOf_getElem k h, List.getElem?_eq_getElem hk]
   rfl
 
 /-- Two bindings of the same reports must agree on every participating call,
@@ -294,6 +315,54 @@ theorem binding_unique {event : Fin m → Event} {rows : Rows} {a b : Clock m}
 
 def Serialized (n : Nat) (rows : Rows) : Prop :=
   ∀ r : Fin n, (rows r).Pairwise (fun a b => a.last ≤ b.first)
+
+/-- Reference order breaks ties between independent timing failures. -/
+def firstGap (event : Fin m → Event) (clock : Clock m) : Option (Fin m) :=
+  (List.finRange m).find? fun i =>
+    let w := joint event clock i
+    decide (w.last < w.first)
+
+theorem firstGap_spec {event : Fin m → Event} {clock : Clock m} {i : Fin m} :
+    firstGap event clock = some i ↔
+      (joint event clock i).last < (joint event clock i).first ∧
+      ∀ j < i, (joint event clock j).first ≤ (joint event clock j).last := by
+  rw [firstGap, List.find?_eq_some_iff_getElem]
+  simp only [decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not, Nat.not_lt]
+  apply and_congr_right
+  intro _
+  constructor
+  · rintro ⟨k, hk, rfl, before⟩ j hj
+    simpa using before j.val (by simpa [Fin.lt_def] using hj)
+  · intro before
+    refine ⟨i.val, by simp, by simp, fun j hj => before _ ?_⟩
+    simpa [Fin.lt_def] using hj
+
+/-- Once local calls have valid intervals, an empty intersection always
+    identifies two actual rows. Neither mark can come from a missing row. -/
+theorem gap_calls {event : Fin m → Event} {rows : Rows} {clock : Clock m} {i : Fin m}
+    (bound : Binds n event rows clock) (valid : ∀ r : Fin n, ∀ w ∈ rows r, w.first ≤ w.last)
+    (legal : (event i).legal n = true) (gap : firstGap event clock = some i) :
+    ∃ a b v, event i = .wire a b v ∧
+      (rows a)[slot event a i]? = some (clock a i) ∧
+      (rows b)[slot event b i]? = some (clock b i) ∧
+      ((clock a i).last < (clock b i).first ∨ (clock b i).last < (clock a i).first) := by
+  have side (r : Nat) (hr : r < n) (part : takesPart event r i = true) :
+      (rows r)[slot event r i]? = some (clock r i) ∧ (clock r i).first ≤ (clock r i).last := by
+    have atRow := row_at bound ⟨r, hr⟩ i (by simpa [localIds] using part)
+    exact ⟨atRow, valid ⟨r, hr⟩ _ (List.mem_of_getElem? atRow)⟩
+  have bad := (firstGap_spec.mp gap).1
+  cases h : event i with
+  | localAction a =>
+    have ok := (side a (by simpa [h, Event.legal] using legal)
+      (by simp [takesPart, h, Event.port])).2
+    simp [joint, h, Nat.not_lt.mpr ok] at bad
+  | wire a b v =>
+    simp [h, Event.legal] at legal
+    obtain ⟨tx, ht⟩ := side a legal.1.1 (by simp [takesPart, h, Event.port])
+    obtain ⟨rx, hr⟩ := side b legal.1.2 (by simp [takesPart, h, Event.port, legal.2])
+    refine ⟨a, b, v, rfl, tx, rx, ?_⟩
+    simp only [joint, h, Window.meet] at bad
+    omega
 
 private theorem serial_iff (event : Fin m → Event) (rows : Rows) (clock : Clock m)
     (bound : Binds n event rows clock) : Serial n event clock ↔ Serialized n rows := by

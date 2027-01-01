@@ -26,7 +26,7 @@ func TestPortRelinquishment(t *testing.T) {
 	writeLog(t, filepath.Join(dir, "player.koto"), "protocol Player { resource buffer frame; send true using frame; delegate frame; close; return (); }")
 	writeLog(t, filepath.Join(dir, "court.koto"), "protocol Court { resource buffer spare; recv Bool as x; accept buffer packet; release spare; send x using packet; close; release packet; return (); }")
 	writeLog(t, filepath.Join(dir, "viewer.koto"), "protocol Viewer { recv Bool as y; close; return y; }")
-	plan, _, err := link.PreparePorts(pair, 0)
+	plan, _, err := link.PreparePortCut(pair, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestLoanBeyondFirstRound(t *testing.T) {
 	writeLog(t, filepath.Join(dir, "a.koto"), "protocol A { resource buffer frame; resource buffer spare; send true using frame; delegate frame; close; release spare; return (); }")
 	writeLog(t, filepath.Join(dir, "b.koto"), "protocol B { recv Bool as x; accept buffer packet; send x using packet; close; release packet; return (); }")
 	writeLog(t, filepath.Join(dir, "c.koto"), "protocol C { recv Bool as y; close; return y; }")
-	plan, _, err := link.PreparePorts(pair, 0)
+	plan, _, err := link.PreparePortCut(pair, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -91,7 +91,7 @@ func resolveCaptures(in *input) (*CaptureReport, error) {
 			if prior, ok := active[*e.Token]; ok {
 				return nil, fmt.Errorf("event %d (admit): token still belongs to %v at capture", gap+1, prior)
 			}
-			q := Key{*e.Token, *e.Generation}
+			q := Key{Token: *e.Token, Generation: *e.Generation}
 			active[q.Token] = q
 			report.script = append(report.script, "(.admit "+leanKey(q)+")")
 		case "cqe":
@@ -145,6 +145,13 @@ func writeCaptures(b *strings.Builder, r *CaptureReport, machine string) {
 	if r == nil {
 		return
 	}
+	writeCaptureEvents(b, r, machine)
+	if row := r.NextRelease; row != nil {
+		writeReleaseDemand(b, row)
+	}
+}
+
+func writeCaptureEvents(b *strings.Builder, r *CaptureReport, machine string) {
 	pending := list(r.Pending, func(c Receipt) string {
 		return fmt.Sprintf("(%d, .cqe %s %t)", c.Index, leanKey(c.Key), c.More)
 	})
@@ -152,13 +159,17 @@ func writeCaptures(b *strings.Builder, r *CaptureReport, machine string) {
 	fmt.Fprintf(b, "def unread : List (Nat × Lifetime.Event) := %s\n", pending)
 	fmt.Fprintf(b, "theorem captured : CompletionBatch.Capture.evidence physical =\n  some (((events.flatMap %s.Event.lifetimes).filter CompletionBatch.Capture.correlated), unread) := by decide\n", machine)
 	b.WriteString("#print axioms captured\n")
-	if row := r.NextRelease; row != nil {
-		ids := "none"
-		if row.Terminals != nil {
-			ids = "some " + list(row.Terminals, func(i int) string { return fmt.Sprint(i) })
-		}
-		slot := lang.LeanResource(row.slot)
-		fmt.Fprintf(b, "theorem release_demand :\n  (match finalState.source.program with | .seq (.release r) _ => some r | _ => none) = some %s ∧\n  CapturedRelease.demand loans finalState.lifetime.live %s (CapturedRelease.terminalAt unread) = %s := by decide\n", slot, slot, ids)
-		b.WriteString("#print axioms release_demand\n")
+}
+
+func (row *ReleaseDemand) leanTerminals() string {
+	if row.Terminals == nil {
+		return "none"
 	}
+	return "some " + list(row.Terminals, func(i int) string { return fmt.Sprint(i) })
+}
+
+func writeReleaseDemand(b *strings.Builder, row *ReleaseDemand) {
+	slot := lang.LeanResource(row.slot)
+	fmt.Fprintf(b, "theorem release_demand :\n  (match finalState.source.program with | .seq (.release r) _ => some r | _ => none) = some %s ∧\n  CapturedRelease.demand loans finalState.lifetime.live %s (CapturedRelease.terminalAt unread) = %s := by decide\n", slot, slot, row.leanTerminals())
+	b.WriteString("#print axioms release_demand\n")
 }

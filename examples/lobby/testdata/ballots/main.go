@@ -5,13 +5,13 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"slices"
 
 	"code.hybscloud.com/iox"
+	"code.hybscloud.com/koto/examples/lobby/internal/input"
 	"code.hybscloud.com/koto/examples/lobby/testdata/ballots/away"
 	"code.hybscloud.com/koto/examples/lobby/testdata/ballots/home"
 	"code.hybscloud.com/koto/examples/lobby/wire"
@@ -21,11 +21,6 @@ const desks = 8
 
 type machine interface {
 	Step(*wire.Port) (uint64, bool, bool, error)
-}
-
-type value struct {
-	Type string
-	Bool bool
 }
 
 type prediction struct {
@@ -41,7 +36,7 @@ func readJSON(path string, result any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, result)
+	return input.Decode(path, data, result)
 }
 
 func predictions(path string) ([desks]prediction, error) {
@@ -52,11 +47,11 @@ func predictions(path string) ([desks]prediction, error) {
 		Participants []struct {
 			Name  string
 			SHA   string `json:"source_sha256"`
-			Value value
+			Value input.Value
 		}
 		Turns []struct {
 			Actor, Operation, Peer string
-			Value                  value
+			Value                  input.Value
 		}
 	}
 	if err := readJSON(path, &report); err != nil {
@@ -77,21 +72,23 @@ func predictions(path string) ([desks]prediction, error) {
 	}
 	ids := make(map[string]int)
 	for i, p := range report.Participants {
-		if p.Value.Type != "Bool" || installed[p.SHA] == nil {
+		result, ok := p.Value.AsBool()
+		if !ok || installed[p.SHA] == nil {
 			return plan, fmt.Errorf("missing compiled Boolean role for %s", p.Name)
 		}
 		ids[p.Name] = i
-		plan[i] = prediction{name: p.Name, source: p.SHA, result: p.Value.Bool, newRole: installed[p.SHA]}
+		plan[i] = prediction{name: p.Name, source: p.SHA, result: result, newRole: installed[p.SHA]}
 	}
 	for _, t := range report.Turns {
 		if t.Operation == "local" {
 			continue
 		}
 		i, ok := ids[t.Actor]
-		if !ok || (t.Operation != "send" && t.Operation != "receive") || t.Value.Type != "Bool" {
+		ballot, present := t.Value.AsBool()
+		if !ok || (t.Operation != "send" && t.Operation != "receive") || !present {
 			return plan, fmt.Errorf("unexpected ballot turn %s %s", t.Actor, t.Operation)
 		}
-		plan[i].frames = append(plan[i].frames, wire.Frame{Peer: t.Peer, Sent: t.Operation == "send", Value: t.Value.Bool})
+		plan[i].frames = append(plan[i].frames, wire.Frame{Peer: t.Peer, Sent: t.Operation == "send", Value: ballot})
 	}
 	for i, p := range plan {
 		if len(p.frames) != 10 {

@@ -42,7 +42,7 @@ func storedReceipt(host *ast.File) (string, error) {
 			return "", fmt.Errorf("unrecognized receipt destination %s", syntax(store.Lhs[0]))
 		}
 		store.Lhs[0] = ast.NewIdent("_")
-		const expected = "d74def9d397d4aad5b24f13f5a308d636da7affeb8fa4ac0c84bf605873f5cb6"
+		const expected = "29e49a711a537e419fa45a58a0f129b3031e84eb2fc285cf05318fda7d69fde0"
 		if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(syntax(host)))); digest != expected {
 			return "", fmt.Errorf("unsupported receipt control flow (normalized SHA-256 %s)", digest)
 		}
@@ -90,7 +90,7 @@ func selectedHost(path string) ([]byte, error) {
 		return nil, err
 	}
 	if len(evidence.Host.Files) != 1 || evidence.Host.Files["host.go"] != fmt.Sprintf("%x", sha256.Sum256(src)) {
-		return nil, fmt.Errorf("host.go must be the same single host input selected by koto verify")
+		return nil, fmt.Errorf("host.go must be the same single host input selected by koto check -target")
 	}
 	return src, nil
 }
@@ -164,6 +164,8 @@ func TestKotoReceiptPaths(t *testing.T) {
 	for _, tc := range []struct{ name, before, after, want string }{
 		{"save on success", "_ = receipt", "h.receipt = receipt", "_submitted"},
 		{"discard on success", "_ = receipt", "_ = receipt", "_previous"},
+		{"forget identity", "h.issued[record] = struct{}{}", "delete(h.issued, record)", ""},
+		{"reverse admission", "h.issued[record]; used", "h.issued[record]; !used", ""},
 		{"clear on refusal", "_ = record.Return()", "h.receipt = urex.Receipt{}\n_ = record.Return()", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

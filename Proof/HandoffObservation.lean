@@ -104,14 +104,19 @@ private theorem sameMembers_eq (a b : List Sequence.Resource) :
 
 def check (left right : Loans) (life : Lifetime.State) (p q : Program) : Bool :=
   normal p == normal q && life.live.all fun k =>
-    sameMembers (LoanFrontier.frontier (left k) p) (LoanFrontier.frontier (right k) q)
+    sameMembers (LoanFrontier.firstReleases (left k) p) (LoanFrontier.firstReleases (right k) q)
+
+private theorem check_eq (left right : Loans) (life : Lifetime.State) (p q : Program) :
+    check left right life p q = true ↔ normal p = normal q ∧
+      ∀ k ∈ life.live, ∀ r, r ∈ LoanFrontier.frontier (left k) p ↔
+                            r ∈ LoanFrontier.frontier (right k) q := by
+  simp [check, List.all_eq_true, sameMembers_eq, LoanFrontier.firstReleases_eq]
 
 theorem check_iff {left right : Loans} (typed : Typed p s out) (wf : s.WF)
     (avail : LoanFrontier.Available s life) (distinct : life.live.Nodup)
     (fresh : ∀ k, k ∉ life.issued → left k = right k) :
     check left right life p q = true ↔ Equivalent left right s life p q := by
-  rw [exact typed wf avail distinct fresh]
-  simp [check, List.all_eq_true, sameMembers_eq]
+  rw [check_eq, exact typed wf avail distinct fresh]
 
 /-- Physical execution from a checked entry supplies the premises for exact
     comparison. The host specifies the loan contract for future admissions. -/
@@ -149,7 +154,7 @@ theorem installed {left right : Loans} (old : Branch.Represents code pc p) (new 
       Branch.MachineRun revised ⟨dst,s⟩ (events.flatMap BranchExecution.Event.replies) ⟨j,last.source.state⟩ ∧
       Branch.Represents code i last.source.program ∧ Branch.Represents revised j v ∧
       normal last.source.program = normal v ∧ Lifetime.Run left life (events.flatMap BranchExecution.Event.lifetimes) last.lifetime := by
-  simp only [check, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, sameMembers_eq] at pass
+  rw [check_eq] at pass
   have transferred := (LoanFrontier.run_iff ⟨⟨p,s⟩,life⟩
     (fun k h r => (pass.2 k h r).trans (rows_of_normal pass.1).symm) fresh).mp run
   obtain ⟨v,other,aligned⟩ := EndpointBehavior.physical_run pass.1 transferred

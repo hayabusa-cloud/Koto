@@ -117,6 +117,21 @@ func TestRoleExitAndFrame(t *testing.T) {
 		r.Code[3].Action.Resource != 1 || r.Code[4].Kind != "return" {
 		t.Fatalf("exit: %v", r.Code)
 	}
+	image, err := ReadRole("door.kir", EncodeImage(src, r.Code))
+	if err != nil || image == nil || !slices.Equal(r.Code, image.Code) {
+		t.Fatalf("source positions changed the executable graph: %v", err)
+	}
+	for i, name := range []string{"packet", "peer"} {
+		pos := image.PollPosition(2 + i)
+		if pos.Filename != "door.kir" || pos.Offset != strings.Index(src, "release "+name) {
+			t.Errorf("release %s at %v", name, pos)
+		}
+	}
+	changed := slices.Clone(r.Code)
+	changed[2].Action.Resource = 1
+	if _, err := ReadRole("door.kir", EncodeImage(src, changed)); err == nil {
+		t.Fatal("accepted a different release slot")
+	}
 	for _, bad := range []string{
 		strings.Replace(src, "release peer;", "", 1),
 		strings.Replace(src, "release packet;", "release peer;", 1),
@@ -125,6 +140,37 @@ func TestRoleExitAndFrame(t *testing.T) {
 		if _, err := ReadRole("exit.koto", []byte(bad)); err == nil {
 			t.Errorf("accepted resource loss or duplication: %s", bad)
 		}
+	}
+}
+
+func TestSilentExampleMessages(t *testing.T) {
+	r := mustRole(t, `role Match {
+		type Move = Stay | Walk | Run | Jump;
+		type Order = (move: Move, ready: Bool);
+		type Event = (order: Order);
+		session ?Bool.?Event.!Event.?Event.repeat;
+		start Play();
+		state Play() {
+			recv Bool as active;
+			recv Event as a;
+			send a;
+			recv Event as b;
+			if active && a == Event(Order(Walk, true)) && b == Event(Order(Run, false)) {
+				become Play();
+			} else { close; return (); }
+		}
+	}`)
+	// The echoed event consumes three wire actions but no received bits.
+	fields := r.WireFields()
+	if len(fields) != 7 || fields[5].Message != 3 || fields[5].Send ||
+		fields[5].Path != "Event.order.move" || fields[5].Offset != 7 || fields[6].Offset != 9 {
+		t.Fatalf("second event at wrong wire offset: %+v", fields)
+	}
+	const want = `With received bits [true false true true true false false], wire action 10 of the first turn binds the bit, tests it and enters Play.
+  Message 2 includes Event.order.move=Walk, Event.order.ready=true.
+  Message 4 includes Event.order.move=Run, Event.order.ready=false.`
+	if got := r.SilentExample(); got != want {
+		t.Fatalf("got %s\nwant %s", got, want)
 	}
 }
 
@@ -208,6 +254,52 @@ func TestBeacon(t *testing.T) {
 	}
 	if pc != 0 {
 		t.Fatalf("expiry failed to reset the round: %d", pc)
+	}
+}
+
+func TestRoleRelocationWitness(t *testing.T) {
+	const keeper = `role Keeper {
+  session !Bool.?Bool.repeat;
+  start Dive(false);
+  state Dive(left: Bool) {
+    send left;
+    recv Bool as goal;
+    become Dive(select(goal, !left, left));
+  }
+}`
+	old := mustRole(t, keeper)
+	fixed := mustRole(t, strings.Replace(keeper, "select(goal, !left, left)", "left", 1))
+	_, err := old.RoleHistory(fixed)
+	if err == nil || !strings.Contains(err.Error(), "after [send false, recv true]") ||
+		!strings.Contains(err.Error(), "send true vs send false") {
+		t.Fatalf("expected the keeper's first dive, verdict and conflicting next dives, got %v", err)
+	}
+	// From the pending receive, the send is in the past. At the next
+	// dive the two offers already differ, so the path is empty.
+	for pc, want := range map[int]string{1: "after [recv true]", 2: "immediately"} {
+		_, _, err := old.RoleRelocation(fixed, pc)
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "send true vs send false") {
+			t.Errorf("address %d: want %q and conflicting next dives, got %v", pc, want, err)
+		}
+	}
+	_, _, err = old.RoleRelocation(fixed, 3)
+	if err == nil || !strings.Contains(err.Error(), "no common arrival at role address 3") {
+		t.Fatalf("a receive past the mismatch has no common arrival, got %v", err)
+	}
+}
+
+func TestRoleChangeCanSkipAnUnsafeArrival(t *testing.T) {
+	// The original worker always sends false. The replacement agrees
+	// forever once it has received false, but may disagree at entry.
+	old := mustRole(t, strings.Replace(memoryRole, "Hold(bit)", "Hold(false)", 1))
+	revised := strings.NewReplacer("Hold(false)", "Hold(true)", "send previous;", "send previous && bit;", "Hold(bit)", "Hold(previous && bit)").Replace(memoryRole)
+	next := mustRole(t, revised)
+	if _, err := old.RoleHistory(next); err == nil {
+		t.Fatal("the replacement can send true on the first turn")
+	}
+	dst, _, err := old.RoleRelocation(next, 0)
+	if err != nil || dst != next.Code[next.Code[0].No].Next {
+		t.Fatalf("did not take the matching arrival after false: destination %d, error %v", dst, err)
 	}
 }
 

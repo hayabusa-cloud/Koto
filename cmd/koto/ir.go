@@ -12,22 +12,34 @@ import (
 	"code.hybscloud.com/koto/internal/verify"
 )
 
-func exportIR(ctx context.Context, input, output string, data []byte, check bool) error {
-	endpoint, role, err := readProgram(input, data)
+func exportIR(ctx context.Context, input, output string, data []byte, check, compact bool) error {
+	endpoint, role, err := lang.ReadProgram(input, data)
 	if err != nil {
 		return err
+	}
+	if compact {
+		if role == nil {
+			return fmt.Errorf("-compact requires a recurring role")
+		}
+		if packed := role.Compact(); packed != role {
+			role = packed
+			endpoint.Image = nil // Encode the new layout even for an image input.
+		}
 	}
 	if check {
 		data, err = os.ReadFile(output)
 		if err != nil {
 			return err
 		}
-		saved, savedRole, err := readProgram(output, data)
+		saved, savedRole, err := lang.ReadProgram(output, data)
 		if err != nil {
 			return err
 		}
 		if saved.Source != endpoint.Source {
 			return fmt.Errorf("%s: embedded source differs from %s", output, input)
+		}
+		if compact && (savedRole == nil || !lang.SameGraph(savedRole.Code, role.Code)) {
+			return fmt.Errorf("%s: expected the compact layout of %s", output, input)
 		}
 		if endpoint.Image != nil && !lang.SameGraph(saved.Image, endpoint.Image) {
 			return fmt.Errorf("%s: instruction layout differs from %s", output, input)
@@ -45,10 +57,10 @@ func exportIR(ctx context.Context, input, output string, data []byte, check bool
 		if err != nil {
 			return err
 		}
-		graph = endpoint.PortableGraph(tree)
+		graph = endpoint.Graph(tree)
 		certificate = lang.ImageCertificate(endpoint, tree, out, graph)
 	}
-	// Only source needs encoding. Replay the exact image the caller supplied.
+	// Preserve the exact input bytes unless the caller requested a new layout.
 	if endpoint.Image == nil {
 		data = lang.EncodeImage(endpoint.Source, graph)
 	}
@@ -59,18 +71,25 @@ func exportIR(ctx context.Context, input, output string, data []byte, check bool
 	if check {
 		return checkArtifacts(files)
 	}
-	if endpoint.Image != nil {
-		same, err := matchingInput(output, input)
-		if err != nil {
-			return err
-		}
-		if same != "" {
-			files = files[1:] // The image is already in place. Publish only its proof.
-		}
-	}
-	if err := writeArtifacts(files, input); err != nil {
+	written, err := writeImage(files, input)
+	if err != nil {
 		return err
 	}
-	fmt.Printf("exported %s: %d checked instructions\n", files[0].path, len(graph))
-	return nil
+	return reportf("exported %s: %d checked instructions\n", written, len(graph))
+}
+
+// In place, publish only the proof. A redirected input can start partway
+// through the file, so compare the entire image before reusing it.
+func writeImage(files []artifact, input string) (string, error) {
+	same, err := matchingInput(files[0].path, input)
+	if err != nil {
+		return "", err
+	}
+	if same != "" {
+		if err := compareArtifacts(files[:1]); err != nil {
+			return "", fmt.Errorf("output %q would overwrite input %q: %w", files[0].path, same, err)
+		}
+		files = files[1:]
+	}
+	return files[0].path, writeArtifacts(files, input)
 }

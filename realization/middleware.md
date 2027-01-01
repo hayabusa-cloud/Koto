@@ -92,7 +92,7 @@ buf ∉ R[BufReg]
 
 Endpoint progress, `wouldBlock`, `errMore`, and terminal signals pass through a wrapper unchanged. Reclassifying a result requires an explicit `iox` adapter with a declared law for `Ctrl` and `Π` (`MW-IOX-PT`, `MW-NO-IOX`).
 
-A wrapper passes `kont.Suspension` and `cove.SuspensionView` through as suspensions (`MW-KONT-PT`). Reifying or materializing a suspension belongs outside the wrapper (`MW-NO-KONT`), as does interpreting its ambient context (`MW-NO-COVE`). The runtime retains responsibility for dispatch, submission, and polling (`MW-NO-TAKT`).
+A wrapper passes `kont.Suspension` and `step.View` from `code.hybscloud.com/cove/step` through as suspensions (`MW-KONT-PT`). Reifying or materializing a suspension belongs outside the wrapper (`MW-NO-KONT`), as does interpreting its ambient context (`MW-NO-COVE`). The runtime retains responsibility for dispatch, submission, and polling (`MW-NO-TAKT`).
 
 ### XII.5  Relation to iox / kont / cove / takt
 
@@ -101,7 +101,7 @@ An affine wrapper corresponds to a shallow handler for its event row `Δ_mw` und
 | Package | Role when the wrapper calls `next` |
 |---|---|
 | `kont` | Represents the continuation of the handler chain. |
-| `cove` | Carries the ambient context with that continuation. |
+| `cove/step` | Carries the ambient context with that continuation. |
 | `takt` | Advances the resulting suspension. |
 | `iox` | Classifies the progress and control observed at the endpoint. |
 
@@ -109,12 +109,12 @@ The law `pairwiseDisjoint(Δ,Θ,χ,Μ)` matters here. An operation and its handl
 
 ```
 runtime ─event▶ Apply(h, m_outer, …, m_inner) ─wrap▶ wrap(next) ─▶
-  cove.SuspensionView[⟦τ_c⟧_T, ⟦τ_a⟧_T] ─▶
+  step.View[⟦τ_c⟧_T, ⟦τ_a⟧_T] ─▶
   μ ; c ⊢_Μ stepObserve(c, ξ) ⇓ r ; μ'
   ─▶ takt.AdvanceSuspension ─▶ iox-classified endpoint control
 ```
 
-`stepObserve` and `cove.SuspensionView` expose the semantic frontier. `takt.CompletionMemory` and its implementations merely materialize the finite completion-observation slab that lets the runner observe that frontier. The relation is a run-realization action on that frontier, not a fourth source-language effect discipline.
+`stepObserve` and `step.View` expose the semantic frontier. `takt.CompletionMemory` and its implementations merely materialize the finite completion-observation slab that lets the runner observe that frontier. The relation is a run-realization action on that frontier, not a fourth source-language effect discipline.
 
 ### XII.6  Conditional coKleisli reading
 
@@ -123,7 +123,7 @@ When `m ∈ AffineMiddleware` is also contextual and natural in the carried envi
 ### XII.7  Why affine shallow is the default correspondence
 
 - Deep re-entry is outside the one-frontier host default and requires a separate compilation and cost proof.
-- Shallow handlers match `takt.AdvanceSuspension`'s one-observation-per-step discipline and `cove.SuspensionView.Resume`'s single-frontier semantics.
+- Shallow handlers match `takt.AdvanceSuspension`'s one-observation-per-step discipline and `step.View.Resume`'s single-frontier semantics.
 - Deep handling uses source `handle`; `deepFix` is its guarded Meta_K characterization, not the default runner shape.
 - Affine wrappers preserve the one-frontier correspondence while remaining elements of the ordered endomorphism monoid.
 - Contextual affine wrappers preserve the `cove.View` reading without per-layer lifting.

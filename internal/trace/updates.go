@@ -5,13 +5,12 @@ package trace
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
 	"slices"
 	"strconv"
 	"strings"
 
+	"code.hybscloud.com/koto/internal/jsoninput"
 	"code.hybscloud.com/koto/internal/lang"
 )
 
@@ -19,7 +18,7 @@ import (
 // the final cursor of this history. The issuer of each loan stays in place.
 func CheckPortUpdates(p *lang.Protocol, input, data, updates []byte) (PortResult, error) {
 	if len(updates) == 0 {
-		return PortResult{}, fmt.Errorf("empty update specification")
+		return PortResult{}, fmt.Errorf("empty %w", ErrUpdateSpec)
 	}
 	return checkPort(p, input, data, updates)
 }
@@ -51,12 +50,10 @@ func (r *PortResult) writeUpdates(b *strings.Builder, p *lang.Protocol, data []b
 		Turns    []turn         `json:"turns"`
 		Requests []packetBudget `json:"requests"`
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&spec); err != nil {
-		return fmt.Errorf("update specification: %w", err)
+	if err := jsoninput.ReadNonNull(bytes.NewReader(data), &spec); err != nil {
+		return err
 	}
-	if dec.Decode(new(any)) != io.EOF || spec.Format != "koto/updates/1" || spec.Tags == 0 ||
+	if spec.Format != "koto/updates/1" || spec.Tags == 0 ||
 		len(spec.Turns) == 0 || spec.Requests == nil {
 		return fmt.Errorf("expected one koto/updates/1 specification with positive tags, turns and a request list")
 	}
@@ -70,7 +67,7 @@ func (r *PortResult) writeUpdates(b *strings.Builder, p *lang.Protocol, data []b
 		}
 		for j, x := range t.Inputs {
 			if x >= sizes[j] {
-				return fmt.Errorf("turn %d: rank %d outside receive %d", i, x, j)
+				return fmt.Errorf("turn %d: rank %d outside receive %d range [0,%d)", i, x, j, sizes[j])
 			}
 		}
 		inputs := list(t.Inputs, func(x uint32) string { return strconv.FormatUint(uint64(x), 10) })

@@ -1,3 +1,4 @@
+import Proof.Artifact
 import Proof.RoleGrowthPhase
 
 /-! Source-bound execution and handoff decisions for the two blocks. -/
@@ -103,7 +104,7 @@ def render (original : ByteArray) (names : List String) (s : Source) (plan : Gro
     (_ : Certified s plan) (args : List String) : IO UInt32 := do
   let [input,output] := args | throw <| IO.userError "supply the source and output paths"
   checkSource input original names s
-  IO.FS.writeFile output ((image (bind names plan)).compress ++ "\n")
+  Koto.Artifact.writeText output ((image (bind names plan)).compress ++ "\n")
   return 0
 
 /-- What can be reconstructed from the canonical old report alone,

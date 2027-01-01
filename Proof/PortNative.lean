@@ -61,14 +61,17 @@ def Call.cells : Call → Nat
 
 /-- Each record is tied to one endpoint. A named borrow is resolved by
     its unique send, even when other sends precede its release. -/
+def binding : Row → Option (Option Resource × Nat)
+  | (.send _ _ r _, some j) => some (r,j)
+  | (.delegate _, some j) => some (none,j)
+  | _ => none
+
 def bindings (rs : List Row) : List (Option Resource × Nat) :=
-  rs.filterMap fun
-    | (.send _ _ r _, some j) => some (r,j)
-    | (.delegate _, some j) => some (none,j)
-    | _ => none
+  rs.filterMap binding
 
 def loan (rs : List Row) (r : Resource) : Option (Nat × Nat) := do
   guard (r.kind = .buffer)
+  guard (rs.any fun | (.acquire s,_) => s == r | _ => false)
   guard (!rs.any fun
     | (.recv _ _ (some s),_) | (.accept s,_) | (.delegate s,_) => s == r
     | _ => false)
@@ -77,38 +80,42 @@ def loan (rs : List Row) (r : Resource) : Option (Nat × Nat) := do
 
 namespace Frames
 
-/-- Native roles have no imported resources. Recover the assignment in
-    introduction order from the actual calls. The width marks a draft,
-    which has no local cell. -/
-def layout (width : Nat) (cs : List Call) : Target.Layout :=
-  ⟨width, cs.filterMap fun
+/-- Imported words occupy the first cells in declaration order. Later
+    introductions take their addresses from the actual calls. A draft
+    uses no cell and gets the out-of-range sentinel. -/
+def layout (width : Nat) (cs : List Call) (initial : Nat) : Target.Layout :=
+  ⟨width, List.range initial ++ cs.filterMap fun
     | .create i | .take _ i => some i
     | .borrow .. => some width
     | _ => none⟩
 
-/-- Live local names after each successful prefix, including the empty
-    prefix. A blocked attempt leaves the prefix unchanged. -/
-def cuts (rs : List Row) : List (List Nat) :=
-  rs.scanl (fun live row => match row.1 with
-    | .acquire r => if (loan rs r).isSome then live else r.name :: live
-    | .accept r => r.name :: live
-    | .release r | .delegate r => live.erase r.name
-    | _ => live) []
+def update (held : List Resource) : Op → List Resource
+  | .acquire r | .accept r => r :: held
+  | .release r | .delegate r => held.erase r
+  | _ => held
 
-def valid (rs : List Row) (l : Target.Layout) : Bool :=
-  let sets := cuts rs
+def resident (rs : List Row) (held : List Resource) : List Nat :=
+  held.filterMap fun r => if (loan rs r).isSome then none else some r.name
+
+/-- Include the empty prefix. Only an actual acquisition can reserve a
+    provider draft, even when an imported buffer has a single send. -/
+def cuts (rs : List Row) (initial : List Resource) : List (List Nat) :=
+  ((rs.map Prod.fst).scanl update initial).map (resident rs)
+
+def valid (rs : List Row) (l : Target.Layout) (initial : List Resource) : Bool :=
+  let sets := cuts rs initial
   sets.all l.fits && sets.any (fun live => live.length == l.width)
 
-theorem separate {rs : List Row} {l : Target.Layout} (ok : valid rs l)
-    {live : List Nat} (cut : live ∈ cuts rs) :
+theorem separate {rs : List Row} {l : Target.Layout} {initial} (ok : valid rs l initial)
+    {live : List Nat} (cut : live ∈ cuts rs initial) :
     (∀ i ∈ live, l.addr i < l.width) ∧ live.Pairwise (fun i j => l.addr i ≠ l.addr j) := by
   simp only [valid, Bool.and_eq_true, List.all_eq_true] at ok
   simpa [Target.Layout.fits, List.all_eq_true, List.Nodup, List.pairwise_map] using ok.1 live cut
 
 /-- Even a competing assignment that can move every live word at each
     cut needs at least this many cells. -/
-theorem minimum {rs : List Row} {l : Target.Layout} (ok : valid rs l)
-    {width : Nat} (room : ∀ live ∈ cuts rs, ∃ cells, (Target.Layout.mk width cells).fits live) :
+theorem minimum {rs : List Row} {l : Target.Layout} {initial} (ok : valid rs l initial)
+    {width : Nat} (room : ∀ live ∈ cuts rs initial, ∃ cells, (Target.Layout.mk width cells).fits live) :
     l.width ≤ width := by
   simp only [valid, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at ok
   obtain ⟨live,cut,full⟩ := ok.2
@@ -148,13 +155,45 @@ theorem atPC (rs : List Row) (frames : Target.Layout) (pc : Nat) :
     (code rs frames)[pc]? = (rs[pc]?).map (select rs frames pc) := by
   simp [code,List.getElem?_zipIdx,Function.comp_def]
 
-theorem samePeer {rs : List Row} {frames : Target.Layout} {pc : Nat} {r : Row} {c : Call}
-    (h : select rs frames pc r = some c) : c.peer = r.2 := by
+/-- Borrow and release refer to a record without producing an output. -/
+def Call.outputIndex : Call → Option Nat
+  | .send _ n | .sendFrom _ n _ | .give _ n _ => some n
+  | _ => none
+
+/-- Number the outputs of a role across all its peers, including transfers. -/
+def outputAt (rs : List Row) (pc : Nat) (r : Row) : Option Nat :=
+  (binding r).map fun _ => (bindings (rs.take pc)).length
+
+def outputs (rs : List Row) : List (Option Nat) :=
+  rs.zipIdx.map fun (r,k) => outputAt rs k r
+
+theorem selectedAddress {rs : List Row} {frames : Target.Layout} {pc : Nat} {r : Row} {c : Call}
+    (h : select rs frames pc r = some c) : (c.peer,c.outputIndex) = (r.2,outputAt rs pc r) := by
   obtain ⟨a,b⟩ := r
   cases a <;> cases b
-  case recv.some _ _ slot _ => cases slot <;> simp [select] at h <;> grind [Call.peer]
+  case recv.some _ _ slot _ =>
+    cases slot <;> simp [select] at h <;> grind [Call.peer,Call.outputIndex,outputAt,binding]
   all_goals simp only [select] at h <;>
     repeat' first | split at h | contradiction | injection h with e; subst c; rfl
+
+theorem samePeer {rs : List Row} {frames : Target.Layout} {pc : Nat} {r : Row} {c : Call}
+    (h : select rs frames pc r = some c) : c.peer = r.2 :=
+  congrArg Prod.fst (selectedAddress h)
+
+theorem projectedOutputs {rs : List Row} {frames : Target.Layout} {cs : List Call}
+    (checked : code rs frames = cs.map some) : cs.map Call.outputIndex = outputs rs := by
+  unfold code at checked
+  unfold outputs
+  generalize rs.zipIdx = xs at checked ⊢
+  induction xs generalizing cs with
+  | nil => cases cs <;> simp_all
+  | cons x xs ih =>
+    cases cs with
+    | nil => simp at checked
+    | cons c cs =>
+      simp only [List.map_cons, List.cons.injEq] at checked
+      rw [List.map_cons, List.map_cons, ih checked.2]
+      exact congrArg (· :: _) (congrArg Prod.snd (selectedAddress checked.1))
 
 /-- Every projected action, including a purely local one, selects its
     partner from the same address as the instruction. -/

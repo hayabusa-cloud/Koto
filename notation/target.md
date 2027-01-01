@@ -39,7 +39,7 @@ outcomeJoin_{Π,W_J} : Target_K
 
 A target must preserve the source behavior under the stated observations. Document the correspondence between the source code, its specification, the tests, and the emitted artifacts so that a reader can check that claim.
 
-`⇓submit` is the target-level proactor submission relation defined exactly by the `AP-SUBMIT-*` rules in `../realization/proactor.md`. Its two `Target_K` components are the target loop state before and after submission; it adds no source judgment or kernel plane.
+`⇓submit` is the target-level proactor submission relation defined exactly by the `AP-SUBMIT-*` rules in the [proactor model](../realization/proactor.md). Its two `Target_K` components are the target loop state before and after submission. The relation adds no source judgment or kernel plane.
 
 Target-profile, host-manifest, and specification-closure notation is typed:
 

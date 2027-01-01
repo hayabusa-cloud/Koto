@@ -49,6 +49,7 @@ type Action struct {
 }
 
 type Program struct {
+	GoHost         *GoBlock `json:"-"`
 	Resources      []Resource
 	Session        []SessionAction
 	HasSession     bool
@@ -57,6 +58,7 @@ type Program struct {
 	ResultPosition scanner.Position
 	Choice         *Choice
 	join           *argumentJoin // authored simultaneous binding, before expansion
+	control        *control      // scoped binding, before continuation expansion
 	authored       *Program      // source witness retained by the expanded root
 }
 
@@ -73,11 +75,14 @@ type Residual struct {
 }
 
 type parser struct {
-	s     scanner.Scanner
-	tok   rune
-	text  string
-	err   error
-	names map[string]int
+	s         scanner.Scanner
+	tok       rune
+	text      string
+	err       error
+	names     map[string]int
+	hostStart int
+	goHost    *GoBlock
+	depth     int // inside a reset or shift block
 }
 
 func newParser(name string, input io.Reader) *parser {
@@ -93,17 +98,43 @@ func newParser(name string, input io.Reader) *parser {
 	return p
 }
 
-// Parse reads a finite endpoint source.
-func Parse(name string, input io.Reader) (Program, error) {
-	p, err := parseSource(name, input)
+func parseFinite(input *parser) (Program, error) {
+	p, err := parseSource(input)
+	if err == nil && p.hasControl() {
+		return p.expandControl()
+	}
 	if err != nil || !p.hasJoin() {
 		return p, err
 	}
 	return p.expandJoins()
 }
 
-func parseSource(name string, input io.Reader) (Program, error) {
-	p := newParser(name, input)
+// ParseContinuation reads a body at a recorded instruction. Only declaration
+// slots survive lexical resource moves. Lean recovers the scalar names and
+// checks the body against the saved state, including both arms of every if.
+func (p Program) ParseContinuation(name string, input io.Reader) (Program, error) {
+	if name == "" {
+		name = "edit"
+	}
+	s := newParser(name, input)
+	for _, r := range p.Resources {
+		s.names[r.Name] = r.ID
+	}
+	body := s.body(s.names)
+	if s.tok != scanner.EOF {
+		s.fail("unexpected input after return or terminal conditional")
+	}
+	if s.err != nil {
+		return Program{}, s.err
+	}
+	if body.hasControl() || body.hasJoin() || body.hasMoves() {
+		return Program{}, fmt.Errorf("%s: edit requires a continuation body without control blocks, argument joins or resource moves", name)
+	}
+	body.Resources = p.Resources
+	return body, nil
+}
+
+func parseSource(p *parser) (Program, error) {
 	var result Program
 	for p.text == "resource" && p.err == nil {
 		p.next()
@@ -143,7 +174,10 @@ func parseSource(name string, input io.Reader) (Program, error) {
 	body := p.body(p.names)
 	result.Actions, result.Result, result.Choice = body.Actions, body.Result, body.Choice
 	result.join = body.join
+	result.control = body.control
 	result.ResultPosition = body.ResultPosition
+	p.hostBlock()
+	result.GoHost = p.goHost
 	if p.tok != scanner.EOF {
 		p.fail("unexpected input after return or terminal conditional")
 	}
@@ -175,6 +209,10 @@ func (p *parser) body(inherited map[string]int) Program {
 			a.Bind = p.bindingName("let")
 			p.expect("=")
 			a.Value = p.value()
+			if c := p.controlBinding(a.Value.Name, a.Bind, a.Position, owners); c != nil {
+				result.control = c
+				return result
+			}
 			if id, resource := owners[a.Value.Name]; resource && a.Value.Name != "" {
 				a.Kind, a.Resource = "move", id
 				owners[a.Bind] = id
@@ -219,16 +257,24 @@ func (p *parser) body(inherited map[string]int) Program {
 		p.expect("{")
 		choice.Yes = p.body(owners)
 		p.expect("}")
-		p.expect("else")
-		p.expect("{")
-		choice.No = p.body(owners)
-		p.expect("}")
+		if p.depth > 0 && p.text != "else" {
+			choice.No = p.body(owners)
+		} else {
+			p.expect("else")
+			p.expect("{")
+			choice.No = p.body(owners)
+			p.expect("}")
+		}
 		result.Choice = choice
 		return result
 	}
 	p.expect("return")
 	result.ResultPosition = p.s.Position
 	result.Result = p.value()
+	if c := p.controlBinding(result.Result.Name, "", result.ResultPosition, owners); c != nil {
+		result.control = c
+		return result
+	}
 	p.expect(";")
 	return result
 }
@@ -309,22 +355,15 @@ func (p *parser) atom() Value {
 	}
 }
 
-// Check computes exact residual obligations for a parsed program.
-func Check(p Program) (Residual, error) {
-	if p.Extended() {
-		_, out, err := Elaborate(p)
-		return out.Residual, err
-	}
-	return checkLinear(p)
-}
-
-func checkLinear(p Program) (Residual, error) {
+// ResidualAfter checks a path of resolved actions against the initial
+// resources and session. The path can end at any committed prefix.
+func (p Program) ResidualAfter(actions []Action) (Residual, error) {
 	owned := make([]bool, len(p.Resources))
 	for i := range owned {
 		owned[i] = true
 	}
 	position, hasSession := 0, p.HasSession
-	for _, a := range p.Actions {
+	for _, a := range actions {
 		fail := func(format string, args ...any) (Residual, error) {
 			return Residual{}, fmt.Errorf("%s: %s", a.Position, fmt.Sprintf(format, args...))
 		}

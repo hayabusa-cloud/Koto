@@ -43,7 +43,7 @@ Resource kinds `κ` refine the `Θ` row:
 
 ## 3  Authoritative Symbols
 
-Use these symbols verbatim in Koto framework artifacts. Do not invent ASCII-only synonyms when the symbol is part of `../../kernel.md`.
+Use the symbols from the [kernel](../../kernel.md) verbatim in Koto artifacts. Do not invent ASCII-only synonyms for them.
 
 | Symbol | Meaning |
 |--------|---------|
@@ -80,8 +80,8 @@ Use these symbols verbatim in Koto framework artifacts. Do not invent ASCII-only
 
 ## 5  Cross-References
 
-- canonical calculus — `../../kernel.md`
-- exact notation — `../../notation.md`
-- activation and persistence — `../workflow/reasoning.md`
-- two-world reasoning — `../workflow/two-world.md`
-- workflow — `../../intake.md`
+- [Canonical calculus](../../kernel.md)
+- [Exact notation](../../notation.md)
+- [Activation and persistence](../workflow/reasoning.md)
+- two-world reasoning — [`../workflow/two-world.md`](../workflow/two-world.md)
+- [Workflow](../../intake.md)

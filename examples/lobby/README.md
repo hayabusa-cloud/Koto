@@ -1,21 +1,23 @@
 # Multiplayer ready check
 
-Eight players vote on whether to start a game. Six tables combine their votes in pairs and pass the results up to a referee. The decision travels back down the same tree. After 14 messages up and 14 replies down, a single `false` vote should make all 15 participants return `false`.
+Eight players can start a game only if everyone is ready. Six tables combine votes in pairs and pass them up to a referee. The referee’s decision travels back down the same tree. A single `false` vote should reach everyone as a `false` result.
 
-[Run a vote](#run) · [Change the referee](#revise-the-referee-during-a-round) · [Move a queue slot](#moving-a-queue-slot) · [Review a ballot](#reviewing-a-pending-ballot) · [Repeat a review](#recurring-reviews) · [Run all checks](#reproduce-acceptance)
+[Run a vote](#run) · [Replay a room](#checking-a-recorded-room) · [Wait for a receipt](#waiting-for-a-receipt) · [Use bounded queues](#bounded-session-transport) · [Change the referee](#revise-the-referee-during-a-round) · [Move a queue slot](#moving-a-queue-slot) · [Review a ballot](#reviewing-a-pending-ballot) · [Repeat a review](#recurring-reviews) · [Run all checks](#reproduce-acceptance)
 
 ## Run
 
-Use Go 1.27 or newer and the pinned Lean toolchain. Run the commands from the Koto repository root. The CLI and the lobby have separate Go modules. `GOWORK=off` lets each command use its own module, and `-mod=vendor` selects the runtime packages included with the lobby.
+Use Go 1.27 or newer and the pinned Lean toolchain. Run the commands from the Koto repository root. The CLI and the lobby have separate Go modules. `GOWORK=off` lets each command use its own module.
 
-Predict the messages and results for one room, then run 32 rooms and compare each with that prediction.
+The examples use `-mod=vendor` to run with the bundled runtime packages. To use the published versions in [go.mod](go.mod), switch to `-mod=readonly`. You can [compare the bundled sources with a fresh copy](../../validation.md#check-the-go-modules) before running the vote.
+
+First, use `koto link` to predict the messages and results for one room. Then run 32 rooms and compare each with that prediction.
 
 ```bash
 GOWORK=off go run ./cmd/koto link examples/lobby/inferred.json > /tmp/koto-lobby-split.json
 GOWORK=off go -C examples/lobby run -mod=vendor . -network inferred.json -expect /tmp/koto-lobby-split.json -rooms 32
 ```
 
-For each message, the Go host checks the peer, direction, and value. It also compares each participant’s return value with the prediction.
+For each message, the Go host checks the peer, direction, and value. It also compares each participant’s return value with the prediction. Each room has 15 participants. They exchange 14 messages on the way up and 14 on the way down. Each of the six tables hands its work to another worker once.
 
 ```text
 rooms=32 participants=480 messages=896 handoffs=192 all_ready=false
@@ -31,17 +33,35 @@ Four Koto programs, compiled to Go, cover all 15 participants. A ready player vo
 
 [Ready player](ready/role.koto) · [Away player](away/role.koto) · [Table](table/role.koto) · [Referee](referee/role.koto)
 
-The inferred manifest names children at the referee and tables. The six tables omit their parent slots and the eight players omit their entire routes. Those 28 supplied names determine all 56 peer slots. The explicit `split.json` gives the same messages and returns. The host fills the routes once at startup from the checked message history supplied with `-expect`. Fully wired manifests can also run directly.
+In [the room description](inferred.json), the referee and tables name their children. Each table uses `null` for the two exchanges with its parent. The players omit their peer lists entirely. The 28 names supplied determine all 56 entries. Compare the result with [the fully specified room](split.json). Both produce the same messages and return values.
 
-The default host runs the participants concurrently, with one `net.Pipe` per edge and one byte per Boolean. Each participant closes its session before releasing its ballot buffer. The host uses `tempo.Both` to track session progress and buffer lifetime, then `cove` to check both before exchanging a ballot or releasing the buffer. The example includes its runtime packages and their licenses. [Host](wire/port.go) · [Module versions](go.mod)
+For an incomplete room description, the host reads the routes once at startup from the report supplied with `-expect`. A fully specified room can run directly.
 
-With `-expect`, startup matches each manifest source to its reference in the report and selects the installed Go machine by the compiler's recorded source SHA-256. A checked copy of a player program can therefore use a different filename. A source revision requires a matching compiled machine. Each omitted peer must have been inferred in the supplied report. A report can also serve a manifest that pins more of those peers to the same names. Older link reports carry the source digests needed for fully wired manifests using the four original source names.
+Each field can appear only once. For instance, `source` and `Source` both select the same field. The host rejects a report if any vote or return value is missing or `null`. A negative vote must say `false` explicitly.
+
+By default, the host runs the participants concurrently with one `net.Pipe` per edge and one byte per Boolean. The [host](wire/port.go) uses `tempo.Both` to track session progress and ballot ownership together. It applies `mayExchange` before each exchange and `mayRelease` before releasing the buffer. Release requires a closed session and a ballot the participant still owns. The example includes its [runtime packages](go.mod) and their licenses.
+
+With `-expect`, startup matches each manifest source to its reference in the report and selects the installed Go machine by the compiler's recorded source SHA-256. A checked copy of a player program can therefore use a different filename. A source revision requires a matching compiled machine. Each omitted peer must have been inferred in the supplied report. A report can also serve a manifest that pins more of those peers to the same names. If the report lacks a source reference or digest, run `koto link` again.
 
 With handoff enabled, each table transfers its machine and port together to a successor goroutine after the first incoming vote commits. The table moves its ballot to `pending` before the first vote. The successor continues at the saved instruction and releases `pending` through the original ballot slot when the session ends. This exercises a live move between workers in one Go process. The proof models exclusive custody and synchronous commitments. The race-tested Go driver supplies the concrete handoff and the stream behavior.
 
-With `-handoff=true -lose-reply`, the first table worker receives one ballot and loses its acknowledgment. A new worker obtains a grant from the surviving owner and retries the old ticket. The owner keeps the reached machine and wire port. It suppresses the retry before another byte can be read. The role finishes from the second receive, and every participant’s frames and result must match the linked prediction. This scenario uses an in-process mutex per moving table. [Grant and poll implementation](custody/gate.go) · [Checked retry model](../../realization/execution.md#worker-retries-at-a-surviving-custodian)
+With `-handoff=true -lose-reply`, the table’s first worker disappears after receiving a ballot and before keeping its poll acknowledgment. The owner retains the machine and wire port. A successor obtains a new ticket and tries the old one first. The owner returns `Stale` without running the receive again. The successor uses its new ticket to receive the second ballot. The room must still match the linked prediction for every frame and result. An in-process mutex serializes access to each moving table. [Recovery sequence](recovery.go) · [Ticket checks](custody/gate.go) · [Checked retry model](../../realization/execution.md#worker-retries-at-a-surviving-custodian)
 
 To exercise the kernel network stack, add `-transport tcp` to the application command. It opens a loopback TCP connection for each edge. The receiver validates the ballot and writes a one-byte receipt. The sender advances after reading that receipt. A room exchanges 28 ballot bytes and 28 receipt bytes, in addition to TCP/IP framing. A reported transport failure aborts the room. All workers in this demonstration run in one process.
+
+### Handing off between votes
+
+The first vote has committed when a worker hands off the table. What still has to happen? In the [relay](table/relay.koto), `shift report` separates the work of collecting a verdict from the work of telling both children. The clause reads the first vote and calls `resume report(vote)`. The saved code receives the second vote, reports the pair’s decision to the parent and waits for the final verdict. Only then can the clause reply to the children.
+
+Run the [comparison](relay.sh) from the repository root with Go’s race detector available.
+
+```sh
+sh examples/lobby/relay.sh
+```
+
+The script exports the [direct table](table/role.koto) and the relay as portable images. Both have 16 instructions. Each [image proof](../../realization/endpoint-ir.md#instruction-count) shows that a smaller finite table would change an offer or return value for some sequence of replies. The script checks relocation in both directions, compiles both images with the same Go host and compares the generated files byte for byte.
+
+The live run uses the relay image. After a lost acknowledgment, a successor takes over the same machine. The host keeps the committed vote, so the successor continues with the second receive. Each lineup runs in 32 rooms with 192 handoffs. The first lineup has one away player. In the second, everyone is ready. The script replays both call histories against their linked endpoints. The equality of the generated files applies to this pair of programs and this binding.
 
 ### Handling each ballot
 
@@ -82,27 +102,48 @@ The stream survives the handoff and each port has one poller. For a fixed send i
 
 ### Checking a recorded room
 
-From the Koto root, capture 32 mixed-vote rooms while each table transfers between its first ballot read and its receipt. Then check the file offline against the source manifest.
+`-expect` compares messages and results while the room runs. For an independent check, use `-record-calls` to save the requests and replies from each participant. Start with 32 rooms on in-memory pipes. From the Koto root, check the recording against the [fully wired room](split.json) and save the Lean certificate.
 
 ```sh
-GOWORK=off go -C examples/lobby run -race -mod=vendor . -transport receipt-cuts -network split.json -rooms 32 -record-calls /tmp/koto-room-calls.json
-GOWORK=off go run ./cmd/koto link -calls /tmp/koto-room-calls.json -emit-lean examples/lobby/split.json > /tmp/koto-room-calls.lean
+work=$(mktemp -d)
+GOWORK=off go -C examples/lobby run -race -mod=vendor . -transport pipe \
+  -network split.json -rooms 32 -record-calls "$work/pipe.json"
+GOWORK=off go run ./cmd/koto link -calls "$work/pipe.json" -emit-lean \
+  examples/lobby/split.json > "$work/room.lean"
 lake build
-lake env lean --run /tmp/koto-room-calls.lean /tmp/koto-room-calls.json
+lake env lean --run "$work/room.lean" "$work/pipe.json"
 ```
 
-The capture records the actual host methods and replies. Each room uses one atomic counter to order poll entries and exits across its workers. Measuring duration or comparing events across machines would require additional timing evidence. The certificate checks all recorded roles, including each ballot release and the value each role returned. [History format and assumptions](../../realization/linking.md#checking-observed-calls)
+The last command prints `verified host calls for 32 rooms`. Each room has 86 logical calls. The 28 messages each require a send and a receive, and all 15 participants close their sessions and release their ballot buffers. Lean checks these calls and each participant’s return value.
+
+Now run the same room over loopback TCP. Each table hands off after reading its first ballot and before sending the receipt. The new worker can take more polls to finish the same logical call. Use the saved certificate to check this second recording.
+
+```sh
+GOWORK=off go -C examples/lobby run -race -mod=vendor . -transport receipt-cuts \
+  -network split.json -rooms 32 -record-calls "$work/receipts.json"
+lake env lean --run "$work/room.lean" "$work/receipts.json"
+```
+
+Each room uses one atomic counter to order poll entries and exits across workers. Replay checks that every send and its matching receive could have taken effect at a common point in that order. This relies on the host recording calls faithfully. Measuring duration or comparing events across machines would require additional timing evidence. [History format and assumptions](../../realization/linking.md#checking-observed-calls)
+
+If a new worker retries a receive from the wrong table, replay identifies the poll that changed the request. If the recording ends during handoff, replay names the pending request and its original entry mark. [Locate a failed retry](../../realization/linking.md#locating-a-failed-retry)
 
 ### Bounded session transport
 
-The bounded queues used by `sess` work with Go 1.27+. Atomix Go is optional. From the Koto root, run the checked mixed vote with a lost acknowledgment.
+Run the same vote over bounded `sess` queues. The command uses Go 1.27 or newer. The [Atomix compiler](https://github.com/hayabusa-cloud/go/releases) is optional. The `-lose-reply` flag drops a worker’s poll acknowledgment after the table has received its first ballot.
 
 ```bash
 GOWORK=off go run ./cmd/koto link examples/lobby/inferred.json > /tmp/koto-lobby-split.json
 GOWORK=off go -C examples/lobby run -mod=vendor -tags koto_sess . -transport sess -network inferred.json -expect /tmp/koto-lobby-split.json -rooms 32 -lose-reply
 ```
 
-Each edge owns a pair from `sess.New`. A Go 1.27 generic method ties a `kont.Op[O, A]` to its reply type. `takt.Step` exposes its pending operation, and `sess.Advance` attempts the queue action. Both ends use one condition variable per edge. A full or empty queue keeps its suspension while the worker waits for peer progress. Closing the pair wakes both sides. A sender records its ballot after receiving the receiver's receipt. The generated roles use the same host methods on all three transports. [Session adapter](session.go) · [Atomix compiler releases](https://github.com/hayabusa-cloud/go/releases)
+Expect the [same totals](#run) as with the in-memory pipes, including 896 messages and 192 handoffs. A lost poll acknowledgment leaves the vote unchanged.
+
+Each edge connects two endpoints created by `sess.New`. The [session adapter](session.go) uses a generic Go method to associate each `kont.Op[O, A]` with its reply type `A`. `takt.Step` exposes the pending operation and `sess.Advance` tries it on the queue.
+
+If the queue is full on a send or empty on a receive, `sess.Advance` reports `iox.ErrWouldBlock`. The worker keeps the returned suspension and waits on a condition variable shared by both peers. A successful operation signals the waiting peer. Closing the pair wakes both sides.
+
+The queue can accept a byte before the peer reads it. The [wire port](wire/port.go) records the sender’s ballot only after the peer replies with a receipt. The generated roles use the same host methods with pipes, TCP and bounded queues. [Derivation for a blocked send](../nonblocking-session-runtime-bridge.md)
 
 ## Check a revision against its peers
 
@@ -131,12 +172,15 @@ The original referee requires both tables to vote `true`. The revision lets the 
 sh examples/lobby/revision.sh tcp
 ```
 
-From the product root, the script builds both referee machines in a temporary copy and prints the location of their images, change certificate and link reports. In 32 rooms with a left-side player away, every referee switches while its right vote is outstanding. In 32 rooms with a right-side player away, every referee finishes on its original policy. Both runs check every message and participant return against the original linked network. The driver keeps the same `wire.Port`, including its streams and tempo-tracked ballot ownership. Use `pipe` for in-memory streams. [Run script](revision.sh) · [Switch between polls](testdata/revision/role.go)
+The script compiles two referee machines in a temporary directory. It checks the move through a [third policy](testdata/revision/postpone.koto) that always postpones the game. A left **no** makes all three policies agree on the remaining work. Koto [composes the two moves](../../realization/endpoint-ir.md#moving-through-several-revisions) into one table. The intermediate policy runs only in the separate queued example below.
 
-`sh examples/lobby/revision.sh sess` exercises both changes on the bounded queues. From the `lobby` subdirectory of the printed path, repeat the deployment check in place. It replays both images and compares the certified table with the bytes selected by the Go build, including any Go overlay.
+In 32 rooms with a left-side player away, the referee moves while the right vote is outstanding. After sending both decisions it returns to the original code to close the session and release the ballot. In 32 rooms with a right-side player away, the first lookup refuses the move. Both runs check every message and participant return against the original linked room. The [driver](testdata/revision/role.go) keeps the same `wire.Port` and uses its `tempo` history to choose when to consult each table.
+
+Use `pipe` for in-memory streams or `sess` for bounded session queues. From the `lobby` subdirectory of the printed path, repeat the deployment checks in place. They compare each certified table with the bytes selected by the Go build, including any Go overlay.
 
 ```sh
-koto relocate -check -host-report referee/role_koto.go.json -o referee/resume.json referee/original.kir referee/revised.kir
+koto relocate -check -host-report referee/role_koto.go.json -via testdata/revision/postpone.koto -o referee/resume.json referee/original.kir referee/revised.kir
+koto relocate -check -host-report referee/role_koto.go.json -o referee/back.json referee/revised.kir referee/original.kir
 ```
 
 The `sess` run also checks when the referee can switch **before reading either vote**. A published left **no** forces both policies to reject. A published right **yes** makes both follow the left vote, even while that vote is unknown. Every other partial report permits left **yes**, right **no**, when the policies send opposite verdicts. The checker reads both compiled images and writes the selected table report or distinguishing votes for all nine cases to `lobby/queued.json` in the printed directory. The original referee first suspends on an empty bounded queue. On a permitted change, only the selected table publishes its vote before the new machine resumes the same receive. The run exercises both values of the undisclosed vote, both verdict deliveries, close and release. [Checked decisions](testdata/revision/queued.lean) · [Native replay](testdata/revision/queued_test.go)
@@ -507,7 +551,7 @@ The example sends the three slots in one byte over a bounded session. The succes
 
 ```sh
 lake build Proof.Audit
-GOWORK=off go run ./cmd/koto target -check -block period -fuel 4 -o examples/lobby/referee/period/review.go examples/lobby/referee/reviews.kir
+GOWORK=off go run ./cmd/koto check -block period -fuel 4 -target examples/lobby/referee/period/review.go examples/lobby/referee/reviews.kir
 GOWORK=off go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestCyclicBallotHandoff$' . -args -cycle-evidence /tmp/review-observations.txt
 lake env lean --run examples/lobby/referee/cycle.lean /tmp/review-observations.txt
 ```
@@ -524,7 +568,7 @@ Go checks the order and values against the original slot sequence. Lean independ
 
 ```sh
 lake build Proof.Audit
-GOWORK=off go run ./cmd/koto target -check -block round -o examples/lobby/referee/round/review.go examples/lobby/referee/growing.kir
+GOWORK=off go run ./cmd/koto check -block round -target examples/lobby/referee/round/review.go examples/lobby/referee/growing.kir
 GOWORK=off go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestGrowingBallotHandoff$' . -args -growing-evidence /tmp/growing-observations.txt
 lake env lean --run examples/lobby/referee/growing.lean /tmp/growing-observations.txt
 ```
@@ -543,7 +587,7 @@ From the repository root, run both choices at every cut from 0 through 191.
 lake build Proof.Audit
 src=examples/lobby/referee
 GOWORK=off go run ./cmd/koto specialize -check -growth -routes "$src/routes.json" -o "$src/resume/retention.json" "$src/single.kir"
-GOWORK=off go run ./cmd/koto target -check -block resume -routes "$src/routes.json" -o "$src/resume/review.go" "$src/single.kir"
+GOWORK=off go run ./cmd/koto check -block resume -routes "$src/routes.json" -target "$src/resume/review.go" "$src/single.kir"
 GOWORK=off go -C examples/lobby test -mod=vendor -tags=koto_sess -race -count=1 -run '^TestResumeBallotHandoff$' . -args -resume-evidence /tmp/resume-observations.txt
 lake env lean --run "$src/resume.lean" /tmp/resume-observations.txt
 ```
@@ -551,8 +595,8 @@ lake env lean --run "$src/resume.lean" /tmp/resume-observations.txt
 To compare the Go and WebAssembly callbacks on those same handoffs, run the [replay](referee/resume/replay.mjs) with the observation file above. Each installation uses only the rank sent by the desk and the selected destination. Each call receives the value returned by its predecessor.
 
 ```sh
-GOWORK=off go run ./cmd/koto target -block resume -routes "$src/routes.json" -o review.wasm "$src/single.kir"
-GOWORK=off go run ./cmd/koto target -block resume -routes "$src/routes.json" -bind review.wasm -o installation.json "$src/single.kir"
+GOWORK=off go run ./cmd/koto compile -block resume -routes "$src/routes.json" -o review.wasm "$src/single.kir"
+GOWORK=off go run ./cmd/koto compile -block resume -routes "$src/routes.json" -bind review.wasm -o installation.json "$src/single.kir"
 node "$src/resume/replay.mjs" review.wasm installation.json /tmp/resume-observations.txt
 ```
 
@@ -560,7 +604,7 @@ A creator now wants the option to reopen a review at the [one-view referee](refe
 
 ```sh
 GOWORK=off go run ./cmd/koto specialize -check -growth -from-routes "$src/routes.json" -routes "$src/return.json" -o "$src/resume/transfer.json" "$src/single.kir"
-GOWORK=off go run ./cmd/koto target -block resume -routes "$src/return.json" -bind review.wasm -o return-installation.json "$src/single.kir"
+GOWORK=off go run ./cmd/koto compile -block resume -routes "$src/return.json" -bind review.wasm -o return-installation.json "$src/single.kir"
 node "$src/resume/replay.mjs" review.wasm installation.json /tmp/resume-observations.txt return-installation.json
 ```
 

@@ -12,13 +12,22 @@ import (
 	"code.hybscloud.com/koto/internal/verify"
 )
 
+// PortAddress is local to a linked plan. Both ends share one exchange.
+// Only the producer has an output index, counted across all its peers.
+type PortAddress struct {
+	Peer        string `json:"peer,omitempty"`
+	PeerCode    int    `json:"peer_code,omitempty"`
+	Exchange    *int   `json:"exchange,omitempty"`
+	OutputIndex *int   `json:"output_index,omitempty"`
+}
+
 type PortStep struct {
-	Role     string  `json:"role"`
-	Position int     `json:"position"`
-	Action   string  `json:"action"`
-	Peer     string  `json:"peer,omitempty"`
-	Value    *uint32 `json:"rank,omitempty"`
-	Token    int     `json:"token,omitempty"`
+	Role     string `json:"role"`
+	Position int    `json:"position"`
+	Action   string `json:"action"`
+	PortAddress
+	Value *uint32 `json:"rank,omitempty"`
+	Token int     `json:"token,omitempty"`
 }
 
 type PortReport struct {
@@ -40,6 +49,7 @@ type portRole struct {
 	raw            []byte
 	partners       []int
 	address, index int
+	outputs        int
 	values         []uint32
 	// Slot names are fresh for the whole program. Retain their logical
 	// identities for replay at earlier cuts. Ownership lives in the cursor.
@@ -53,28 +63,23 @@ func (r *portRole) peer() int {
 	return r.partners[r.index]
 }
 
-func (r *portRole) emit(report *PortReport, peer string, value *uint32, token int) {
+func (r *portRole) emit(report *PortReport, address PortAddress, value *uint32, token int) {
 	a := r.Code[r.address]
-	report.Steps = append(report.Steps, PortStep{r.Role.Name, r.address, a.Key(), peer, value, token})
+	report.Steps = append(report.Steps, PortStep{r.Role.Name, r.address, a.Key(), address, value, token})
 	if a.Op == "return" {
 		report.Returns[r.Role.Name] = *value
 	} else {
 		report.Calls++
 	}
-	if peer != "" {
+	if address.Peer != "" {
 		r.index++
 	}
 	r.address++
 }
 
-// PreparePorts constructs a serial witness of rendezvous. With an explicit
-// peer at every transfer, distinct enabled pairs share no endpoint.
-func PreparePorts(path string, limit uint32) (PortReport, string, error) {
-	return PreparePortCut(path, "", limit)
-}
-
-// PreparePortCut keeps the linked schedule and the optional observed prefix
-// separate. A partial history cannot change the predicted final results.
+// PreparePortCut constructs a serial witness of rendezvous. With an explicit
+// peer at every transfer, distinct enabled pairs share no endpoint. An optional
+// observed prefix cannot change the predicted final results.
 func PreparePortCut(path, history string, limit uint32) (PortReport, string, error) {
 	return preparePortCut(path, history, limit, nil)
 }
@@ -139,6 +144,7 @@ func preparePortCut(path, history string, limit uint32, backend *Backend) (PortR
 		}
 	}
 	var plan, messages, tickets []string
+	exchange := 0
 	remaining := len(rs)
 	for remaining > 0 {
 		advanced := false
@@ -173,7 +179,7 @@ func preparePortCut(path, history string, limit uint32, backend *Backend) (PortR
 					received = sent
 					s.tokens[b.Slot.Name] = sent
 				} else {
-					return report, "", fmt.Errorf("%s.%s and %s.%s disagree on protocol", r.Role.Name, a.Key(), s.Role.Name, b.Key())
+					return report, "", portMismatch(r, s)
 				}
 				plan = append(plan, fmt.Sprintf("(.exchange %d %d %s %s)", i, j, r.LeanOp(a), s.LeanOp(b)))
 				msg := "none"
@@ -182,8 +188,11 @@ func preparePortCut(path, history string, limit uint32, backend *Backend) (PortR
 				}
 				messages = append(messages, msg)
 				tickets = append(tickets, fmt.Sprintf("(%d,%d)", sent, received))
-				r.emit(&report, s.Role.Name, value, sent)
-				s.emit(&report, r.Role.Name, value, received)
+				tag := new(exchange)
+				r.emit(&report, PortAddress{Peer: s.Role.Name, PeerCode: j + 1, Exchange: tag, OutputIndex: new(r.outputs)}, value, sent)
+				s.emit(&report, PortAddress{Peer: r.Role.Name, PeerCode: i + 1, Exchange: tag}, value, received)
+				r.outputs++
+				exchange++
 			default:
 				if a.Op == "acquire" {
 					next++
@@ -195,30 +204,50 @@ func preparePortCut(path, history string, limit uint32, backend *Backend) (PortR
 				plan = append(plan, fmt.Sprintf("(.localStep %d %s)", i, r.LeanOp(a)))
 				messages = append(messages, "none")
 				tickets = append(tickets, fmt.Sprintf("(%d,0)", r.tokens[a.Slot.Name]))
-				r.emit(&report, "", value, r.tokens[a.Slot.Name])
+				r.emit(&report, PortAddress{}, value, r.tokens[a.Slot.Name])
 			}
 			advanced = true
 		}
 		if !advanced {
-			return report, "", fmt.Errorf("protocol rendezvous blocked: unmatched transfer or cycle")
+			return report, "", blockedPorts(rs)
 		}
 	}
 	report.Bound = uint64(report.Calls) * (uint64(limit) + 1)
 	var proof strings.Builder
 	portCertificate(&proof, manifest, rs, plan, messages, tickets, report)
 	if backend != nil {
-		if err := backend.emit(&proof, rs, path); err != nil {
-			return report, "", err
-		}
-	} else if history == "" {
-		proof.WriteString("def main := Manifest.replay manifestBytes files declared\n")
+		err = backend.emit(&proof, rs, path)
 	} else {
 		report.Execution, err = checkPortCut(&proof, history, rs, ids, report)
-		if err != nil {
-			return report, "", err
-		}
+	}
+	if err != nil {
+		return report, "", err
 	}
 	return report, proof.String(), nil
+}
+
+func (a PortAddress) lean() string {
+	return fmt.Sprintf("((%d,%s),%s)", a.PeerCode, portNat(a.Exchange), portNat(a.OutputIndex))
+}
+
+// Check portable routing and native output numbering at every local position.
+func writePortAddresses(b *strings.Builder, words [][]PortStep) {
+	rows := make([]string, len(words))
+	for i, word := range words {
+		row := make([]string, len(word))
+		for j, step := range word {
+			row[j] = step.PortAddress.lean()
+		}
+		rows[i] = "[" + strings.Join(row, ",") + "]"
+	}
+	fmt.Fprintf(b, "def addresses : List (List ((Nat × Option Nat) × Option Nat)) := [%s]\n", strings.Join(rows, ",\n"))
+	b.WriteString(`theorem projectedAddresses : addresses.map (fun word => (word.map Prod.fst).unzip) =
+    (List.range ports.length).map (fun i => (Target.routing i plan, Target.exchanges i 0 plan)) := by decide
+#print axioms projectedAddresses
+theorem outputIndices : addresses.map (List.map Prod.snd) =
+    (List.range ports.length).map (fun i => Native.outputs (Native.rows i plan)) := by decide
+#print axioms outputIndices
+`)
 }
 
 func portCertificate(b *strings.Builder, manifest []byte, rs []portRole, plan, messages, tickets []string, report PortReport) {

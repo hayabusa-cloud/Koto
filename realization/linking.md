@@ -1,6 +1,8 @@
 # Linking finite endpoints
 
-Each local session says what its participant may send or receive next. The linker combines the declared sessions and any supplied peer names. It infers a missing name when every compatible matching gives that action the same peer. For a room that can finish, the linker constructs one execution and reports the messages and each participant's return value. Independent messages can be delivered in several orders. The Go application binds the peers to concrete transports.
+Each local session says what its participant may send or receive next. The linker combines those declarations with any supplied peer names. It infers a missing name only when [every compatible matching](#which-peers-follow-from-the-declarations) assigns that action to the same peer.
+
+For a room that can finish, the linker reports the messages and return values for one execution. Independent messages may also arrive in [other orders](#which-other-schedules-can-run). The host binds the peers to [concrete transports](network.md).
 
 When players can arrive or leave before a round begins, use [peer discovery](discovery.md) to check whether a player must still use the original partner across all permitted assignments.
 
@@ -8,7 +10,9 @@ For participants that keep playing, see [recurring composition](roles.md#recurri
 
 ## Input and result
 
-`koto link network.json` accepts a manifest with `format` equal to `koto/link/1` and a nonempty `roles` array. Each entry has a unique `name`, a `source` path and an optional `peers` array in local session order. Relative paths start at the manifest directory. Reusing a source under another name creates a separate participant. Each role must return with its session closed and all declared resources released. Each send or receive binds a peer distinct from the acting role. Close and release consume no peer binding.
+`koto link network.json` accepts a manifest with `format` equal to `koto/link/1` and a nonempty `roles` array. Each entry has a unique `name`, a `source` path and an optional `peers` array in local session order. Reusing a source under another name creates a separate participant. Each role must return with its session closed and all declared resources released. Each send or receive binds a peer distinct from the acting role. Close and release consume no peer binding.
+
+Koto resolves relative references from the directory of the file that names them. For example, `rooms/round.json` can refer to `../roles/keeper.koto`. The linker and the replay checker both simplify `.` and `..` in the joined path before opening the file. For absolute references and filenames supplied on the command line, the filesystem follows the path as written.
 
 Omit `peers` or set it to `null` to infer a whole route. In an array, give one entry per send or receive. A name fixes the peer and `null` asks for inference at that position. For example, `["table1", null]` fixes the first peer and leaves the second open. An empty array declares zero wire actions. If a slot has two possible peer roles, the diagnostic identifies the action and two candidates. Supply a name to disambiguate it.
 
@@ -44,17 +48,56 @@ For a finite, checked history, match each occurrence to its position in each par
 
 Lean binds the kth completed call of a role to the kth linked occurrence involving it. This binding is unique on participating roles, including when one player sends the same vote twice to the same table. Lean replays the actual request, peer and value, distinguishes close from releasing a particular resource, and checks the returned value and the final endpoint. For each wire occurrence it intersects the two call intervals. Acceptance of the file means every recorded room admits an execution of the linked source with a commitment in each such intersection.
 
-The file has format `koto/calls/1` and a nonempty `rooms` array. A room lists its roles in manifest order. A role supplies `role`, `source_sha256`, `result` and `polls`. Each poll supplies natural-number `enter` and `leave` marks, a request and a reply. A Boolean send request is `["send","table",true]`; its successful reply is `["ok",null]`. The matching receive uses `["recv","player","Bool"]` and `["ok",true]`. Other requests are `["close"]` and `["release","buffer",0]`, where the last field is the source resource ID and the kind can also be `"fd"`. Unit uses JSON `null`. The control replies are `["wouldBlock"]` and `["errMore"]`. Each role needs one active instruction and a faithful record of its calls. Marks must be comparable across the roles of that room.
+The file has format `koto/calls/1` and a nonempty `rooms` array. A room lists its roles in manifest order. A role supplies `role`, `source_sha256`, `result` and `polls`. Each poll supplies natural-number `enter` and `leave` marks, a request and a reply. Each role needs one active instruction at a time and a faithful record of its calls. Marks must be comparable across the roles of that room.
 
-Suppose `tx` sends two identical votes to `rx`. Its first send blocks once and then succeeds. If the third poll sends the wrong vote, replay reports the second call.
+| Request | Successful reply |
+| --- | --- |
+| `["send","table",true]` | `["ok",null]` |
+| `["recv","player","Bool"]` | `["ok",true]` for that vote |
+| `["close"]` | `["ok",null]` |
+| `["release","buffer",0]` | `["ok",null]` |
+
+Unit uses JSON `null`. A release names the resource kind (`"buffer"` or `"fd"`) and its source ID. After either control reply, `["wouldBlock"]` or `["errMore"]`, the next poll must repeat the entire request.
+
+#### Locating a failed retry
+
+Rooms start at zero. Within each role, polls and calls start at one. Suppose `tx` sends two identical votes to `rx`. The first send blocks once. Polls 1 and 2 belong to call 1, and poll 3 starts call 2.
+
+If the vote changes on poll 2, the retry contradicts the request already in progress.
+
+```text
+room 0: tx: poll 2: expected retry of send true to rx, got send false to rx
+```
+
+If the retry succeeds with the original vote and the vote changes on poll 3, replay can assemble the calls. It finds the disagreement with the linked source at the second send.
 
 ```text
 room 0: tx: call 2: expected send true to rx, got send false to rx
 ```
 
-Rooms start at zero. Within a role, count each successful reply starting at one, including close and release. Replay identifies the first differing call for that role. `end of calls` on either side marks a missing or extra call. If the calls agree but the result differs, replay shows the expected and recorded returns.
+For a `poll` error, inspect the named poll and the preceding request in that role. After parsing the JSON document, replay decodes and checks each poll in order. If poll 2 changes the vote and poll 3 names an unknown peer, replay reports poll 2 first. Fixing poll 2 exposes the error in poll 3.
 
-The JSON result includes the digest of the exact file checked. With `-emit-lean`, the saved certificate can check another history against the same manifest and sources. [Reader and file theorem](../Proof/CallHistory.lean) · [Occurrence binding](../Proof/CallWindow.lean) · [Capture and replay](../examples/lobby/README.md#checking-a-recorded-room)
+An `after poll` message means the recording ended with a request still pending. Look for the remaining polls of that request, including any on a successor worker. The entry mark identifies where the request began.
+
+For a `call` error, count successful replies, including close and release. `end of calls` marks a missing or extra call. If the calls agree but the result differs, replay shows the expected and recorded returns.
+
+#### When two calls cannot meet
+
+Suppose `rx` releases a buffer between the two votes. The second vote is now call 2 for `tx` and call 3 for `rx`. Both roles can record the right vote and still disagree on when it could have changed hands.
+
+```text
+room 0: occurrence 3: rx call 3 (receive) returned at 13 before tx call 2 (send) entered at 14
+```
+
+The occurrence number counts steps in the linked execution, including local releases and closes. Use the two call numbers to find the exchange in the recording. Compare each call’s first entry with the other call’s successful return. If the send had started at 13, the calls could have met at that mark. A retry at 14 would still belong to the same send.
+
+Replay reports the first such gap in the linked order. Check that both roles recorded all attempts and used comparable marks. The gap rules out a shared commitment for these calls. It does not identify the cause.
+
+#### Checking another recording
+
+The JSON result includes the digest of the exact file checked. With `-emit-lean`, the saved certificate can check another history against the same manifest and sources. Both the CLI and the [standalone reader](../Proof/ReplayJSON.lean) reject repeated field names within one object. Two players can each report a `result`. If either player reports it twice, replay fails even when both values agree.
+
+[Reader and file theorem](../Proof/CallHistory.lean) · [Occurrence binding](../Proof/CallWindow.lean) · [Capture and replay](../examples/lobby/README.md#checking-a-recorded-room)
 
 ## Which other schedules can run?
 
@@ -103,6 +146,10 @@ R ≤ q + S ≤ R + B
 The left inequality prevents receiving a message before it exists. The right one prevents writing past the end of the queue. The order and values also follow from the reference execution. Append the selected sends to the initial queue and remove the selected receives from the front. What remains is the exact sequence of messages still in flight. The certificate's `checkCut` checks one such selection by replaying its turns in reference order. [Reachable cuts](../Proof/BufferedCut.lean) · [FIFO order](../Proof/QueueWord.lean)
 
 ### Changing roles or queue sizes during execution
+
+Both `-resize` and `-replace` use a FIFO cut to reconstruct the room. Suppose a sender has sent two votes and the reader’s first two actions receive them. Before the first receive, both votes must survive the change. After one receive, only the second vote remains, and a replacement reader must resume at its second receive.
+
+Use `0` only for a known zero count. Omitting a role from `positions` also sets its count to zero. If the count is unknown, obtain it before checking the cut. Koto rejects `null` anywhere in a FIFO cut or role change request and identifies the field, for example `/positions/reader`. A network manifest can still use `null` to request peer inference.
 
 At a cut with a returning reference execution, keep each queue's contents in order. Each replacement role must be able to replay its remaining local actions and reach the original final endpoint state. Check the new size of each queue against two requirements.
 

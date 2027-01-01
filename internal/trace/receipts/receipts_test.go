@@ -112,6 +112,10 @@ func TestAllHistories(t *testing.T) {
 
 func TestReassignment(t *testing.T) {
 	for _, h := range [][]receipts.Event{
+		// The first report can move to class 1. Class 2 arrived too late.
+		{send(0), send(1), retire(0, 2, 1), send(2), retire(0)},
+		// Two narrow reports each need a different reassignment.
+		{send(0), send(1), send(0), send(2), retire(0, 1), retire(0, 2), retire(0), retire(0)},
 		{send(0), send(1), send(2), send(3), retire(0, 1), retire(1, 2), retire(2, 3)},
 		{send(0), send(1), send(2), send(3), retire(0, 1), retire(1, 2), retire(2, 3), retire(0)},
 		{send(1), retire(1, 1), send(1), send(1), retire(1)},
@@ -122,18 +126,33 @@ func TestReassignment(t *testing.T) {
 	}
 }
 
-func TestDeriveEarlierReport(t *testing.T) {
-	// The narrow report needs send 0, so the earlier report moves to
-	// send 1. It cannot use send 3. Start the witness at free send 3
-	// and reach the two matched sends in reverse report order.
-	h := []receipts.Event{send(0), send(1), retire(0, 1), send(0), retire(0)}
+func TestDeriveFreeSend(t *testing.T) {
+	// Each report can take a free send without moving the first pair.
+	// The second send has the same class. The third has a different one.
+	h := []receipts.Event{send(0), send(0), send(1), retire(0), retire(0, 1), retire(0, 1)}
 	pending, pairs, err := receipts.Derive(2, h)
-	if err != nil {
-		t.Fatal(err)
+	want := []receipts.Match{{Report: 3, Send: 0}, {Report: 4, Send: 1}, {Report: 5, Send: 2}}
+	if err != nil || len(pending) != 0 || !slices.Equal(pairs, want) {
+		t.Fatalf("survivors %v, witness %v, error %v", pending, pairs, err)
 	}
-	want := []receipts.Match{{Report: 4, Send: 0}, {Report: 2, Send: 1}}
-	if !slices.Equal(pending, []int{0, 1}) || !slices.Equal(pairs, want) {
-		t.Fatalf("survivors %v, witness %v", pending, pairs)
+}
+
+func TestDeriveEarlierReport(t *testing.T) {
+	// The same survivors have two different witnesses. When report 2
+	// takes send 1, free send 3 reaches send 0 through report 4. Only
+	// then can report 2 free send 1, since it predates send 3.
+	for _, tc := range []struct {
+		first receipts.Event
+		want  []receipts.Match
+	}{
+		{retire(0, 1), []receipts.Match{{Report: 2, Send: 0}, {Report: 4, Send: 3}}},
+		{retire(1, 0), []receipts.Match{{Report: 4, Send: 0}, {Report: 2, Send: 1}}},
+	} {
+		h := []receipts.Event{send(0), send(1), tc.first, send(0), retire(0)}
+		pending, pairs, err := receipts.Derive(2, h)
+		if err != nil || !slices.Equal(pending, []int{0, 1}) || !slices.Equal(pairs, tc.want) {
+			t.Fatalf("first %v: survivors %v, witness %v, error %v", tc.first.Retire, pending, pairs, err)
+		}
 	}
 }
 
@@ -157,6 +176,18 @@ func BenchmarkDerive(b *testing.B) {
 				events = append(events, send(i), retire(i))
 			}
 			benchmarkHistory(b, n, events)
+		})
+		// Only the last class is free. The final report needs the
+		// first class, so every earlier report has to move one step.
+		b.Run(fmt.Sprintf("chain/%d", n), func(b *testing.B) {
+			var events []receipts.Event
+			for i := range uint32(n) {
+				events = append(events, send(i))
+			}
+			for i := range uint32(n - 1) {
+				events = append(events, retire(i, i+1))
+			}
+			benchmarkHistory(b, n, append(events, retire(0)))
 		})
 	}
 }

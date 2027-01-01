@@ -2,31 +2,32 @@
 // SPDX-License-Identifier: MIT
 
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
+import { loadSeats } from './seats.mjs'
 
-const order = process.argv[2] ?? 'round'
-const { Endpoint } = await import(`./${order}-north.ts`)
-const wasm = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(`${order}-south.wasm`)))
-const players = [new Endpoint(), wasm.exports]
-const input = createInterface({input: process.stdin})
-for (const p of players) {
-  assert.equal(p.KotoOffer(), 1)
-  const bid = p.KotoValue()
-  assert.equal(p.KotoPeer(), 1)
-  assert.equal(p.KotoCommit(1, 0), 1)
+const seats = await loadSeats(process.argv[2] ?? 'round')
+const input = createInterface({ input: process.stdin })
+for (const { endpoint: p, table, bid } of seats) {
+  const rank = p.KotoValue()
+  assert.equal(p.KotoCommitExchange(bid, table, 0), 1)
   assert.equal(p.KotoOffer(), 2)
-  console.log(bid)
+  console.log(rank)
 }
 
 for await (const line of input) {
   const [seat, rank] = line.split(' ').map(Number)
-  const p = players[seat - 1]
-  const receive = p.KotoOffer() === 2
-  if (!receive) assert.equal(p.KotoOffer(), 3)
-  assert.equal(p.KotoPeer(), receive ? 1 : 0)
-  assert.equal(p.KotoCommit(receive ? 1 : 0, rank), 1)
-  assert.equal(p.KotoOffer(), receive ? 3 : 0)
-  console.log(receive ? p.KotoOffer() : p.KotoValue())
+  const { endpoint: p, table, award } = seats[seat - 1]
+  if (p.KotoOffer() === 2) {
+    assert.equal(p.KotoPeer(), table)
+    assert.equal(p.KotoCommitExchange(award, table, rank), 1)
+    assert.equal(p.KotoOffer(), 3)
+    console.log(p.KotoOffer())
+  } else {
+    assert.equal(p.KotoOffer(), 3)
+    assert.equal(p.KotoPeer(), 0)
+    assert.equal(p.KotoCommit(0, rank), 1)
+    assert.equal(p.KotoOffer(), 0)
+    console.log(p.KotoValue())
+  }
 }
-for (const p of players) assert.equal(p.KotoOffer(), 0)
+for (const { endpoint } of seats) assert.equal(endpoint.KotoOffer(), 0)

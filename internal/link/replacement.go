@@ -123,14 +123,12 @@ func changeImage(b *strings.Builder, prefix string, ep endpoint) {
 }
 
 func writeFileReader(b *strings.Builder) {
-	b.WriteString(`private def sibling (base : System.FilePath) (name : String) : System.FilePath :=
-  (base.parent.getD ".") / name
-private def checkFile (path : System.FilePath) (expected : ByteArray) (image : Option (ByteArray × Branch.Code)) : IO Unit := do
+	b.WriteString(`private def checkFile (path : System.FilePath) (expected : ByteArray) (image : Option (ByteArray × Branch.Code)) : IO Unit := do
   let actual ← IO.FS.readBinFile path
   unless actual == expected do throw <| IO.userError s!"input bytes differ at {path}"
   if let some (witness,graph) := image then
     let some text := String.fromUTF8? actual | throw <| IO.userError s!"invalid UTF-8 at {path}"
-    let json ← IO.ofExcept (Lean.Json.parse text)
+    let json ← IO.ofExcept (EndpointImage.parse text)
     unless EndpointImage.matchesImage witness graph json do throw <| IO.userError s!"endpoint image differs at {path}"
 `)
 }
@@ -140,7 +138,7 @@ func writeFileCheck(b *strings.Builder, base, path string, raw []byte, ep *endpo
 	if path == "" {
 		b.WriteString(base)
 	} else {
-		fmt.Fprintf(b, "(sibling %s (", base)
+		fmt.Fprintf(b, "(Koto.ReplayJSON.inputPath %s (", base)
 		lang.WriteLeanString(b, path)
 		b.WriteString("))")
 	}
@@ -505,7 +503,7 @@ const guardOutput = `  let w := verdict
 const roleChangeRun = `def run (args : List String) : IO UInt32 := do
   let [network,request,out] := args | throw <| IO.userError "supply network, change request and result paths"
   checkFiles network request
-  IO.FS.writeFile out (result.compress ++ "\n")
+  Koto.Artifact.writeText out (result.compress ++ "\n")
   return 0
 end Koto.RoleChange
 def main := Koto.RoleChange.run

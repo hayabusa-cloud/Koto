@@ -30,15 +30,17 @@ func TestRefereeRevision(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := referee.Switches.Load()
+			back := referee.Restores.Load()
 			result, err := run(t.Context(), network, rooms, os.Getenv("KOTO_LOBBY_TRANSPORT"), true, false, peers, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			switches := referee.Switches.Load() - before
-			if result != (stats{Participants: 15 * rooms, Messages: 28 * rooms, Handoffs: 6 * rooms}) || switches != tc.switches {
-				t.Fatalf("got %+v and %d revisions, expected %d revisions", result, switches, tc.switches)
+			restores := referee.Restores.Load() - back
+			if result != (stats{Participants: 15 * rooms, Messages: 28 * rooms, Handoffs: 6 * rooms}) || switches != tc.switches || restores != switches {
+				t.Fatalf("got %+v, %d revisions and %d restores, expected %d of each", result, switches, restores, tc.switches)
 			}
-			t.Logf("%d participants, %d messages, %d table handoffs, %d referee revisions", result.Participants, result.Messages, result.Handoffs, switches)
+			t.Logf("%d participants, %d messages, %d table handoffs, %d referee revisions, %d restores", result.Participants, result.Messages, result.Handoffs, switches, restores)
 		})
 	}
 }

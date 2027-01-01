@@ -1,3 +1,4 @@
+import Proof.Artifact
 import Proof.RoleGrowthRouteImage
 import Proof.RoleGrowthTransfer
 
@@ -34,7 +35,7 @@ def replayTransfer (input previous policy : ByteArray) (names : List String) (s 
     throw <| IO.userError "supply the source, previous routes, new routes and output paths"
   checkInputs source old input previous names s entry rows
   checkPolicy current policy target destinations
-  IO.FS.writeFile output ((transferImage g before after).compress ++ "\n")
+  Koto.Artifact.writeText output ((transferImage g before after).compress ++ "\n")
   return 0
 
 end Koto.RecursiveFunctions.Usage.Roles.Growth.Route

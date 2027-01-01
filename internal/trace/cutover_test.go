@@ -4,6 +4,8 @@
 package trace_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -13,8 +15,13 @@ import (
 	"code.hybscloud.com/koto/internal/verify"
 )
 
-func TestCutover(t *testing.T) {
+func handoffTrace(t testing.TB) (lang.Endpoint, []byte) {
+	t.Helper()
 	src, err := os.ReadFile("../../examples/execution/handoff.koto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep, err := lang.ReadEndpoint("handoff.koto", src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +29,38 @@ func TestCutover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := trace.Check(program(t, string(src)), data)
+	return ep, data
+}
+
+func BenchmarkCutoverReplay(b *testing.B) {
+	ep, data := handoffTrace(b)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		b.Fatal(err)
+	}
+	run := func(name string, wantHandoff bool) {
+		input, err := json.Marshal(fields)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				r, err := trace.Check(ep, input, trace.Options{})
+				if err != nil || !r.SourceDone || !r.RequestsDrained || (r.Cutover != nil) != wantHandoff {
+					b.Fatalf("unexpected replay: %+v, %v", r, err)
+				}
+			}
+		})
+	}
+	run("handoff", true)
+	delete(fields, "cutover")
+	run("physical", false)
+}
+
+func TestCutover(t *testing.T) {
+	ep, data := handoffTrace(t)
+	result, err := trace.Check(ep, data, trace.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,13 +68,13 @@ func TestCutover(t *testing.T) {
 	if c == nil || c.Grants != 3 || c.Stale != 4 || c.Refused != 2 || c.Ticket != 8 || !result.SourceDone || !result.RequestsDrained {
 		t.Fatalf("wrong handoff %+v", result)
 	}
-	p := program(t, "session ?Bool.?Bool.end; recv Bool; recv Bool as x; close; return x;")
+	p := endpoint(t, "session ?Bool.?Bool.end; recv Bool; recv Bool as x; close; return x;")
 	first := `{"op":"poll","ticket":0,"event":0}`
 	second := `{"op":"poll","ticket":1,"event":1}`
 	check := func(rows, want string) {
 		t.Helper()
 		data := `{"requests":[],"events":[` + ok + "," + receiveTrue + `],"cutover":[` + rows + `]}`
-		got, err := trace.Check(p, []byte(data))
+		got, err := trace.Check(p, []byte(data), trace.Options{})
 		if want == "" {
 			if err != nil || got.Cutover.Ticket != 2 || got.Cutover.Refused != 0 {
 				t.Fatalf("valid sequence: %+v, %v", got, err)
@@ -57,10 +95,29 @@ func TestCutover(t *testing.T) {
 	check(`{"op":"bogus","event":0}`, "unknown operation")
 }
 
+func TestCutoverMatchesSendValueAcrossPositions(t *testing.T) {
+	p := endpoint(t, "session !Bool.!Bool.!Bool.end; send true; send false; send true; close; return ();")
+	// The first offer has the wrong payload. The second offers the same
+	// send at a different position. Accepting it must advance from position 0.
+	data := `{"requests":[],"events":[` + ok + "," + ok + `],"cutover":[
+		{"op":"poll","ticket":0,"offer":{"position":1,"progress":0,"control":"ok"}},
+		{"op":"poll","ticket":0,"offer":{"position":2,"progress":0,"control":"ok"}},
+		{"op":"poll","ticket":1,"event":0},
+		{"op":"poll","ticket":1,"event":1}
+	]}`
+	got, err := trace.Check(p, []byte(data), trace.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Position != 2 || got.Cutover.Ticket != 2 || got.Cutover.Refused != 2 {
+		t.Fatalf("position %d, cutover %+v", got.Position, got.Cutover)
+	}
+}
+
 func TestDrainedGrantRequiresEveryTerminalAtTheCut(t *testing.T) {
 	// The source has returned and neither request borrows a source buffer.
 	// Both requests still belong to the I/O custodian until their own terminals.
-	p := program(t, "session none; return ();")
+	p := endpoint(t, "session none; return ();")
 	const registry = `[{"token":7,"generation":1,"loans":[]},{"token":7,"generation":2,"loans":[]}]`
 	const events = `[{"kind":"admit","token":7,"generation":1},
 		{"kind":"result","token":7,"generation":1},
@@ -79,25 +136,30 @@ func TestDrainedGrantRequiresEveryTerminalAtTheCut(t *testing.T) {
 		schedule = append(schedule, `{"op":"take-drained"}`)
 		schedule = append(schedule, rows[cut:]...)
 		data := `{"requests":` + registry + `,"events":` + events + `,"cutover":[` + strings.Join(schedule, ",") + `]}`
-		got, err := trace.Check(p, []byte(data))
+		got, err := trace.Check(p, []byte(data), trace.Options{})
 		if cut == 0 || cut == len(rows) {
 			if err != nil || got.Cutover.Grants != 1 || got.Cutover.Ticket != 1 || !got.SourceDone || !got.RequestsDrained {
 				t.Fatalf("drained cut %d: %+v, %v", cut, got.Cutover, err)
 			}
 			continue
 		}
-		if err == nil || !strings.Contains(err.Error(), "I/O custodian still holds live request") || got.Certificate != "" {
+		generation := "1"
+		if cut >= 4 {
+			generation = "2"
+		}
+		want := "I/O custodian still holds live request (token=7, generation=" + generation + ")"
+		if err == nil || !strings.Contains(err.Error(), want) || got.Certificate != "" {
 			t.Fatalf("cut %d left a live request: %v", cut, err)
 		}
 	}
 }
 
 func TestFlatCutoverCertificate(t *testing.T) {
-	p := program(t, releaseSource)
+	p := endpoint(t, releaseSource)
 	data := `{"requests":` + requests + `,"events":[` + admit + "," + terminal + "," + ok + `],
 	"cutover":[{"op":"host","event":0},{"op":"take"},{"op":"poll","ticket":1,"offer":{"position":0,"progress":0,"control":"ok"}},
 	{"op":"host","event":1},{"op":"poll","ticket":1,"event":2},{"op":"poll","ticket":1,"event":2}]}`
-	result, err := trace.Check(p, []byte(data))
+	result, err := trace.Check(p, []byte(data), trace.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +208,7 @@ func TestRetryPolicyAtCut(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r, err := trace.Check(program(t, string(src)), data)
+			r, err := trace.Check(endpoint(t, string(src)), data, trace.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -181,7 +243,7 @@ func TestGrantCannotReplenishRetryCredit(t *testing.T) {
 	data := `{"max_noncommitting":1,"requests":` + requests + `,"events":[` + admit + "," + waiting + "," + waiting + `],
 	"cutover":[{"op":"host","event":0},{"op":"poll","ticket":0,"event":1},
 	{"op":"take"},{"op":"poll","ticket":2,"event":2}]}`
-	got, err := trace.Check(program(t, releaseSource), []byte(data))
+	got, err := trace.Check(endpoint(t, releaseSource), []byte(data), trace.Options{})
 	if err == nil || !strings.Contains(err.Error(), "exceeds max_noncommitting") || got.Certificate != "" {
 		t.Fatalf("extra wait at a fresh ticket: %v", err)
 	}
@@ -196,12 +258,12 @@ func TestOffersWithoutAPhysicalEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := program(t, string(src))
-	out, err := trace.Check(p, data)
+	p := endpoint(t, string(src))
+	out, err := trace.Check(p, data, trace.Options{})
 	if err != nil || out.SourceDone || len(out.Live) != 1 || out.Position != 2 || out.Cutover.Refused != 1 || out.Cutover.Ticket != 2 {
 		t.Fatalf("stopped at a refused release: %+v, %v", out, err)
 	}
-	source := program(t, "session ?Bool.?Bool.end; recv Bool; recv Bool as x; close; return x;")
+	source := endpoint(t, "session ?Bool.?Bool.end; recv Bool; recv Bool as x; close; return x;")
 	rows := []string{
 		`{"op":"poll","ticket":0,"offer":{"position":0,"progress":0,"control":"ok"}}`,
 		`{"op":"poll","ticket":1,"offer":{"position":1,"progress":1,"control":"ok","value":true}}`,
@@ -209,7 +271,7 @@ func TestOffersWithoutAPhysicalEvent(t *testing.T) {
 	check := func(row string, want string) {
 		t.Helper()
 		data := `{"requests":[],"events":[` + ok + "," + receiveTrue + `],"cutover":[` + row + `]}`
-		r, err := trace.Check(source, []byte(data))
+		r, err := trace.Check(source, []byte(data), trace.Options{})
 		if want == "" {
 			if err != nil || r.Cutover.Ticket != 2 {
 				t.Fatalf("inline polls: %+v %v", r, err)
@@ -229,7 +291,7 @@ func TestOffersWithoutAPhysicalEvent(t *testing.T) {
 	check(strings.Replace(valid, `"value":true`, `"value":null`, 1), "requires value")
 	check(strings.Replace(valid, `"control":"ok"`, `"control":"fail","error":3`, 1), "disagrees with physical event")
 	// A ready first receive cannot be hidden by declaring an empty physical log.
-	r, err := trace.Check(source, []byte(`{"requests":[],"events":[],"cutover":[`+rows[0]+`]}`))
+	r, err := trace.Check(source, []byte(`{"requests":[],"events":[],"cutover":[`+rows[0]+`]}`), trace.Options{})
 	if err == nil || !strings.Contains(err.Error(), "disagrees with physical event") || r.Certificate != "" {
 		t.Fatalf("unrecorded accepted offer: %v", err)
 	}
@@ -245,12 +307,12 @@ func TestOfferInReorderedImage(t *testing.T) {
 	data := `{"requests":[],"events":[` + receiveTrue + "," + ok + `],"cutover":[
 		{"op":"poll","ticket":0,"offer":{"position":0,"progress":1,"control":"ok","value":true}},
 		{"op":"poll","ticket":1,"offer":{"position":4,"progress":0,"control":"ok"}}]}`
-	r, err := trace.CheckEndpoint(ep, []byte(data))
+	r, err := trace.Check(ep, []byte(data), trace.Options{})
 	if err != nil || !r.SourceDone || r.Position != 2 || r.Cutover.Ticket != 2 {
 		t.Fatalf("reordered image: %+v, %v", r, err)
 	}
 	wrong := strings.Replace(data, `"position":4`, `"position":1`, 1)
-	if _, err := trace.CheckEndpoint(ep, []byte(wrong)); err == nil || !strings.Contains(err.Error(), "does not offer") {
+	if _, err := trace.Check(ep, []byte(wrong), trace.Options{}); err == nil || !strings.Contains(err.Error(), "does not offer") {
 		t.Fatalf("return address: %v", err)
 	}
 	if _, err := verify.InspectToolchain(t.Context()); err != nil {
@@ -266,5 +328,89 @@ func TestOfferInReorderedImage(t *testing.T) {
 	if _, err := verify.CheckImage(t.Context(), r.Certificate, []byte(other)); err == nil ||
 		!strings.Contains(err.Error(), "graph") {
 		t.Fatalf("certificate replay against another graph: %v", err)
+	}
+}
+
+func TestInlineReceivePlaceholders(t *testing.T) {
+	p := endpoint(t, "session ?Bool.end; recv Bool as vote; close; return vote;")
+	const recording = `{"requests":[],"events":[{"kind":"poll",%s%s}],
+		"cutover":[{"op":"take"},{"op":"poll","ticket":1,"offer":{"position":0,%s%s}}]}`
+	values := []string{"", `,"value":false`, `,"value":true`}
+	for _, control := range []string{`"wouldBlock"`, `"errMore"`, `"fail","error":5`} {
+		reply := `"progress":4,"control":` + control
+		var certificate string
+		for _, event := range values {
+			for _, offer := range values {
+				data := fmt.Sprintf(recording, reply, event, reply, offer)
+				r, err := trace.Check(p, []byte(data), trace.Options{})
+				if err != nil || r.Position != 0 || r.Cutover == nil || r.Cutover.Ticket != 2 {
+					t.Fatalf("pending receive %s: %+v, %v", data, r.Cutover, err)
+				}
+				if certificate == "" {
+					certificate = r.Certificate
+				} else if r.Certificate != certificate {
+					t.Fatalf("placeholder changed the certificate: %s", data)
+				}
+			}
+		}
+	}
+}
+
+func TestInlineReceivePayload(t *testing.T) {
+	const source = "session ?Bool.?Bool.end; recv Bool; recv Bool as vote; close; return vote;"
+	// Both instructions receive a Boolean. Only position 1 binds it.
+	const discard = `{"position":0,"control":"ok","progress":1}`
+	const bind = `{"position":1,"control":"ok","progress":1,"value":false}`
+	const wait = `{"position":0,"control":"wouldBlock","progress":4}`
+	offer := func(ticket int, reply string) string {
+		return fmt.Sprintf(`{"op":"poll","ticket":%d,"offer":%s}`, ticket, reply)
+	}
+	input := func(events string, commands ...string) []byte {
+		return []byte(`{"requests":[],"events":[{"kind":"poll","control":"ok","progress":1},` +
+			events + `],"cutover":[` + strings.Join(commands, ",") + `]}`)
+	}
+	const take = `{"op":"take"}`
+	p := endpoint(t, source)
+	for _, tc := range []struct {
+		name string
+		data []byte
+	}{
+		{"absent for false", input(receiveFalse, offer(0, discard), take, offer(2, discard))},
+		{"false for absent", input(receiveFalse, offer(0, bind), take, offer(2, bind))},
+		{"absent for true", input(receiveTrue, offer(0, discard), take, offer(2, discard))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, err := trace.Check(p, tc.data, trace.Options{})
+			if err == nil || !strings.Contains(err.Error(), "disagrees with physical event") || r.Certificate != "" {
+				t.Fatalf("mismatched receive: cutover=%+v err=%v", r.Cutover, err)
+			}
+		})
+	}
+
+	// The physical wait carries a true placeholder. The worker omits it.
+	// Only the following successful receive binds the vote to false.
+	const events = pendingValue + "," + receiveFalse
+	r, err := trace.Check(p, input(events, offer(0, discard), take,
+		offer(0, discard), offer(2, wait), offer(3, bind)), trace.Options{})
+	if err != nil || r.Cutover == nil || r.Cutover.Ticket != 4 || r.Cutover.Stale != 1 || r.Noncommitting != 1 {
+		t.Fatalf("valid cutover: %+v, %v", r.Cutover, err)
+	}
+	if _, err := verify.InspectToolchain(t.Context()); err != nil {
+		if os.Getenv("KOTO_REQUIRE_LEAN") == "1" {
+			t.Fatal(err)
+		}
+		t.Skipf("pinned Lean unavailable: %v", err)
+	}
+	if _, err := verify.Check(t.Context(), r.Certificate); err != nil {
+		t.Fatal(err)
+	}
+	// Changing only the offered address and its binding leaves the erased
+	// action and bit unchanged. The checked schedule must still reject it.
+	forged := strings.Replace(r.Certificate, "offerAt 1 true", "offerAt 0 false", 1)
+	if forged == r.Certificate {
+		t.Fatal("missing bound offer")
+	}
+	if _, err := verify.Check(t.Context(), forged); err == nil || !strings.Contains(err.Error(), "readSchedule") {
+		t.Fatalf("wrong binding was accepted or did not reach the proof: %v", err)
 	}
 }

@@ -97,7 +97,9 @@ lake env lean -DwarningAsError=true examples/penalty-kick/series/Memory.lean
 node examples/penalty-kick/series/memory.mjs
 ```
 
-The driver compiles the [keeper](../examples/penalty-kick/series/keeper.koto), [score keeper](../examples/penalty-kick/series/score.koto) and [referee](../examples/penalty-kick/series/referee.koto) to WebAssembly. It uses [history tracking](roles.md#move-to-the-state-reached-by-this-match) to recover the exact score keeper address at every cut of all 256 eight-verdict histories. The reference execution checks that address after each commitment and across pending polls.
+The driver compiles the [keeper](../examples/penalty-kick/series/keeper.koto), [score keeper](../examples/penalty-kick/series/score.koto) and [referee](../examples/penalty-kick/series/referee.koto) to WebAssembly. It starts both keepers at kickoff and follows the [history table](roles.md#move-to-the-state-reached-by-this-match). At each of the eight reachable pairs of keeper address and tag, it tries both bit values on pending and committed polls. A pending poll leaves the address and tag unchanged. A committed send ignores the bit. Only a committed verdict can change the score.
+
+The [check](../examples/penalty-kick/series/score.mjs) compares each of the 32 destinations with the address reached by the score keeper, even when play returns to a familiar position. Once the addresses agree, the same pair always has the same next choices. This covers matches of any length for these two machines.
 
 The separate cancellation experiment supplies all 32 five-shot words to the referee. For each of the three policies, it tries to cancel before the first verdict, before the second, or never. These 288 runs include early returns when a score is requested. The relay calculation explores all reachable reference states for 2, 3, 4 and 8 players.
 

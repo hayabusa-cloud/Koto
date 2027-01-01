@@ -23,28 +23,40 @@ func Derive(classes int, events []Event) ([]int, []Match, error) {
 	// Index event positions by class and keep eligibility implicit.
 	type history struct {
 		sends, reports []int
-		search, next   int
+		used, next     int
 	}
 	byClass := make([]*history, classes)
 	mate := make([]int, len(events))
 
-	// A later narrow receipt can force an earlier broad one to use a
-	// different send. In each search, the visited sends of each class
-	// form a prefix. Advance before recursing so no send is tried twice.
-	var assign func(int, int) bool
-	assign = func(r, search int) bool {
+	var visited []uint32
+	var assign func(int) bool
+	assign = func(r int) bool {
+		// A successful search occupies one new send. Reassignments keep
+		// all previous sends occupied, so the first free one is at used.
+		// Even a displaced report can only use sends that preceded it.
+		for _, x := range events[r].Retire {
+			h := byClass[x]
+			if h != nil && h.used < len(h.sends) && h.sends[h.used] < r {
+				s := h.sends[h.used]
+				h.used++
+				mate[s], mate[r] = r, s
+				return true
+			}
+		}
+		// A narrow receipt can force an earlier broad one to move.
+		// Share the search cursor so each occupied send is tried once.
 		for _, x := range events[r].Retire {
 			h := byClass[x]
 			if h == nil {
 				continue
 			}
-			if h.search != search {
-				h.search, h.next = search, 0
-			}
-			for h.next < len(h.sends) && h.sends[h.next] < r {
+			for h.next < h.used && h.sends[h.next] < r {
+				if h.next == 0 {
+					visited = append(visited, x)
+				}
 				s := h.sends[h.next]
 				h.next++
-				if mate[s] < 0 || assign(mate[s], search) {
+				if assign(mate[s]) {
 					mate[s], mate[r] = r, s
 					return true
 				}
@@ -52,6 +64,7 @@ func Derive(classes int, events []Event) ([]int, []Match, error) {
 		}
 		return false
 	}
+	reports := 0
 	for i, e := range events {
 		switch {
 		case (e.Send == nil) == (e.Retire == nil):
@@ -77,9 +90,14 @@ func Derive(classes int, events []Event) ([]int, []Match, error) {
 					h.reports = append(h.reports, i)
 				}
 			}
-			if !assign(i, i) {
+			if !assign(i) {
 				return nil, nil, fmt.Errorf("event %d cannot retire a distinct earlier send", i)
 			}
+			reports++
+			for _, x := range visited {
+				byClass[x].next = 0
+			}
+			visited = visited[:0]
 		}
 	}
 
@@ -93,7 +111,7 @@ func Derive(classes int, events []Event) ([]int, []Match, error) {
 			queue = append(queue, i)
 		}
 	}
-	var proof []Match
+	proof := make([]Match, 0, reports)
 	for head := 0; head < len(queue); head++ {
 		s := queue[head]
 		// Only later reports can spend s. Visit that suffix in event

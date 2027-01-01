@@ -17,11 +17,11 @@ session ?Bool.!Bool.end;
 recv Bool as reply;
 if reply { send reply; close; release payload; return reply; }
 else { send reply; close; release payload; return reply; }`
-	p, err := lang.Parse("branch.koto", strings.NewReader(source))
+	p, err := lang.ReadEndpoint("branch.koto", []byte(source))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, out, err := lang.Elaborate(p)
+	tree, out, err := p.Elaborate()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,9 +91,9 @@ func TestBranchRejections(t *testing.T) {
 		{"session none; return true & & false;", "expected"},
 		{"session none; return true |/* gap */| false;", "expected"},
 	} {
-		p, err := lang.Parse("bad.koto", strings.NewReader(tc.source))
+		p, err := lang.ReadEndpoint("bad.koto", []byte(tc.source))
 		if err == nil {
-			_, err = lang.Check(p)
+			_, _, err = p.Check()
 		}
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%s: want %q; got %v", tc.source, tc.want, err)
@@ -106,11 +106,11 @@ func TestLocalBooleanPolicy(t *testing.T) {
 recv Bool as a; recv Bool as b; recv Bool as c;
 let ready = !a || b && c;
 send ready; return (!a || b) && c;`
-	p, err := lang.Parse("policy.koto", strings.NewReader(source))
+	p, err := lang.ReadEndpoint("policy.koto", []byte(source))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, out, err := lang.Elaborate(p)
+	tree, out, err := p.Elaborate()
 	if err != nil || out.Type != lang.Bool || !out.HasSession || len(out.Session) != 0 {
 		t.Fatalf("policy admission: %+v, %v", out, err)
 	}
@@ -155,11 +155,11 @@ func TestBooleanComparisons(t *testing.T) {
 		{"!true == false != true", false},
 		{"false == (true && !true)", true},
 	} {
-		p, err := lang.Parse("policy.koto", strings.NewReader("session none; return "+tc.expr+";"))
+		p, err := lang.ReadEndpoint("policy.koto", []byte("session none; return "+tc.expr+";"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		tree, _, err := lang.Elaborate(p)
+		tree, _, err := p.Elaborate()
 		if err != nil || tree.Value != (lang.Value{Type: lang.Bool, Bool: tc.want}) {
 			t.Fatalf("%s: got %+v, %v", tc.expr, tree, err)
 		}
@@ -169,7 +169,7 @@ func TestBooleanComparisons(t *testing.T) {
 	const depth = 10
 	for _, op := range []string{"!=", "=="} {
 		expr := strings.Repeat("true "+op+" (", depth) + "false" + strings.Repeat(")", depth)
-		p, err := lang.Parse("nested.koto", strings.NewReader("session none; return "+expr+";"))
+		p, err := lang.ReadEndpoint("nested.koto", []byte("session none; return "+expr+";"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -186,11 +186,11 @@ func TestReturnDiagnostics(t *testing.T) {
 		{"session none;\nif true { return (); } else {\n  if false { return (); } else {\n    return missing;\n  }\n}", "4:12"},
 		{"session none;\nreturn /* comment */\n  missing;", "3:3"},
 	} {
-		p, err := lang.Parse("result.koto", strings.NewReader(tc.source))
+		p, err := lang.ReadEndpoint("result.koto", []byte(tc.source))
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = lang.Check(p)
+		_, _, err = p.Check()
 		want := "result.koto:" + tc.position + `: unbound value "missing"`
 		if err == nil || err.Error() != want {
 			t.Fatalf("want %q; got %v", want, err)
@@ -204,9 +204,9 @@ func TestNestedBindingsAndBudget(t *testing.T) {
 		"session ?Bool.?Bool.end; recv Bool as x; recv Bool as y; if x { if y { return x; } else { return y; } } else { return y; }",
 		"session none; if true { return false; } else { return true; }",
 	} {
-		p, err := lang.Parse("nested.koto", strings.NewReader(source))
+		p, err := lang.ReadEndpoint("nested.koto", []byte(source))
 		if err == nil {
-			_, err = lang.Check(p)
+			_, _, err = p.Check()
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -221,11 +221,11 @@ func TestNestedBindingsAndBudget(t *testing.T) {
 		fmt.Fprintf(&source, "send x%d;\n", i)
 	}
 	source.WriteString("return true;")
-	p, err := lang.Parse("large.koto", strings.NewReader(source.String()))
+	p, err := lang.ReadEndpoint("large.koto", []byte(source.String()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lang.Check(p); err == nil || !strings.Contains(err.Error(), "4096-node") {
+	if _, _, err := p.Check(); err == nil || !strings.Contains(err.Error(), "4096-node") {
 		t.Fatalf("missing finite construction bound: %v", err)
 	}
 }
@@ -249,14 +249,16 @@ func forwardingRounds(n int) (session, actions string) {
 }
 
 func TestForwardingRounds(t *testing.T) {
-	for _, rounds := range []int{16, 40} {
+	// Even twelve rounds would repeat the same sends thousands of times
+	// if the proof unfolded every path.
+	for _, rounds := range []int{12, 16, 40} {
 		session, actions := forwardingRounds(rounds)
 		source := "session " + session + "end;\n" + actions + "close; return ();"
 		ep, err := lang.ReadEndpoint("referee.koto", []byte(source))
 		if err != nil {
 			t.Fatal(err)
 		}
-		tree, _, err := ep.Elaborate()
+		tree, out, err := ep.Elaborate()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -264,19 +266,29 @@ func TestForwardingRounds(t *testing.T) {
 		if len(code) != 3*rounds+2 || tree.Depth() != 2*rounds+1 {
 			t.Fatalf("%d rounds: %d instructions, depth %d", rounds, len(code), tree.Depth())
 		}
-		pc := 0
-		for i := range rounds {
-			recv := code[pc]
-			yes, no := code[recv.Next], code[recv.No]
-			if recv.Kind != "receive" || yes.Action.Kind != "send" || no.Action.Kind != "send" ||
-				yes.Action.Value != (lang.Value{Type: lang.Bool, Bool: true}) || no.Action.Value != (lang.Value{Type: lang.Bool}) || yes.Next != no.Next {
-				t.Fatalf("round %d: receive %+v, true %+v, false %+v", i, recv, yes, no)
-			}
-			pc = yes.Next
+		checkRelay(t, code, 0, rounds, lang.Value{Type: lang.Unit})
+		if sends := strings.Count(ep.LeanTree(tree), "(.send "); sends != 2*rounds {
+			t.Fatalf("%d rounds: continuation contains %d sends, want %d", rounds, sends, 2*rounds)
 		}
-		if end := code[code[pc].Next]; code[pc].Action.Kind != "close" || end.Kind != "return" || end.Value != (lang.Value{Type: lang.Unit}) {
-			t.Fatal("missing close or Unit return")
+		if cert := lang.BranchCertificate(ep.Program, tree, out, code); !strings.Contains(cert, "ClosedContinuation.closed source") {
+			t.Fatalf("%d rounds: source proof rebuilds the suffix for each reply", rounds)
 		}
+	}
+}
+
+func checkRelay(t *testing.T, code []lang.Instruction, pc, rounds int, want lang.Value) {
+	t.Helper()
+	for i := range rounds {
+		recv := code[pc]
+		yes, no := code[recv.Next], code[recv.No]
+		if recv.Kind != "receive" || yes.Action.Kind != "send" || no.Action.Kind != "send" ||
+			yes.Action.Value != (lang.Value{Type: lang.Bool, Bool: true}) || no.Action.Value != (lang.Value{Type: lang.Bool}) || yes.Next != no.Next {
+			t.Fatalf("round %d: receive %+v, true %+v, false %+v", i, recv, yes, no)
+		}
+		pc = yes.Next
+	}
+	if end := code[code[pc].Next]; code[pc].Action.Kind != "close" || end.Kind != "return" || end.Value != want {
+		t.Fatalf("expected a close and return of %+v, got %+v and %+v", want, code[pc], end)
 	}
 }
 
@@ -286,7 +298,7 @@ func TestForwardingKeepsEarlierVotesAndPhysicalOwners(t *testing.T) {
 	source := "resource buffer a; resource buffer b; session ?Bool.?Bool.!Bool.!Bool." + session + `end;
 recv Bool as first;
 let (left: buffer, right: buffer) = if first { (a, b) } else { (b, a) };
-recv Bool as second; send second; send first;` + actions + "close; release left; release right; return ();"
+recv Bool as second; send second; send first;` + actions + "close; release left; release right; return second;"
 	ep, err := lang.ReadEndpoint("handoff.koto", []byte(source))
 	if err != nil {
 		t.Fatal(err)
@@ -330,7 +342,8 @@ recv Bool as second; send second; send first;` + actions + "close; release left;
 			left = 0
 		}
 		if p.Action.Kind != "close" || p.Next.Action.Kind != "release" || p.Next.Action.Resource != left ||
-			p.Next.Next.Action.Kind != "release" || p.Next.Next.Action.Resource != 1-left || p.Next.Next.Next.Kind != "return" {
+			p.Next.Next.Action.Kind != "release" || p.Next.Next.Action.Resource != 1-left ||
+			p.Next.Next.Next.Kind != "return" || p.Next.Next.Next.Value != (lang.Value{Type: lang.Bool, Bool: second}) {
 			t.Fatalf("votes %02b: wrong close, release order or return", bits)
 		}
 	}
@@ -346,9 +359,18 @@ func previewSource(n int, result string) string {
 	return src.String()
 }
 
-func TestUnusedDefinitionsAtForkLimit(t *testing.T) {
-	const inputs = 16
-	for _, result := range []string{"()", "vote15"} {
+func TestUnusedDefinitions(t *testing.T) {
+	// Eleven votes can be expanded within the fork budget. Sixteen cannot.
+	// Both should need only one copy of each unused vote's continuation.
+	for _, tc := range []struct {
+		inputs int
+		result string
+		shared int
+	}{
+		{11, "()", 11}, {11, "vote10", 10},
+		{16, "()", 16}, {16, "vote15", 15},
+	} {
+		inputs, result := tc.inputs, tc.result
 		ep, err := lang.ReadEndpoint("votes.koto", []byte(previewSource(inputs, result)))
 		if err != nil {
 			t.Fatal(err)
@@ -357,12 +379,15 @@ func TestUnusedDefinitionsAtForkLimit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if tree.NeedsIndexedProof() || strings.Count(ep.LeanResidual(tree), "(.shared ") != tc.shared {
+			t.Fatalf("%d votes returning %s: expected %d shared receives in the proof", inputs, result, tc.shared)
+		}
 		graph := tree.Compact()
 		for _, lastBit := range []bool{false, true} {
 			pc := 0
 			for i := range inputs {
 				row := graph[pc]
-				live := result == "vote15" && i == inputs-1
+				live := result != "()" && i == inputs-1
 				if row.Kind != "receive" || (row.Next != row.No) != live {
 					t.Fatalf("return %s, receive %d: %+v", result, i, row)
 				}
@@ -373,7 +398,7 @@ func TestUnusedDefinitionsAtForkLimit(t *testing.T) {
 			}
 			close := graph[pc]
 			want := lang.Value{Type: lang.Unit}
-			if result == "vote15" {
+			if result != "()" {
 				want = lang.Value{Type: lang.Bool, Bool: !lastBit}
 			}
 			if close.Action.Kind != "close" || graph[close.Next].Kind != "return" || graph[close.Next].Value != want {
@@ -381,12 +406,12 @@ func TestUnusedDefinitionsAtForkLimit(t *testing.T) {
 			}
 		}
 	}
-	source := strings.Replace(previewSource(inputs, "()"), "!x0", "!()", 1)
-	p, err := lang.Parse("bad.koto", strings.NewReader(source))
+	source := strings.Replace(previewSource(16, "()"), "!x0", "!()", 1)
+	p, err := lang.ReadEndpoint("bad.koto", []byte(source))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lang.Check(p); err == nil || !strings.Contains(err.Error(), "requires Bool") {
+	if _, _, err := p.Check(); err == nil || !strings.Contains(err.Error(), "requires Bool") {
 		t.Fatalf("ill-typed unused preview: %v", err)
 	}
 }
@@ -402,7 +427,7 @@ func TestUnusedReceiveContinuations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		code := tree.Compact()
+		code := e.Graph(tree)
 		if len(code) != n+2 || strings.Count(e.LeanResidual(tree), "(.shared ") != n {
 			t.Fatalf("%d receives produced %d rows or an expanded proof", n, len(code))
 		}
@@ -411,14 +436,8 @@ func TestUnusedReceiveContinuations(t *testing.T) {
 				t.Fatalf("receive %d lost a reply or the shared successor", i)
 			}
 		}
-		direct := e.Graph(tree)
-		if n == 3 && len(direct) != 23 || n >= 11 && len(direct) != n+2 {
-			t.Fatalf("%d receives have %d direct addresses", n, len(direct))
-		}
-		for _, g := range [][]lang.Instruction{code, direct} {
-			if _, err := lang.ReadEndpoint("votes.kir", lang.EncodeImage(source, g)); err != nil {
-				t.Fatal(err)
-			}
+		if _, err := lang.ReadEndpoint("votes.kir", lang.EncodeImage(source, code)); err != nil {
+			t.Fatal(err)
 		}
 		// Only the false edge skips a required receive.
 		code[0].No++

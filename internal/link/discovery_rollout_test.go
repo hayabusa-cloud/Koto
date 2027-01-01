@@ -93,7 +93,7 @@ func TestRolloutAgainstOrders(t *testing.T) {
 		for i, a := range gates {
 			for _, b := range gates[i:] {
 				family := []Handoff{a, b}
-				log := rolloutLog{appliedLog: appliedLog{Events: visible}, Plans: family, Commits: []discoveryEvent{}}
+				log := rolloutLog{Events: visible, Plans: family, Commits: []discoveryEvent{}}
 				r, err := q.rollout("home", kinds, batch, log)
 				if err != nil {
 					t.Fatal(err)

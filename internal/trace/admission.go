@@ -5,12 +5,12 @@ package trace
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
+	"maps"
 	"slices"
 	"strings"
 
+	"code.hybscloud.com/koto/internal/jsoninput"
 	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/refine"
 )
@@ -23,7 +23,7 @@ type admissionRoute struct {
 type admissionBinding struct {
 	Resource string           `json:"resource"`
 	Routes   []admissionRoute `json:"routes"`
-	Add      []admissionRoute `json:"add,omitempty"`
+	Add      []admissionRoute `json:"add,omitzero"` // nil for no replacement, [] for a replacement that never borrows
 }
 
 type permissionEvent struct {
@@ -35,8 +35,28 @@ type permissionEvent struct {
 }
 
 type permissionGate struct {
-	sealed, reported bool
-	pins             []Key
+	sealed      bool
+	pins        map[Key]bool
+	firstReport []Key // nil until delivery, empty when the site reports no grants
+}
+
+// Grants are a set. Only the first report's order selects the witness,
+// even if a retransmission reorders or repeats keys.
+func (g *permissionGate) acceptReport(keys []Key) bool {
+	if !g.sealed {
+		return false
+	}
+	reported := make(map[Key]bool, len(keys))
+	for _, q := range keys {
+		reported[q] = true
+	}
+	if !maps.Equal(g.pins, reported) {
+		return false
+	}
+	if g.firstReport == nil {
+		g.firstReport = keys
+	}
+	return true
 }
 
 type obstruction struct {
@@ -83,17 +103,15 @@ func newAdmission(data []byte, in *input, resources map[string]lang.Resource, lo
 	}
 	var binding admissionBinding
 	if data != nil {
-		d := json.NewDecoder(bytes.NewReader(data))
-		d.DisallowUnknownFields()
-		if err := d.Decode(&binding); err != nil {
-			return nil, fmt.Errorf("admission binding: %w", err)
+		if err := jsoninput.ReadNonNull(bytes.NewReader(data), &binding); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrAdmissionBinding, err)
 		}
-		if d.Decode(new(any)) != io.EOF || binding.Routes == nil {
-			return nil, fmt.Errorf("admission binding requires one JSON object with a routes array")
+		if binding.Routes == nil {
+			return nil, fmt.Errorf("%w requires a routes array", ErrAdmissionBinding)
 		}
 		for _, r := range append(slices.Clone(binding.Routes), binding.Add...) {
 			if r.Class == "" || r.All == nil || slices.Contains(r.All, "") {
-				return nil, fmt.Errorf("binding route requires a class and an all array of named sites")
+				return nil, fmt.Errorf("%w route requires a class and an all array of named sites", ErrAdmissionBinding)
 			}
 		}
 	}
@@ -106,14 +124,17 @@ func newAdmission(data []byte, in *input, resources map[string]lang.Resource, lo
 		}
 		if data != nil {
 			if err := issuer.compare(binding); err != nil {
-				return nil, err
+				return nil, fmt.Errorf("%w: %w", ErrAdmissionBinding, err)
 			}
 		}
 		binding = issuer.binding
 	}
 	slot, exists := resources[binding.Resource]
-	if !exists || binding.Routes == nil {
-		return nil, fmt.Errorf("admission binding requires a source resource and a routes array")
+	if !exists {
+		return nil, fmt.Errorf("%w: unknown source resource %q", ErrAdmissionBinding, binding.Resource)
+	}
+	if binding.Routes == nil {
+		return nil, fmt.Errorf("%w requires a routes array", ErrAdmissionBinding)
 	}
 	a := &admission{slot: slot, routes: append(slices.Clone(binding.Routes), binding.Add...), original: len(binding.Routes), requests: in.Requests, eventCount: len(in.Events), issuer: issuer,
 		classIDs: map[string]int{}, siteIDs: map[string]int{}, gates: map[string]*permissionGate{},
@@ -159,7 +180,7 @@ func newAdmission(data []byte, in *input, resources map[string]lang.Resource, lo
 func (a *admission) addGate(site string) {
 	if _, ok := a.siteIDs[site]; !ok {
 		a.siteIDs[site] = len(a.siteIDs)
-		a.gates[site] = &permissionGate{}
+		a.gates[site] = &permissionGate{pins: make(map[Key]bool)}
 	}
 }
 
@@ -233,23 +254,19 @@ func (a *admission) message(m permissionEvent) (string, error) {
 		if g.sealed {
 			return "", fmt.Errorf("site %q has sealed", m.Site)
 		}
-		g.pins = append([]Key{q}, g.pins...)
+		g.pins[q] = true
 	case "forget":
 		if g.sealed || !a.disposed[q] {
 			return "", fmt.Errorf("forget requires an open site and an irrevocable disposition for %v", q)
 		}
-		g.pins = slices.DeleteFunc(g.pins, func(k Key) bool { return k == q })
+		delete(g.pins, q)
 	case "seal":
 		g.sealed = true
 	case "report":
-		if !g.sealed || !subset(m.Keys, g.pins) || !subset(g.pins, m.Keys) {
+		if !g.acceptReport(m.Keys) {
 			return "", fmt.Errorf("report differs from the sealed grants at %q", m.Site)
 		}
 		msg = "(.report " + list(m.Keys, leanKey) + ")"
-		if !g.reported {
-			g.pins = slices.Clone(m.Keys)
-			g.reported = true
-		}
 	case "withdraw":
 		if a.issued[q] {
 			return "", fmt.Errorf("withdrawal follows physical admission of %v", q)
@@ -281,7 +298,7 @@ func subset[T comparable](xs, ys []T) bool {
 func (a *admission) permits(r admissionRoute, q Key, reportedOnly bool) bool {
 	for _, name := range r.All {
 		g := a.gates[name]
-		if (!reportedOnly || g.reported) && !slices.Contains(g.pins, q) {
+		if (!reportedOnly || g.firstReport != nil) && !g.pins[q] {
 			return false
 		}
 	}
@@ -290,11 +307,11 @@ func (a *admission) permits(r admissionRoute, q Key, reportedOnly bool) bool {
 
 func (a *admission) obstacle() *obstruction {
 	for _, r := range a.guards {
-		first := slices.IndexFunc(r.All, func(name string) bool { return a.gates[name].reported })
+		first := slices.IndexFunc(r.All, func(name string) bool { return a.gates[name].firstReport != nil })
 		if first < 0 {
 			return &obstruction{admissionRoute: r}
 		}
-		for _, q := range a.gates[r.All[first]].pins {
+		for _, q := range a.gates[r.All[first]].firstReport {
 			if a.classes[q] == r.Class && !a.learned[q] && a.permits(r, q, true) {
 				return &obstruction{r, &q}
 			}
@@ -317,7 +334,7 @@ func (a *admission) physical(e event, released *lang.Resource) error {
 		a.record("(.physical (.release " + lang.LeanResource(a.slot) + "))")
 		return nil
 	}
-	q := Key{*e.Token, *e.Generation}
+	q := Key{Token: *e.Token, Generation: *e.Generation}
 	switch e.Kind {
 	case "admit":
 		if a.issuer != nil {

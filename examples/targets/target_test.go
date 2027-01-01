@@ -30,6 +30,11 @@ func assertions(rows []row, prefix string) string {
 			offer = rows[pc].offer
 		}
 		fmt.Fprintf(&b, "%sKotoOffer(%d) == %d &&\n", prefix, pc, offer)
+		if valid {
+			// Both flags accept arbitrary nonzero i32 words.
+			fmt.Fprintf(&b, "%sKotoNext(%d,-1,2) == %d &&\n", prefix, pc, rows[pc].yes)
+			fmt.Fprintf(&b, "%sKotoNext(%d,2,0) == %d &&\n", prefix, pc, rows[pc].no)
+		}
 		for committed := range 2 {
 			for received := range 2 {
 				next := -1
@@ -134,7 +139,7 @@ func endpointCertificate(t *testing.T, path string, input []byte) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return lang.TargetCertificate(e, tree, out, e.PortableGraph(tree))
+	return lang.TargetCertificate(e, tree, out, e.Graph(tree))
 }
 
 func TestNativeTargets(t *testing.T) {
@@ -155,6 +160,18 @@ func TestNativeTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	trapSource, err := os.ReadFile(filepath.Join("..", "branching", "trap.koto"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	trap, err := lang.ReadEndpoint("trap.koto", trapSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trapTree, _, err := trap.Elaborate()
+	if err != nil {
+		t.Fatal(err)
+	}
 	keeper, err := os.ReadFile(filepath.Join("..", "penalty-kick", "series", "keeper.koto"))
 	if err != nil {
 		t.Fatal(err)
@@ -162,6 +179,14 @@ func TestNativeTargets(t *testing.T) {
 	role, err := lang.ReadRole("keeper.koto", keeper)
 	if err != nil || role == nil {
 		t.Fatalf("keeper role: %v", err)
+	}
+	gateSource, err := os.ReadFile(filepath.Join("..", "framed", "gate", "gate.koto"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate, err := lang.ReadRole("gate.koto", gateSource)
+	if err != nil || gate == nil || gate.Contract == nil {
+		t.Fatalf("gate service: %v", err)
 	}
 	const unit = "resource fd a; resource buffer b; session !Unit.?Unit.?Bool.end; let stored = b; send (); recv Unit; recv Bool; close; let final = stored; release final; release a; return ();"
 	unitImage := lang.EncodeImage(unit, []lang.Instruction{
@@ -179,8 +204,19 @@ func TestNativeTargets(t *testing.T) {
 		rows  []row
 	}{
 		{"branch", echo, []row{{7, 1, 5}, {5, 2, 2}, {8, 3, 3}, {9, 4, 4}, {2, 4, 4}, {4, 6, 6}, {8, 7, 7}, {9, 8, 8}, {1, 8, 8}}},
+		// The saved receive decides whether the player hit the trap.
+		// The clause sends the opposite answer and the caller closes.
+		{"trap", lang.EncodeImage(trap.Source, trap.Graph(trapTree)), []row{
+			{7, 1, 2}, {7, 6, 3}, {7, 3, 6}, {5, 4, 4}, {8, 5, 5}, {2, 5, 5}, {4, 7, 7}, {8, 8, 8}, {1, 8, 8},
+		}},
 		{"unit", unitImage, []row{{3, 1, 1}, {6, 2, 2}, {7, 3, 3}, {8, 4, 4}, {10, 5, 5}, {9, 6, 6}, {0, 6, 6}}},
 		{"recurring", lang.EncodeImage(role.Source, role.Code), []row{{4, 1, 1}, {7, 2, 0}, {5, 3, 3}, {7, 0, 2}}},
+		// Entries 0 and 4 mean empty and holding a key. A denied pickup
+		// carries the key to 4. A grant always returns to 0.
+		{"gate", lang.EncodeImage(gate.Source, gate.Code), []row{
+			{7, 1, 5}, {7, 2, 3}, {5, 0, 0}, {4, 4, 4}, {7, 8, 11}, {7, 6, 7}, {4, 0, 0},
+			{4, 0, 0}, {7, 9, 10}, {5, 0, 0}, {4, 4, 4}, {7, 12, 13}, {5, 0, 0}, {4, 4, 4},
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -208,7 +244,28 @@ func TestNativeTargets(t *testing.T) {
 	}
 	if slices.Contains(extensions, "wasm") {
 		t.Run("queued-verdict", testQueuedVerdict)
+		t.Run("history", testHistory)
 	}
+}
+
+func installCLI(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	run(t, filepath.Join("..", ".."), "go", "build", "-o", bin, "./cmd/koto")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TMPDIR", t.TempDir())
+}
+
+func testHistory(t *testing.T) {
+	installCLI(t)
+	dir := filepath.Join("..", "branching")
+	out := t.TempDir()
+	old, next := filepath.Join(out, "old.wasm"), filepath.Join(out, "new.wasm")
+	table := filepath.Join(out, "history.json")
+	run(t, dir, "koto", "compile", "-o", old, "vote.koto")
+	run(t, dir, "koto", "compile", "-o", next, "vote-split.kir")
+	run(t, dir, "koto", "relocate", "-history", "-o", table, "vote.koto", "vote-split.kir")
+	run(t, dir, "node", "history.mjs", old, next, table)
 }
 
 func testQueuedVerdict(t *testing.T) {
@@ -226,9 +283,6 @@ send goal; send goal; close; return goal;`)
 	write(t, dir, "round.json", `{"format":"koto/link/1","roles":[
 		{"name":"referee","source":"referee.koto","peers":["keeper",null,"striker",null]},
 		{"name":"striker","source":"left.koto"},{"name":"keeper","source":"away player.koto"}]}`)
-	bin := t.TempDir()
-	run(t, filepath.Join("..", ".."), "go", "build", "-o", bin, "./cmd/koto")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("TMPDIR", t.TempDir())
+	installCLI(t)
 	run(t, dir, "node", "queued-verdict.mjs")
 }

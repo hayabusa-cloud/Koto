@@ -4,6 +4,8 @@
 
 The grammar distinguishes values from computations and local session types from global protocols. It defines effects, constraints, terms, handlers, and the expressions, frames, and contexts used by the runner. Each named policy has one expression form.
 
+To write a file for `koto check`, start with the [executable source grammar](compiler.md#source-language). The grammar here also covers terms used in the metatheory.
+
 A contextual form either constructs a value, eliminates it with a named operation, or exposes an explicit execution boundary. Its ambient data is unrestricted and its focus keeps its original usage. For example, a `View` with a linear handle at its focus still carries the obligation to use that handle exactly once.
 
 Expand auxiliary forms and ordinary abbreviations before typing. For example, `ask[τ]` stands for `perform cove::Ask[τ](())`. A session action has its own typing rule. To elaborate `send[τ] v`, first check that the role can send a `τ` at its current session state. The resulting derivation supplies the transition attached to the operation. [Sugar](#i13--sugar) · [Session typing](typing.md#ii5--sessions)

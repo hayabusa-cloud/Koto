@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"code.hybscloud.com/cove"
+	"code.hybscloud.com/cove/step"
 	"code.hybscloud.com/iox"
 	"code.hybscloud.com/kont"
 	round "code.hybscloud.com/koto/examples/lobby/referee/round"
@@ -70,7 +70,7 @@ type growingTable struct {
 // the value until the referee answers the ballot.
 type reviewBallot struct {
 	report  *sess.Endpoint
-	pending cove.SuspensionView[struct{}, uint64]
+	pending step.View[struct{}, uint64]
 }
 
 // Record each observed operation and pass its answer to the next one.
@@ -120,7 +120,7 @@ func (r *growingTable) issue() error {
 
 func (r *reviewBallot) park(value uint64) error {
 	ballot := kont.Map(kont.Perform(kont.Ask[bool]{}), func(bool) uint64 { return value })
-	_, view := cove.StepWith(struct{}{}, ballot)
+	_, view := step.Start(struct{}{}, ballot)
 	_, pending, err := takt.AdvanceSuspension(ballotAnswer{}, view)
 	if !iox.IsWouldBlock(err) || pending != view {
 		return fmt.Errorf("review changed before the ballot reply")
@@ -134,7 +134,7 @@ func (r *reviewBallot) answer(vote bool) (uint64, error) {
 	if err != nil || next.Suspension != nil {
 		return 0, fmt.Errorf("review ballot did not resume: %v", err)
 	}
-	r.pending = cove.SuspensionView[struct{}, uint64]{}
+	r.pending = step.View[struct{}, uint64]{}
 	return value, nil
 }
 

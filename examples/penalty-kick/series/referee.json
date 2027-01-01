@@ -1,0 +1,9 @@
+{
+  "requests": [],
+  "events": [
+    {"kind": "poll", "progress": 1, "control": "ok", "value": true},
+    {"kind": "poll", "progress": 1, "control": "ok", "value": false},
+    {"kind": "poll", "progress": 1, "control": "ok"},
+    {"kind": "poll", "progress": 1, "control": "ok"}
+  ]
+}

@@ -12,17 +12,22 @@ The host allows these six pairs of turns. Each column describes what one side ca
 
 Every row has two possible answers. Can the sender supply one bit? For Red, its code must distinguish Red from Blue. For Blue, it must distinguish Blue from Scout. For Scout, it must distinguish Red from Scout. Since the sender cannot see which row the receiver has, **it needs three symbols**.
 
+[Derive the message](#derive-the-message) · [Change the rule](#plan-for-a-new-rule) · [Handle a message in flight](#change-the-table-with-a-message-in-flight) · [Run the examples](#run-the-examples)
+
 ## Derive the message
 
-With the [matching CLI and Lean toolchain](../../tooling.md#build), run these commands from the Koto root. The last command rechecks the saved certificate against the manifest and the files it names.
+From the Koto root, use the [matching CLI and Lean toolchain](../../tooling.md#build) to derive the plan. Lean reopens the manifest, each source and its event history, then writes the plan to a [new file](../../tooling.md#inputs-and-outputs). The final command uses `jq` to compare the two plans.
 
 ```sh
-koto handoff -proof Joint.lean examples/ports/testdata/handoff.json > result.json
+work=$(mktemp -d)
+manifest=examples/ports/testdata/handoff.json
+koto handoff -proof "$work/Joint.lean" "$manifest" > "$work/result.json"
 lake build Proof
-lake env lean -DwarningAsError=true --run Joint.lean examples/ports/testdata/handoff.json plan.json
+lake env lean -DwarningAsError=true --run "$work/Joint.lean" "$manifest" "$work/plan.json"
+jq -e --slurpfile replay "$work/plan.json" '.plan == $replay[0]' "$work/result.json"
 ```
 
-`plan.json` contains the `plan` object from `result.json`. The CLI also reports the manifest digest and proof identity. The [kernel check](testdata/Triangle.lean) proves that two symbols cannot work and that the three-symbol solution delivers the right answer from both local machines.
+Expect `true`. Lean has reproduced the `plan` object from `result.json` in `plan.json`. The CLI also reports the manifest digest and proof identity. The [kernel check](testdata/Triangle.lean) proves that two symbols cannot work and that the three-symbol solution delivers the right answer from both local machines.
 
 ## Describe the cut
 
@@ -38,7 +43,9 @@ A port may expose three views. Each is a list of distinct live request keys, wit
 | `known` | Receiver before the message | First move |
 | `target` | Receiver after the message | First move and ready bit |
 
-Omit a field to hide the port from that view. Use `[]` to observe what the port can do before any further final completion. Permitting the two board completions exposes the move. Permitting the clock completion as well exposes the ready bit. The labels distinguish future offers and refusals under all permitted interleavings. A prediction never settles a request.
+Omit a field to hide the port from that view. Use `[]` to observe what the port can do before any further final completion. Koto rejects `null` anywhere in the manifest.
+
+Permitting the two board completions exposes the move. Permitting the clock completion as well exposes the ready bit. The labels distinguish future offers and refusals under all permitted interleavings. A prediction never settles a request.
 
 The host lists every possible fresh turn in `turns`. Koto checks that the recorded tuple occurs there, rejects repeated fresh tuples and replays each local alternative at the same calls, retries, moves and loan ledger. The same local input may occur in several rows. The host must justify the correlations between ports. If a change makes another combination possible, include it before relying on the plan.
 
@@ -153,9 +160,11 @@ Koto includes each possible message index once, in catalog order. Use this list 
 
 The host supplies a complete send history in order at the cut. Each retirement must guarantee that the corresponding occurrence can never arrive again. Omit a retirement if the transport gives no such guarantee. The resulting plan covers the extra possibilities. A local completion, timeout or buffer release alone cannot establish retirement.
 
-The [matcher](../../internal/trace/receipts/receipts.go) keeps sends and reports in order for each message class. For a report at position $r$, only sends before $r$ qualify. From a send at position $s$, only reports after $s$ can free a different send. These two scans use space proportional to the catalog, the events and the number of class entries in the reports. A long run of identical replies can have many more eligible pairs. [Measure the matcher](../../validation.md#receipt-matching-at-a-handoff)
+The [matcher](../../internal/trace/receipts/receipts.go) keeps sends in order for each message class. It checks the first unused send in each class named by a report. If none precedes the report, an earlier report may have to move. Suppose the host sent A and B. The first report permits either message and takes A. A second report permits only A. Moving the first report to B lets both reports stand, provided B was already in flight when the first report arrived.
 
-The [certificate](../../Proof/PortReceipts.lean) matches each report to a distinct earlier send. Starting with unmatched sends, it follows every alternative assignment that can free another send. Lean checks that this process has reached every possible survivor and that the [decoder inputs](../../Proof/PortTransfer.lean) carry their original turns and numbers. [One pair per report](../../Proof/PortReceiptReplay.lean) suffices for every consistent history. Only the tables are needed during delivery.
+One assignment alone can hide a possible survivor. Starting from each unused send, the matcher looks for later reports that could take it and follows the sends they would free. Both searches together use space proportional to the catalog, the events and the number of class entries in the reports. [Measure the matcher](../../validation.md#receipt-matching-at-a-handoff)
+
+The [certificate](../../Proof/PortReceipts.lean) matches each report to a distinct earlier send. Lean checks that the search reached exactly the possible survivors and that the [decoder inputs](../../Proof/PortTransfer.lean) carry their original turns and numbers. [One pair per report](../../Proof/PortReceiptReplay.lean) suffices for every consistent history. Only the tables are needed during delivery.
 
 ## Follow replies after the cut
 

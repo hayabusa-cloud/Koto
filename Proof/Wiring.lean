@@ -6,11 +6,11 @@ namespace Koto.Wiring
 
 open Sequence (Session Ty)
 
-structure Slot where
+structure Slot (α : Type := Ty) where
   role : Nat
   action : Nat
   sending : Bool
-  payload : Ty
+  payload : α
   hint : Option Nat
   peer : Nat
   rank : Nat
@@ -26,25 +26,27 @@ def slots (role : Nat) (action : Nat) :
     return ⟨role, action, false, t, h, p, k⟩ :: (← slots role (action + 1) s hs ps ks)
   | _, _, _, _ => none
 
-def compatible (s r : Slot) : Bool :=
-  s.sending && !r.sending && s.role != r.role && s.payload == r.payload &&
+variable {α : Type}
+
+def compatible [DecidableEq α] (s r : Slot α) : Bool :=
+  s.sending && !r.sending && s.role != r.role && decide (s.payload = r.payload) &&
     s.hint.all (· == r.role) && r.hint.all (· == s.role)
 
-abbrev Edge := Slot × Slot
+abbrev Edge (α : Type := Ty) := Slot α × Slot α
 
-abbrev Matching (tx rx : List Slot) (es : List Edge) : Prop :=
+abbrev Matching [DecidableEq α] (tx rx : List (Slot α)) (es : List (Edge α)) : Prop :=
   (es.map Prod.fst).Perm tx ∧ (es.map Prod.snd).Perm rx ∧
     ∀ e ∈ es, compatible e.1 e.2 = true
 
-abbrev Agrees (s r : Slot) : Prop := s.peer = r.role ∧ r.peer = s.role
+abbrev Agrees (s r : Slot α) : Prop := s.peer = r.role ∧ r.peer = s.role
 
-abbrev Ranked (tx rx : List Slot) : Prop :=
+abbrev Ranked [DecidableEq α] (tx rx : List (Slot α)) : Prop :=
   ∀ s ∈ tx, ∀ r ∈ rx, compatible s r = true →
     s.rank ≤ r.rank ∧ (s.rank = r.rank → Agrees s r)
 
-def total (ss : List Slot) : Nat := (ss.map Slot.rank).sum
+def total (ss : List (Slot α)) : Nat := (ss.map Slot.rank).sum
 
-private theorem sum_le {es : List Edge}
+private theorem sum_le {es : List (Edge α)}
     (le : ∀ e ∈ es, e.1.rank ≤ e.2.rank) :
     total (es.map Prod.fst) ≤ total (es.map Prod.snd) := by
   induction es with
@@ -52,7 +54,7 @@ private theorem sum_le {es : List Edge}
   | cons e es ih =>
     exact Nat.add_le_add (le e (by simp)) (ih (fun p hp => le p (by simp [hp])))
 
-private theorem tight {es : List Edge}
+private theorem tight {es : List (Edge α)}
     (le : ∀ e ∈ es, e.1.rank ≤ e.2.rank)
     (eq : total (es.map Prod.fst) = total (es.map Prod.snd)) :
     ∀ e ∈ es, e.1.rank = e.2.rank := by
@@ -70,8 +72,8 @@ private theorem tight {es : List Edge}
 
 /-- A complete matching uses the entire rank sum on each side. Consequently
     every edge is tight, and the local equal-rank checks determine both peers. -/
-theorem forced {tx rx : List Slot} (balance : total tx = total rx) (ranked : Ranked tx rx)
-    {es : List Edge} (m : Matching tx rx es) : ∀ e ∈ es, Agrees e.1 e.2 := by
+theorem forced [DecidableEq α] {tx rx : List (Slot α)} (balance : total tx = total rx) (ranked : Ranked tx rx)
+    {es : List (Edge α)} (m : Matching tx rx es) : ∀ e ∈ es, Agrees e.1 e.2 := by
   obtain ⟨sendPerm, recvPerm, valid⟩ := m
   have bounds e (he : e ∈ es) :=
     ranked e.1 (sendPerm.mem_iff.mp (List.mem_map_of_mem he))

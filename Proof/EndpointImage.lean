@@ -1,5 +1,5 @@
 import Proof.Branch
-import Lean.Data.Json
+import Proof.ReplayJSON
 
 namespace Koto.EndpointImage
 open Sequence Branch Lean
@@ -46,12 +46,14 @@ def checkSource (witness : ByteArray) (path : String) : IO Unit := do
   unless (← IO.FS.readBinFile path) == witness do
     throw <| IO.userError "source file differs from the proved endpoint source"
 
+def parse (text : String) : Except String Json := ReplayJSON.parse text
+
 def replay (witness : ByteArray) (g : Code) (args : List String) : IO UInt32 := do
   let (path, source?) ← match args with
     | [path] => pure (path, none)
     | [path, source] => pure (path, some source)
     | _ => throw <| IO.userError "supply a .kir image and optionally its .koto source"
-  let input ← IO.ofExcept (Json.parse (← IO.FS.readFile path))
+  let input ← IO.ofExcept (parse (← IO.FS.readFile path))
   unless matchesImage witness g input do
     throw <| IO.userError "IR image differs from the proved source or control graph"
   if let some source := source? then

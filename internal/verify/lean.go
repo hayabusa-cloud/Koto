@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"strings"
 
 	"code.hybscloud.com/koto"
+	"code.hybscloud.com/koto/internal/paths"
 	"code.hybscloud.com/koto/internal/process"
 )
 
@@ -59,68 +59,104 @@ func Identity(certificate string) (Evidence, error) {
 }
 
 func Check(ctx context.Context, certificate string) (Evidence, error) {
-	return CheckImage(ctx, certificate, nil)
+	return Main.replay(ctx, certificate, nil)
 }
 
 // CheckImage additionally runs the certificate's Lean reader on the supplied file.
 func CheckImage(ctx context.Context, certificate string, image []byte) (Evidence, error) {
-	return replay(ctx, certificate, image, nil, nil)
+	return Main.CheckImage(ctx, certificate, image)
+}
+
+// A revision is imported beside its reference. Only the temporary executable
+// can introduce a second main. The saved certificate remains an importable
+// library, and its digest covers precisely the bytes given to the client.
+type Entry uint8
+
+const (
+	Main Entry = iota
+	Revision
+)
+
+func (entry Entry) CheckImage(ctx context.Context, certificate string, image []byte) (Evidence, error) {
+	if image == nil {
+		return Check(ctx, certificate)
+	}
+	return entry.replay(ctx, certificate, nil, image)
 }
 
 // RenderRetryPolicy reopens the proposed policy and any portable endpoint image,
 // then reads the decision computed at the certified cut.
 func RenderRetryPolicy(ctx context.Context, certificate string, image, policy []byte) ([]byte, Evidence, error) {
-	target := renderedTarget{filename: "decision.json"}
-	evidence, err := replay(ctx, certificate, image, policy, &target)
-	return target.data, evidence, err
+	if image == nil {
+		return Main.render(ctx, certificate, "decision.json", policy)
+	}
+	return Main.render(ctx, certificate, "decision.json", image, policy)
+}
+
+// RenderEdit checks the proposed continuation against the source checkpoint.
+// Supply the image first and a simultaneous retry policy last, when present.
+func RenderEdit(ctx context.Context, certificate string, image, edit, policy []byte) ([]byte, Evidence, error) {
+	var inputs [][]byte
+	if image != nil {
+		inputs = append(inputs, image)
+	}
+	inputs = append(inputs, edit)
+	if policy != nil {
+		inputs = append(inputs, policy)
+	}
+	return Main.render(ctx, certificate, "decision.json", inputs...)
 }
 
 // RenderUpdates binds the finite population to the protocol and its history.
 func RenderUpdates(ctx context.Context, certificate string, input, history, policy []byte) ([]byte, Evidence, error) {
-	target := renderedTarget{filename: "updates.json", thirdInput: policy}
-	evidence, err := replay(ctx, certificate, input, history, &target)
-	return target.data, evidence, err
+	return Main.render(ctx, certificate, "updates.json", input, history, policy)
 }
 
 // CheckImageSource also supplies the original source bytes to the Lean image reader.
 func CheckImageSource(ctx context.Context, certificate string, image, source []byte) (Evidence, error) {
-	return replay(ctx, certificate, image, source, nil)
+	return Main.replay(ctx, certificate, nil, image, source)
 }
 
 // CheckReplacement independently reads both endpoint inputs in one Lean replay.
 func CheckReplacement(ctx context.Context, certificate string, oldInput, newInput []byte) (Evidence, error) {
-	return replay(ctx, certificate, oldInput, newInput, nil)
+	return Main.replay(ctx, certificate, nil, oldInput, newInput)
 }
 
-// RenderRelocationTable checks both sources in Lean before reading the
+// RenderRelocationTable checks every operand in order in Lean before reading the
 // endpoint relocation table or the handoff requirements for a role change.
-func RenderRelocationTable(ctx context.Context, certificate string, oldInput, newInput []byte) ([]byte, error) {
-	target := renderedTarget{filename: "resume.json"}
-	_, err := replay(ctx, certificate, oldInput, newInput, &target)
-	return target.data, err
+func RenderRelocationTable(ctx context.Context, certificate string, inputs ...[]byte) ([]byte, error) {
+	data, _, err := Main.render(ctx, certificate, "resume.json", inputs...)
+	return data, err
+}
+
+// VerifyServiceChange binds both endpoints to the same reference source.
+// Lean writes the table unless the proof selects a single instruction.
+func VerifyServiceChange(ctx context.Context, certificate string, oldInput, newInput, reference []byte, single bool) ([]byte, error) {
+	if single {
+		_, err := Main.replay(ctx, certificate, nil, oldInput, newInput, reference)
+		return nil, err
+	}
+	return RenderRelocationTable(ctx, certificate, oldInput, newInput, reference)
 }
 
 // RenderUtilityBindings checks the captured source and WebAssembly bytes before
 // reading the inferred callback names in the module's import order.
 func RenderUtilityBindings(ctx context.Context, certificate string, source, wasm []byte) ([]byte, error) {
-	target := renderedTarget{filename: "bindings.json"}
-	_, err := replay(ctx, certificate, source, wasm, &target)
-	return target.data, err
+	data, _, err := Main.render(ctx, certificate, "bindings.json", source, wasm)
+	return data, err
 }
 
 // RenderRouteBindings replays the original role body, route policy and
 // module before returning the import offsets and reachable site schedules.
 func RenderRouteBindings(ctx context.Context, certificate string, source, routes, wasm []byte) ([]byte, error) {
-	target := renderedTarget{filename: "installation.json", thirdInput: wasm}
-	_, err := replay(ctx, certificate, source, routes, &target)
-	return target.data, err
+	data, _, err := Main.render(ctx, certificate, "installation.json", source, routes, wasm)
+	return data, err
 }
 
 // RenderRouteTransfer replays the source followed by the old and new policies.
 func RenderRouteTransfer(ctx context.Context, certificate string, source, previous, routes []byte) ([]byte, error) {
-	target := renderedTarget{filename: "transfer.json", thirdInput: routes}
-	_, err := replay(ctx, certificate, source, previous, &target)
-	return target.data, err
+	data, _, err := Main.render(ctx, certificate, "transfer.json", source, previous, routes)
+	return data, err
 }
 
 // CheckPortLink reopens the manifest, each protocol and any reported cut in Lean.
@@ -144,11 +180,11 @@ func RenderClient(ctx context.Context, certificate, manifest, ext string) ([]byt
 
 // CheckBackend checks the actual Go bytes and reopens every linked source.
 func CheckBackend(ctx context.Context, certificate, manifest string, code []byte) (Evidence, error) {
-	path, err := filepath.Abs(manifest)
+	path, err := paths.Absolute(manifest)
 	if err != nil {
 		return Evidence{}, err
 	}
-	return replay(ctx, certificate, code, nil, &renderedTarget{externalInputs: []string{path}})
+	return Main.replay(ctx, certificate, &renderedTarget{externalInputs: []string{path}}, code)
 }
 
 // RenderTransport returns the residual computed by Lean from the linked calls.
@@ -181,55 +217,49 @@ func RenderHandoff(ctx context.Context, certificate, manifest string) ([]byte, E
 	return replayLink(ctx, certificate, "handoff.json", manifest)
 }
 
-func replayLink(ctx context.Context, certificate, filename string, paths ...string) ([]byte, Evidence, error) {
+func replayLink(ctx context.Context, certificate, filename string, inputs ...string) ([]byte, Evidence, error) {
 	target := renderedTarget{filename: filename}
-	for _, path := range paths {
-		abs, err := filepath.Abs(path)
+	for _, path := range inputs {
+		abs, err := paths.Absolute(path)
 		if err != nil {
 			return nil, Evidence{}, err
 		}
 		target.externalInputs = append(target.externalInputs, abs)
 	}
-	evidence, err := replay(ctx, certificate, nil, nil, &target)
+	evidence, err := Main.replay(ctx, certificate, &target)
 	return target.data, evidence, err
 }
 
 // RenderSpecialization obtains the checked expression and its source call count.
 func RenderSpecialization(ctx context.Context, certificate string, image []byte) ([]byte, error) {
-	target := renderedTarget{filename: "expression.json"}
-	_, err := replay(ctx, certificate, image, nil, &target)
-	return target.data, err
+	data, _, err := Main.render(ctx, certificate, "expression.json", image)
+	return data, err
 }
 
 // RenderPoolPlan obtains the local instructions from the checked role slots.
 func RenderPoolPlan(ctx context.Context, certificate string) ([]byte, Evidence, error) {
-	target := renderedTarget{filename: "plan.json"}
-	evidence, err := replay(ctx, certificate, nil, nil, &target)
-	return target.data, evidence, err
+	return Main.render(ctx, certificate, "plan.json")
 }
 
 // RenderExclusion runs the checked issuer calculation on its embedded layout.
 func RenderExclusion(ctx context.Context, certificate string) ([]byte, error) {
-	target := renderedTarget{filename: "exclusion.json"}
-	_, err := replay(ctx, certificate, nil, nil, &target)
-	return target.data, err
+	data, _, err := Main.render(ctx, certificate, "exclusion.json")
+	return data, err
 }
 
 type renderedTarget struct {
 	filename       string
 	data           []byte
 	externalInputs []string
-	thirdInput     []byte
 }
 
 // RenderTarget checks the source or pair of sources in order before emission.
-func RenderTarget(ctx context.Context, certificate string, first, second []byte, ext string) ([]byte, error) {
+func (entry Entry) RenderTarget(ctx context.Context, certificate string, sources [][]byte, ext string) ([]byte, error) {
 	if err := targetExtension(ext); err != nil {
 		return nil, err
 	}
-	target := renderedTarget{filename: "endpoint" + ext}
-	_, err := replay(ctx, certificate, first, second, &target)
-	return target.data, err
+	data, _, err := entry.render(ctx, certificate, "endpoint"+ext, sources...)
+	return data, err
 }
 
 func targetExtension(ext string) error {
@@ -240,7 +270,15 @@ func targetExtension(ext string) error {
 	return fmt.Errorf("target output requires .go, .hpp, .cs, .ts or .wasm")
 }
 
-func replay(ctx context.Context, certificate string, image, secondInput []byte, target *renderedTarget) (Evidence, error) {
+func (entry Entry) render(ctx context.Context, certificate, filename string, inputs ...[]byte) ([]byte, Evidence, error) {
+	target := renderedTarget{filename: filename}
+	evidence, err := entry.replay(ctx, certificate, &target, inputs...)
+	return target.data, evidence, err
+}
+
+// Each supplied file occupies one argument, even when empty. Linked paths
+// follow the captured bytes. The output path, when present, comes last.
+func (entry Entry) replay(ctx context.Context, certificate string, target *renderedTarget, files ...[]byte) (Evidence, error) {
 	evidence, err := Identity(certificate)
 	if err != nil {
 		return evidence, err
@@ -248,7 +286,7 @@ func replay(ctx context.Context, certificate string, image, secondInput []byte, 
 	if err := installedToolchain(ctx, evidence.Toolchain); err != nil {
 		return evidence, err
 	}
-	dir, err := os.MkdirTemp("", "koto-proof-")
+	dir, err := paths.MkdirTemp("koto-proof-")
 	if err != nil {
 		return evidence, err
 	}
@@ -281,7 +319,7 @@ func replay(ctx context.Context, certificate string, image, secondInput []byte, 
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if err := cmd.Run(); err != nil {
 			detail := strings.TrimSpace(stderr.String() + "\n" + stdout.String())
-			return fmt.Errorf("Lean validation: %w\n%s", preserveContextError(ctx, err), detail)
+			return fmt.Errorf("Lean validation: %w\n%s", process.WithContextError(ctx, err), detail)
 		}
 		if bytes.Contains(stdout.Bytes(), []byte("sorryAx")) || bytes.Contains(stderr.Bytes(), []byte("sorryAx")) {
 			return fmt.Errorf("Lean validation admitted sorryAx")
@@ -291,30 +329,22 @@ func replay(ctx context.Context, certificate string, image, secondInput []byte, 
 	if err := run("", "build"); err != nil {
 		return evidence, err
 	}
-	if image != nil || target != nil {
+	if len(files) != 0 || target != nil {
+		if entry == Revision {
+			certificate += "\ndef main := Candidate.replay\n"
+		}
 		if err := os.WriteFile(filepath.Join(dir, "Image.lean"), []byte(certificate), 0600); err != nil {
 			return evidence, err
 		}
 		args := []string{"env", "lean", "-DwarningAsError=true", "--run", "Image.lean"}
-		if image != nil {
-			if err := os.WriteFile(filepath.Join(dir, "input.kir"), image, 0600); err != nil {
+		for i, input := range files {
+			name := fmt.Sprintf("input-%d", i)
+			if err := os.WriteFile(filepath.Join(dir, name), input, 0600); err != nil {
 				return evidence, err
 			}
-			args = append(args, "input.kir")
-		}
-		if secondInput != nil {
-			if err := os.WriteFile(filepath.Join(dir, "second.input"), secondInput, 0600); err != nil {
-				return evidence, err
-			}
-			args = append(args, "second.input")
+			args = append(args, name)
 		}
 		if target != nil {
-			if target.thirdInput != nil {
-				if err := os.WriteFile(filepath.Join(dir, "third.input"), target.thirdInput, 0600); err != nil {
-					return evidence, err
-				}
-				args = append(args, "third.input")
-			}
 			args = append(args, target.externalInputs...)
 			if target.filename != "" {
 				args = append(args, target.filename)
@@ -331,13 +361,6 @@ func replay(ctx context.Context, certificate string, image, secondInput []byte, 
 		return evidence, err
 	}
 	return evidence, nil
-}
-
-func preserveContextError(ctx context.Context, err error) error {
-	if cause := ctx.Err(); cause != nil && !errors.Is(err, cause) {
-		return fmt.Errorf("%w (%w)", cause, err)
-	}
-	return err
 }
 
 // InspectToolchain runs only version queries for the installed, embedded pin.
@@ -357,7 +380,7 @@ func InspectToolchain(ctx context.Context) (string, error) {
 		cmd.Env = leanEnvironment()
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			return "", fmt.Errorf("inspect pinned %s: %w\n%s", tool, preserveContextError(ctx, err), output)
+			return "", fmt.Errorf("inspect pinned %s: %w\n%s", tool, process.WithContextError(ctx, err), output)
 		}
 		versions = append(versions, strings.TrimSpace(string(output)))
 	}
@@ -368,7 +391,7 @@ func installedToolchain(ctx context.Context, selector string) error {
 	cmd := process.Command(ctx, "elan", "toolchain", "list")
 	installed, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("inspect installed Lean toolchains: %w", preserveContextError(ctx, err))
+		return fmt.Errorf("inspect installed Lean toolchains: %w", process.WithContextError(ctx, err))
 	}
 	for line := range strings.SplitSeq(string(installed), "\n") {
 		fields := strings.Fields(line)

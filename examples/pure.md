@@ -1,22 +1,45 @@
 # Specializing a pure utility
 
-The [example](identity.kir) represents `Λα. fix (λself. λx:α. (λy:α. y) x)`. On an already evaluated argument it enters the recursive function once, calls the inner identity once and returns the original argument. Invoke the ordinary command from the repository root.
+A lobby prepares a callback when a room opens and calls it each time a player joins. Koto can tell you which calls the compiler can remove, whether the work fits a fixed budget and how much each new player adds.
 
-```bash
-GOWORK=off go run ./cmd/koto specialize -fuel 3 -o result.json examples/identity.kir
-GOWORK=off go run ./cmd/koto specialize -check -fuel 3 -o result.json - < examples/identity.kir
+| Question | Command | What the result counts |
+| --- | --- | --- |
+| [Can I replace a call with a direct read?](#specialize-an-identity-function) | `koto specialize` | Calls removed from one application |
+| [Will the body finish within the allowance for every input?](#a-budget-for-every-callback) | `koto specialize -budget` | Worker ticks, including the return |
+| [What does each additional player cost?](#reusing-a-callback) | `koto specialize -profile` | Calls at setup and per use |
+
+Run the commands from the repository root with the [matching CLI and Lean toolchain](../tooling.md#build). Each example writes its files to a temporary directory. Keep the example and its replay in the same shell.
+
+For utilities that call named roles, see [call order](#callable-roles), [recurring calls](#recurring-calls), [native code](#native-calls) and [binding an existing module](#binding-an-existing-module).
+
+## Specialize an identity function
+
+The [identity utility](identity.kir) passes its argument through two functions. Its source is `Λα. fix (λself. λx:α. (λy:α. y) x)`. The outer function calls the inner identity once. If the argument is already a value, Koto can replace both calls with a direct read.
+
+```sh
+out=$(mktemp -d)
+koto specialize -fuel 3 -o "$out/result.json" examples/identity.kir
+cat "$out/result.json"
 ```
 
-The result is `{"calls_removed":2,"term":0}`. Term `0` reads the supplied value in the first environment slot. The original program also needs one source step to instantiate its type abstraction, so a step allowance of two is insufficient. An exhausted allowance leaves termination open. A consumer observing individual call events must retain the original program.
+```json
+{"calls_removed":2,"term":0}
+```
 
-The second command reads the same utility from standard input. When piping generated IR into `koto specialize`, keep the original bytes, including whitespace, for later proof replay.
+Term `0` reads the supplied value from the first environment slot. The three steps in `-fuel 3` cover one type instantiation and two function calls. A consumer that observes individual call events must keep the original program.
 
-The companion `result.json.proof.lean` names the original program and proves the returned-value and cost statement for every already evaluated source value, including an open owned input. To replay with the pinned Lean project, build the proof library and run the companion against the saved input. The reader checks both the input bytes and their decoded syntax.
+The companion `result.json.proof.lean` proves the result and call count for every already evaluated argument, including an owned value supplied by a caller. Keep the source bytes, including whitespace. Here `-check` compares both saved files with a fresh result derived from standard input.
 
-```bash
+```sh
+koto specialize -check -fuel 3 -o "$out/result.json" - < examples/identity.kir
+```
+
+You can also replay the companion directly with Lean. It checks the source bytes and the decoded syntax, then computes the report again.
+
+```sh
 lake build
-lake env lean -DwarningAsError=true --run result.json.proof.lean examples/identity.kir replay.json
-cmp result.json replay.json
+lake env lean -DwarningAsError=true --run "$out/result.json.proof.lean" examples/identity.kir "$out/replay.json"
+cmp "$out/result.json" "$out/replay.json"
 ```
 
 ## Pure IR
@@ -29,16 +52,61 @@ The document is `["koto/pure/1", term]`. Term and type variables have separate z
 | Term | An index, `"()"`, `["lam", argumentType, body]`, `["app", function, argument]`, `["tabs", body]`, `["inst", function, type]` |
 | Recursive function | `["rec", argumentType, resultType, body]`. Inside the body, term index 0 is the argument and 1 is the recursive function. |
 
-The command accepts a closed utility of type `∀α. α → α` when its fixed elaboration passes the ownership check and its symbolic application returns within the supplied allowance. For example, `["tabs",["lam",0,0]]` returns in one call. The well-typed recursive utility `["tabs",["rec",0,0,["app",1,0]]]` repeats the same call forever. [Derivations and rejection witnesses](../Proof/UsageExamples.lean) · [Formal scope](../correspondence.md#owned-arguments-and-pure-utility-specialization)
+For identity specialization and `-profile`, the utility must be a closed function of type `∀α. α → α`. Koto checks ownership and tries to return the supplied input within the step allowance. Running out of steps leaves termination undecided. For example, `["tabs",["lam",0,0]]` returns in one call. The well-typed recursive utility `["tabs",["rec",0,0,["app",1,0]]]` repeats the same call forever. [Derivations and rejection witnesses](../Proof/UsageExamples.lean) · [Formal scope](../correspondence.md#owned-arguments-and-pure-utility-specialization)
+
+## A budget for every callback
+
+Suppose the lobby receives a callback of type `∀α. α → α`. It can prepare the callback for use at `Unit` before the first player joins. Can it promise to finish that preparation in two ticks, regardless of which callback arrives?
+
+The [preparation function](callback-budget.kir) takes the callback as its only argument. In the body, `["inst", 0, "Unit"]` selects the callback at index 0 and instantiates its type. The result is a function of type `Unit → Unit`.
+
+```json
+["koto/pure/1", ["lam", ["all", ["arr", 0, 0]], ["inst", 0, "Unit"]]]
+```
+
+```sh
+out=$(mktemp -d)
+koto specialize -budget -fuel 2 -o "$out/prepare.json" examples/callback-budget.kir
+```
+
+```json
+{"budget":2,"inputs":1,"status":"fits","ticks":2}
+```
+
+One tick instantiates the type. The next returns the function. Every admissible callback takes exactly those two ticks, even one that loops when called.
+
+Here `inputs: 1` counts the single outer `lam` binder. Koto assumes the worker already has a value for each leading `lam`. If the expression starts with `tabs`, as in the [identity utility](identity.kir), `inputs` is zero. Returning the type abstraction takes one tick. Instantiating and calling it costs additional steps.
+
+Now add `app` to call the prepared function on `()` and give the worker eight ticks.
+
+```sh
+printf '%s\n' '["koto/pure/1",["lam",["all",["arr",0,0]],["app",["inst",0,"Unit"],"()"]]]' |
+  koto specialize -budget -fuel 8 -o "$out/invoke.json" -
+```
+
+```json
+{"budget":8,"inputs":1,"status":"exceeded"}
+```
+
+An identity callback would finish in three ticks. A callback that recurses on the same argument exhausts every finite allowance. Both have the required type. In general, `exceeded` means at least one legal input needs more ticks than the budget allows. That input may still finish later.
+
+**Read `status` before scheduling the work.** Both verdicts exit successfully. Koto prints the same JSON it saves beside the proof. With `-check`, it prints the verdict only after matching the saved report and proof byte for byte.
+
+```sh
+koto specialize -budget -check -fuel 2 -o "$out/prepare.json" examples/callback-budget.kir
+```
+
+The [budget theorem](../correspondence.md#one-test-for-all-pure-inputs) explains why one trial covers every input and when a host can prove a tighter bound.
 
 ## Reusing a callback
 
-Suppose a lobby obtains a callback when a room opens and reuses it for each player. Both examples below take two calls to obtain the callback and apply it once. The difference shows up when the room has zero players or admits a second player.
+Once the lobby has chosen a callback, `-profile` separates the calls it makes when the room opens from the calls it makes for each new player. The [first utility](identity.kir) and the [second](identity-setup.kir) both take two calls for a room with one player. The difference shows up when the room stays empty or a second player joins.
 
 ```sh
-koto specialize -profile -fuel 3 -o per-use.json examples/identity.kir
-koto specialize -profile -fuel 3 -o at-setup.json examples/identity-setup.kir
-koto specialize -check -profile -fuel 3 -o at-setup.json examples/identity-setup.kir
+out=$(mktemp -d)
+koto specialize -profile -fuel 3 -o "$out/per-use.json" examples/identity.kir
+koto specialize -profile -fuel 3 -o "$out/at-setup.json" examples/identity-setup.kir
+koto specialize -check -profile -fuel 3 -o "$out/at-setup.json" examples/identity-setup.kir
 ```
 
 | Utility | Setup | Per call | No players | One player | Two players |
@@ -52,11 +120,15 @@ The JSON fields `setup` and `per_call` count ordinary and recursive function cal
 
 A role body uses the same term grammar in `["koto/roles/1", names, body]`. Its innermost free variable, index 0, holds the owned input of opaque type `α`. Index `i+1` refers to the role at position `i` in `names`, with type `α → α`. Local binders shift these indices normally. Multiple positions may name the same role. The result must have type `α`.
 
+Koto compares names after decoding JSON escapes, so `"score"` and `"\u0073core"` share a callback. In role bodies and route policies, both the compiler and the standalone Lean reader reject malformed UTF-8 and unpaired surrogate escapes. A literal `U+FFFD` remains a valid character in a name.
+
 The [role example](roles.kir) declares `award`, `score`, and `spectate`. The body computes its award function through a higher-order identity. It passes the owned input to `score`, then passes the returned value to `award`.
 
 ```bash
-GOWORK=off go run ./cmd/koto specialize -fuel 3 -o result.json examples/roles.kir
-GOWORK=off go run ./cmd/koto specialize -prefix -fuel 2 -o prefix.json examples/roles.kir
+out=$(mktemp -d)
+koto specialize -fuel 3 -o "$out/result.json" examples/roles.kir
+koto specialize -prefix -fuel 2 -o "$out/prefix.json" examples/roles.kir
+cat "$out/result.json"
 ```
 
 The complete result is `{"calls_removed":1,"protocol":["score","award"],"term":["app",1,["app",2,0]]}`. Calling the supplied roles incurs their actual costs. The direct expression removes the local identity call. The role names remain meaningful if the host later binds both positions to the same callback.
@@ -70,9 +142,11 @@ After the `score` answer, a replacement host can finish this body using only `aw
 A referee makes three requests each round. One room asks for two camera views and a score. Another room might ask for the score first. Both can use the same [role body](lobby/referee/reviews.kir). In ordinary function notation it reads `review(x) = award(review(third(second(first(x)))))`. Each round adds a pending award, so the whole expression never repeats. The next call to `review` always comes first.
 
 ```sh
+out=$(mktemp -d)
 src=examples/lobby/referee/reviews.kir
-koto specialize -cycle -fuel 4 -o reviews.json "$src"
-koto specialize -cycle -fuel 4 -check -o reviews.json "$src"
+koto specialize -cycle -fuel 4 -o "$out/reviews.json" "$src"
+koto specialize -cycle -fuel 4 -check -o "$out/reviews.json" "$src"
+cat "$out/reviews.json"
 ```
 
 ```json
@@ -84,20 +158,22 @@ The stem runs once. Each lap runs the period on the preceding result. Here one l
 To compile one lap, select the period. For a program with initial work, also compile `-block stem`. Each block uses the [native calling convention](#native-calls) and numbers its own callbacks in order of first use.
 
 ```sh
-koto target -block period -fuel 4 -o review.wasm "$src"
-koto target -block period -fuel 4 -bind review.wasm -o imports.json "$src"
+koto compile -block period -fuel 4 -o "$out/review.wasm" "$src"
+koto compile -block period -fuel 4 -bind "$out/review.wasm" -o "$out/imports.json" "$src"
 ```
 
 The binding table is `["first","second","third"]`. Bind both `first` and `second` to the camera operation and `third` to the score operation. The host keeps the returned value for the next lap. A block boundary leaves the original computation pending. An empty period means the source continues locally without issuing another request. It grants no permission to release the value.
 
-Use separate compilation units for the two blocks since both export `KotoApply`. The target command without `-block` still requires a complete returning utility. The [lobby](lobby/README.md#recurring-reviews) checks whether a different referee can take over after two camera replies. [Protocol and cost proofs](../correspondence.md#recurring-role-programs)
+Use separate compilation units for the two blocks since both export `KotoApply`. Without `-block`, `koto compile` requires the utility to return within the supplied fuel. The [lobby](lobby/README.md#recurring-reviews) checks whether a different referee can take over after two camera replies. [Protocol and cost proofs](../correspondence.md#recurring-role-programs)
 
 ### When rounds grow
 
 Change one rule. Before each score, ask for one more view than last time. The [second referee](lobby/referee/growing.kir) starts with the identity function for `g` and calls `review(g, x) = review(y ↦ camera(g(y)), score(g(x)))`. The first three scores now take zero, one and two camera requests.
 
 ```sh
-koto specialize -prefix -fuel 25 -o growing.json examples/lobby/referee/growing.kir
+out=$(mktemp -d)
+koto specialize -prefix -fuel 25 -o "$out/growing.json" examples/lobby/referee/growing.kir
+cat "$out/growing.json"
 ```
 
 ```json
@@ -107,8 +183,9 @@ koto specialize -prefix -fuel 25 -o growing.json examples/lobby/referee/growing.
 The trace shows what happens up to the fourth round. To find out what a new worker will need at *any* handoff, ask Koto to read the recurrence itself.
 
 ```sh
+out=$(mktemp -d)
 src=examples/lobby/referee/growing.kir
-koto specialize -growth -o schedule.json "$src"
+koto specialize -growth -o "$out/schedule.json" "$src"
 ```
 
 ```json
@@ -130,10 +207,11 @@ Suppose a referee starts with both calls bound to `inspect`. Midway through a re
 Compare the two bindings before deciding what to retain. Supply the same role body with the same number of positions in both files. Only the names may change.
 
 ```sh
+out=$(mktemp -d)
 old=examples/lobby/referee/inspect.kir
 src=examples/lobby/referee/growing.kir
-koto specialize -growth -from "$old" -o change.json "$src"
-koto specialize -growth -from "$old" -check -o change.json "$src"
+koto specialize -growth -from "$old" -o "$out/change.json" "$src"
+koto specialize -growth -from "$old" -check -o "$out/change.json" "$src"
 ```
 
 The result describes the new schedule and what the old worker must retain.
@@ -170,9 +248,12 @@ The report covers the next requests at a reply boundary. The host must still aut
 The old worker could call a single `inspect` function everywhere. A module built with one import would have nowhere to plug in the second callback after the split. Compile the two bindings together to keep exactly the slots both installations need.
 
 ```sh
-koto target -block round -from "$old" -o shared.wasm "$src"
-koto target -block round -bind shared.wasm -o before.json "$old"
-koto target -block round -bind shared.wasm -o after.json "$src"
+old=examples/lobby/referee/inspect.kir
+src=examples/lobby/referee/growing.kir
+out=$(mktemp -d)
+koto compile -block round -from "$old" -o "$out/shared.wasm" "$src"
+koto compile -block round -bind "$out/shared.wasm" -o "$out/before.json" "$old"
+koto compile -block round -bind "$out/shared.wasm" -o "$out/after.json" "$src"
 ```
 
 Read `handoff.slots` by column. The first installation supplies `[inspect, inspect]`. The second supplies `[camera, score]`. The module stays the same. You can also emit `.go`, `.hpp`, `.cs` or `.ts` and pass the corresponding column as callback arguments. The report and the shared target have identical proof companions.
@@ -182,9 +263,11 @@ Each distinct pair needs one slot. In the four-to-six example the two workers ma
 ### Run one round
 
 ```sh
-koto target -block round -o review.go "$src"
-koto target -block round -o review.wasm "$src"
-koto target -block round -bind review.wasm -o imports.json "$src"
+src=examples/lobby/referee/growing.kir
+out=$(mktemp -d)
+koto compile -block round -o "$out/review.go" "$src"
+koto compile -block round -o "$out/review.wasm" "$src"
+koto compile -block round -bind "$out/review.wasm" -o "$out/imports.json" "$src"
 ```
 
 Call `KotoApply(value, n, camera, score)` to obtain the value for the next round. Round zero calls only `score`. The callback arguments follow first use in round one, so the same bindings work for every count. In WebAssembly, supply the callbacks as imports and call `KotoApply(value, n)`. When checking a binding, Koto distinguishes the finish from the repeated part. Two modules can agree at one repetition and disagree at zero.
@@ -200,12 +283,13 @@ A referee scores after [one camera view](lobby/referee/single.kir). A second ref
 Compile a single block for both choices. At a move, keep the number of answered calls modulo six. Once the host chooses the referee, reduce that phase modulo two or three respectively.
 
 ```sh
+out=$(mktemp -d)
 one=examples/lobby/referee/single.kir
 two=examples/lobby/referee/double.kir
-koto specialize -growth -from "$one" -o handoff.json "$two"
-koto target -block resume -from "$one" -o review.wasm "$two"
-koto target -block resume -bind review.wasm -phase 1 -o imports.json "$two"
-cat imports.json
+koto specialize -growth -from "$one" -o "$out/handoff.json" "$two"
+koto compile -block resume -from "$one" -o "$out/review.wasm" "$two"
+koto compile -block resume -bind "$out/review.wasm" -phase 1 -o "$out/imports.json" "$two"
+cat "$out/imports.json"
 ```
 
 ```json
@@ -229,9 +313,10 @@ Suppose the first referee hands over after one or three replies. Its own next ca
 Give Koto the [allowed moves](lobby/referee/routes.json) up front. The same role body runs at each site. A row supplies the names at its role positions (`null` reuses the source names) and the indices of the sites it can move to. The outer array holds `"koto/routes/1"`, the entry index and the rows. Indices start at zero.
 
 ```sh
+out=$(mktemp -d)
 src=examples/lobby/referee
-koto specialize -growth -routes "$src/routes.json" -o retention.json "$src/single.kir"
-koto target -block resume -routes "$src/routes.json" -o review.wasm "$src/single.kir"
+koto specialize -growth -routes "$src/routes.json" -o "$out/retention.json" "$src/single.kir"
+koto compile -block resume -routes "$src/routes.json" -o "$out/review.wasm" "$src/single.kir"
 ```
 
 The [result](lobby/referee/resume/retention.json) distinguishes the number of phases needed for the next call sequence (`reports`) from the number to keep for every permitted future (`retain`).
@@ -251,12 +336,12 @@ A `null` count requires the exact reply count. If the entry needs that count, Ko
 
 The two-view referee needs `camera camera score`. A module that calls imports `0 0 1` can run that sequence from phase zero. After one reply, the next sequence is `camera score camera`. Import 0 would need to be both `camera` and `score` in one installation.
 
-Check all future installations at once. Supply the same policy and the bytes already deployed. The commands below use the six-call module from the previous example.
+Check all future installations at once. Run these commands in the shell where you [generated the six-call module](#keeping-a-review-ready-for-another-move). They use the same route policy and the bytes of the installed module.
 
 ```sh
-koto target -block resume -routes "$src/routes.json" -bind review.wasm -o installation.json "$src/single.kir"
-lake env lean --run installation.json.proof.lean "$src/single.kir" "$src/routes.json" review.wasm replay.json
-cmp installation.json replay.json
+koto compile -block resume -routes "$src/routes.json" -bind "$out/review.wasm" -o "$out/installation.json" "$src/single.kir"
+lake env lean --run "$out/installation.json.proof.lean" "$src/single.kir" "$src/routes.json" "$out/review.wasm" "$out/replay.json"
+cmp "$out/installation.json" "$out/replay.json"
 ```
 
 The `koto/installation/1` report has one offset per import. Each offset gives the position of its first call. A `null` offset means the module never calls that import. Each reachable site lists its repeating `roles`, the report size `retain` and its possible destinations. Unreachable sites are `null`.
@@ -272,10 +357,11 @@ Suppose a creator adds a way to reopen a review after final inspection. The new 
 Compare the old and new policies before a worker drops that information.
 
 ```sh
+out=$(mktemp -d)
 src=examples/lobby/referee
-koto specialize -growth -from-routes "$src/routes.json" -routes "$src/return.json" -o transfer.json "$src/single.kir"
-lake env lean --run transfer.json.proof.lean "$src/single.kir" "$src/routes.json" "$src/return.json" replay.json
-cmp transfer.json replay.json
+koto specialize -growth -from-routes "$src/routes.json" -routes "$src/return.json" -o "$out/transfer.json" "$src/single.kir"
+lake env lean --run "$out/transfer.json.proof.lean" "$src/single.kir" "$src/routes.json" "$src/return.json" "$out/replay.json"
+cmp "$out/transfer.json" "$out/replay.json"
 ```
 
 The [transfer report](lobby/referee/resume/transfer.json) names the old entry (`from`), the new entry (`to`) and the number of ranks needed there (`required`). Each reachable old site gets a row.
@@ -300,8 +386,9 @@ The old and new policies must bind the same checked role body. A change in the b
 These commands compile and recheck the example for a Go host.
 
 ```sh
-GOWORK=off go run ./cmd/koto target -fuel 3 -o utility.go examples/roles.kir
-GOWORK=off go run ./cmd/koto target -check -fuel 3 -o utility.go examples/roles.kir
+out=$(mktemp -d)
+koto compile -fuel 3 -o "$out/utility.go" examples/roles.kir
+koto check -fuel 3 -target "$out/utility.go" examples/roles.kir
 ```
 
 The generated function takes an input followed by two callbacks. Calling `KotoApply(value, score, award)` passes the answer from `score(value)` to `award` and returns the latter's answer. The host chooses the value type. A closed identity utility takes just the input and returns it directly.
@@ -325,24 +412,26 @@ With the pinned library built, replay `utility.go.proof.lean` using the original
 Compile the same example to WebAssembly, then inspect the file.
 
 ```sh
-GOWORK=off go run ./cmd/koto target -timeout 45m -fuel 3 -o utility.wasm examples/roles.kir
+out=$(mktemp -d)
+koto compile -timeout 45m -fuel 3 -o "$out/utility.wasm" examples/roles.kir
 lake build Proof.UtilityBytes
-lake env lean --run examples/targets/wasm.lean utility.wasm
+lake env lean --run examples/targets/wasm.lean "$out/utility.wasm"
 ```
 
 For the `score`, `award` example, it prints `[2,[0,1]]`. The first number counts imported callbacks. The list gives the order in which `KotoApply` calls them. The reader expects the type, function, export and code sections. A module with no imports can omit the import section or encode an import count of zero. The body loads its argument and calls its imports directly. Custom sections can appear at any boundary, and unsigned integers can use padding. An unsupported module prints `null`. Consistently renaming `score` and `award` to two distinct names preserves the bytes. Giving them the same name produces one import and the calls `[0,0]`. The host uses the source names to bind the slots. [Decoder and exact reuse criterion](../Proof/UtilityBytes.lean)
 
 ## Binding an existing module
 
-Suppose a revised utility calls `score` twice. The module above already calls two imports in sequence. Bind both imports to `score` and use the same module for the revised source.
+Suppose a revised utility calls `score` twice. The [WebAssembly module](#native-calls) already calls two imports in sequence. In the shell where you generated `utility.wasm`, bind both imports to `score` and check that the same module implements the revised source.
 
 ```sh
-printf '%s\n' '["koto/roles/1",["score"],["app",1,["app",1,0]]]' > twice.kir
-GOWORK=off go run ./cmd/koto target -timeout 45m -fuel 3 -bind utility.wasm -o bindings.json twice.kir
-lake env lean --run bindings.json.proof.lean twice.kir utility.wasm replay.json
-cmp bindings.json replay.json
+printf '%s\n' '["koto/roles/1",["score"],["app",1,["app",1,0]]]' > "$out/twice.kir"
+koto compile -timeout 45m -fuel 3 -bind "$out/utility.wasm" -o "$out/bindings.json" "$out/twice.kir"
+lake env lean --run "$out/bindings.json.proof.lean" "$out/twice.kir" "$out/utility.wasm" "$out/replay.json"
+cmp "$out/bindings.json" "$out/replay.json"
+cat "$out/bindings.json"
 ```
 
-The result is `["score","score"]`. Entry `i` names the callback to supply as `roles.role<i>` when creating the instance. A JSON `null` leaves that import free to take any function of the required type. An empty string denotes a callback named `""`. The companion checks the exact source and module bytes, including debug metadata. Use `-check` with the original command to verify both saved outputs.
+The result is `["score","score"]`. Entry `i` names the callback to supply as `roles.role<i>` when creating the instance. A JSON `null` leaves that import free to take any function of the required type. An empty string denotes a callback named `""`. The companion checks the exact source and module bytes, including debug metadata. To verify the saved bindings and proof, run `koto check -fuel 3 -bind "$out/utility.wasm" -target "$out/bindings.json" "$out/twice.kir"`.
 
 Reversing this change may require new code. A module that calls `role0` twice cannot produce the sequence `score, award` with a fixed assignment to that import. [Static binding theorem](../Proof/UtilityBinding.lean)

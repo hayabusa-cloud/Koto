@@ -24,6 +24,70 @@ import (
 	"code.hybscloud.com/koto/internal/verify"
 )
 
+func TestBufferedOutputFailure(t *testing.T) {
+	if info, err := os.Stat("/dev/full"); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		t.Skip("requires /dev/full")
+	}
+	requireLean(t)
+	// A short table can fit entirely in the process buffer. The write
+	// succeeds and the first observable error is on flush.
+	const probe = `import Proof.Artifact
+def expectFull (bytes : ByteArray) : IO Unit := do
+  let file ← IO.FS.Handle.mk "/dev/full" .write
+  try Koto.Artifact.writeAndFlush file bytes
+  catch e =>
+    match e with
+    | .resourceExhausted .. => return
+    | _ => throw e
+  throw (IO.userError "accepted a failed artifact write")
+
+#eval expectFull "[0,1,2,3]\n".toUTF8
+#eval expectFull ⟨#[0,97,115,109]⟩
+`
+	if _, err := verify.Check(t.Context(), probe); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReplayPreservesInputs(t *testing.T) {
+	requireLean(t)
+	// Standalone replay has no Go CLI checking the output against the
+	// inputs. Both rendered targets and reports share that constraint.
+	const probe = `import Proof.EditReport
+import Proof.RetryRequest
+open Koto
+
+def expectOccupied {α : Type} (write : IO α) : IO Unit := do
+  try
+    let _ ← write
+    throw (IO.userError "replay replaced an existing file")
+  catch e =>
+    match e with
+    | .alreadyExists .. => pure ()
+    | _ => throw e
+
+def main (args : List String) : IO UInt32 := do
+  let [path] := args | throw (IO.userError "expected policy")
+  let original ← IO.FS.readBinFile path
+  let target : ByteArray := ⟨#[0,97,115,109]⟩
+  let g : RetryPolicy.Graph 1 := fun _ => []
+  expectOccupied (RetryRequest.replay g 0 (some 0) 0 [path,path])
+  expectOccupied (EditReport.replay .null [path])
+  expectOccupied (Artifact.writeText path "{}")
+  expectOccupied (Artifact.writeBytes path target)
+  unless (← IO.FS.readBinFile path) == original do
+    throw (IO.userError "policy changed after failed replay")
+  Artifact.writeBytes "target.wasm" target
+  expectOccupied (Artifact.writeText "target.wasm" "{}")
+  unless (← IO.FS.readBinFile "target.wasm") == target do
+    throw (IO.userError "previous target changed after failed replay")
+  return 0
+`
+	if _, err := verify.CheckImage(t.Context(), probe, []byte(`{"entry":0,"states":[[]]}`)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestIndependentImageReplayRejectsChangedReturn(t *testing.T) {
 	requireLean(t)
 	file := filepath.Join("..", "..", "examples", "branching", "echo.kir")
@@ -108,8 +172,7 @@ func TestInspectToolchainDiscoveryPreservesDeadline(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("toolchain discovery did not preserve the deadline: %v", err)
 	}
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) {
+	if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 		t.Fatalf("toolchain discovery did not preserve the process error: %v", err)
 	}
 }
@@ -183,17 +246,23 @@ func TestRelocationTableAtSharedAddresses(t *testing.T) {
 	requireLean(t)
 	image := func(source string, share bool) (lang.Endpoint, []byte) {
 		t.Helper()
-		p, err := lang.Parse("role.koto", strings.NewReader(source))
+		p, err := lang.ReadEndpoint("role.koto", []byte(source))
 		if err != nil {
 			t.Fatal(err)
 		}
-		tree, _, err := lang.Elaborate(p)
+		tree, _, err := p.Elaborate()
 		if err != nil {
 			t.Fatal(err)
 		}
-		code := tree.Lower()
-		if share {
-			code = tree.Compact()
+		code := tree.Compact()
+		if !share {
+			// Give the two sends distinct receipt addresses even when
+			// their remaining work is identical.
+			yes, no := code[0].Next, code[0].No
+			if code[yes].Next == code[no].Next {
+				code = append(code, code[code[no].Next])
+				code[no].Next = len(code) - 1
+			}
 		}
 		data := lang.EncodeImage(source, code)
 		e, err := lang.ReadEndpoint("role.kir", data)
@@ -215,7 +284,7 @@ func TestRelocationTableAtSharedAddresses(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			next, after := image(tc.source, false)
-			cert, err := old.RelocationTable(next)
+			cert, err := lang.RelocationPath([]lang.Endpoint{old, next})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -272,11 +341,11 @@ func checkReceiveLayout(t *testing.T, count int, forward bool) {
 		}
 	}
 	source.WriteString("close; return ();")
-	p, err := lang.Parse("votes.koto", strings.NewReader(source.String()))
+	p, err := lang.ReadEndpoint("votes.koto", []byte(source.String()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, _, err := lang.Elaborate(p)
+	tree, _, err := p.Elaborate()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +384,7 @@ func checkReceiveLayout(t *testing.T, count int, forward bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert, err := old.RelocationTable(next)
+	cert, err := lang.RelocationPath([]lang.Endpoint{old, next})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +406,7 @@ func checkReceiveLayout(t *testing.T, count int, forward bool) {
 		}
 	}
 	if forward {
-		reverse, err := next.RelocationTable(old)
+		reverse, err := lang.RelocationPath([]lang.Endpoint{next, old})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -371,11 +440,11 @@ func checkReceiveLayout(t *testing.T, count int, forward bool) {
 
 func TestTraceRejectsFalseRetirement(t *testing.T) {
 	requireLean(t)
-	p, err := lang.Parse("test.koto", strings.NewReader("resource buffer payload; session none; return ();"))
+	p, err := lang.ReadEndpoint("test.koto", []byte("resource buffer payload; session none; return ();"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := trace.Check(p, []byte(`{"requests":[{"token":7,"generation":1,"loans":["payload"]}],"events":[{"kind":"admit","token":7,"generation":1}]}`))
+	r, err := trace.Check(p, []byte(`{"requests":[{"token":7,"generation":1,"loans":["payload"]}],"events":[{"kind":"admit","token":7,"generation":1}]}`), trace.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,12 +459,12 @@ func TestTraceRejectsFalseRetirement(t *testing.T) {
 
 func TestTracePollBudgetCertificates(t *testing.T) {
 	requireLean(t)
-	p, err := lang.Parse("test.koto", strings.NewReader("resource buffer payload; session end; close; release payload; return ();"))
+	p, err := lang.ReadEndpoint("test.koto", []byte("resource buffer payload; session end; close; release payload; return ();"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	data := `{"requests":[],"max_noncommitting":18446744073709551615,"events":[{"kind":"poll","progress":9,"control":"errMore"}]}`
-	r, err := trace.Check(p, []byte(data))
+	r, err := trace.Check(p, []byte(data), trace.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,21 +498,21 @@ func TestTracePollBudgetCertificates(t *testing.T) {
 
 func TestCertificateRejectsWrongClaims(t *testing.T) {
 	requireLean(t)
-	p, err := lang.Parse("test.koto", strings.NewReader("resource fd socket; session !Bool.end; send true; return ();"))
+	p, err := lang.ReadEndpoint("test.koto", []byte("resource fd socket; session !Bool.end; send true; return ();"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := lang.Check(p)
+	_, out, err := p.Check()
 	if err != nil {
 		t.Fatal(err)
 	}
 	wrongTarget := append([]lang.Action(nil), p.Actions...)
 	wrongTarget[0].Value.Bool = false
-	wrongResidual := out
+	wrongResidual := out.Residual
 	wrongResidual.Resources = nil
 	for name, certificate := range map[string]string{
-		"altered payload": lang.Certificate(p, out, wrongTarget),
-		"lost resource":   lang.Certificate(p, wrongResidual, p.Actions),
+		"altered payload": lang.Certificate(p.Program, out.Residual, wrongTarget),
+		"lost resource":   lang.Certificate(p.Program, wrongResidual, p.Actions),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := verify.Check(t.Context(), certificate)
@@ -456,17 +525,17 @@ func TestCertificateRejectsWrongClaims(t *testing.T) {
 
 func TestBranchCertificateRejectsChangedDecision(t *testing.T) {
 	requireLean(t)
-	p, err := lang.Parse("branch.koto", strings.NewReader("session ?Bool.end; recv Bool as x; return x;"))
+	p, err := lang.ReadEndpoint("branch.koto", []byte("session ?Bool.end; recv Bool as x; return x;"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, out, err := lang.Elaborate(p)
+	tree, out, err := p.Elaborate()
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := tree.Lower()
+	code := tree.Compact()
 	code[0].Next, code[0].No = code[0].No, code[0].Next
-	if _, err := verify.Check(t.Context(), lang.BranchCertificate(p, tree, out, code)); err == nil || !strings.Contains(err.Error(), "decide") {
+	if _, err := verify.Check(t.Context(), lang.BranchCertificate(p.Program, tree, out, code)); err == nil || !strings.Contains(err.Error(), "decide") {
 		t.Fatalf("accepted a graph that reverses received values: %v", err)
 	}
 }

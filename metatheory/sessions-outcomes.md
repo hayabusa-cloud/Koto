@@ -218,7 +218,7 @@ SessionAbortWitness(d;Σ,Θ,Φ,Π;Θ') ≠ ∅
 sessionAbort(d;Σ,Θ,Φ,Π;Θ')
 ```
 
-Each member of `TerminalSessionDispositionWitness_K(d,Σ)` has exactly the role-indexed proof family defined in `../notation/meta.md`: its domain is `dom(Σ)`, each role proof has use count one and output `absent`, distinct role proofs have disjoint session authority, and the aggregate output is empty. This adds no `aborted` constructor to `S` or `Ctrl[E]`. Target lowering under the same explicit manifest additionally requires `abortWitness_{Ω,𝓗}(d,x)` for the concrete terminal host failure. A failure with neither unchanged `Σ` nor this witness is not a session exit.
+Each member of `TerminalSessionDispositionWitness_K(d,Σ)` has exactly the role-indexed proof family defined in the [meta-notation tables](../notation/meta.md). Its domain is `dom(Σ)`. Each role proof has use count one and output `absent`. Distinct role proofs have disjoint session authority and the aggregate output is empty. This adds no `aborted` constructor to `S` or `Ctrl[E]`. Target lowering under the same explicit manifest additionally requires `abortWitness_{Ω,𝓗}(d,x)` for the concrete terminal host failure. A failure with neither unchanged `Σ` nor this witness is not a session exit.
 
 Typed session elaboration is proof relevant:
 

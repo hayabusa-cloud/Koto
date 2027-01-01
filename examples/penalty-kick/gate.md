@@ -69,16 +69,16 @@ The edited gate still passes the local check. For Sun–Moon the gate should sta
 
 The [driver](gate.mjs) reads A’s choice from TypeScript and B’s from WebAssembly. It passes those two bits to a [Go host](testdata/gate/main.go) that drives the generated gate through two receives, two sends and a close. The host returns both replies and the final result separately. Each client consumes its own reply and returns the decision. The driver checks all three results. This local test uses [endpoint calls](../../realization/endpoint-ir.md#project-to-a-host-driven-target) and process I/O. For a game over a network, see the [Go service and two clients](../framed/README.md#generate-the-table-and-both-players).
 
-To verify the saved graphs, targets and their certificates against fresh output, use `-check`. It leaves the files untouched.
+Use `koto ir -check` for the graphs and `koto check -target` for the generated code. Both commands also check the accompanying proofs and leave all files untouched.
 
 ```sh
 for room in first second; do
   koto ir -check -o "$room/gate.kir" "$room/gate.koto"
-  koto target -check -o "$room/endpoint/gate.go" "$room/gate.kir"
+  koto check -target "$room/endpoint/gate.go" "$room/gate.kir"
 done
 for choice in sun moon; do
   koto ir -check -o "$choice.kir" "$choice.koto"
-  koto target -check -o "$choice.ts" "$choice.kir"
-  koto target -check -o "$choice.wasm" "$choice.kir"
+  koto check -target "$choice.ts" "$choice.kir"
+  koto check -target "$choice.wasm" "$choice.kir"
 done
 ```

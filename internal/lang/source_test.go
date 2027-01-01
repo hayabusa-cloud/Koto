@@ -25,11 +25,11 @@ func TestSourceContracts(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p, err := lang.Parse("test.koto", strings.NewReader(tc.source))
+			p, err := lang.ReadEndpoint("test.koto", []byte(tc.source))
 			if err != nil {
 				t.Fatal(err)
 			}
-			r, err := lang.Check(p)
+			_, r, err := p.Check()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -63,9 +63,9 @@ func TestRejectedSources(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.source, func(t *testing.T) {
-			p, err := lang.Parse("invalid.koto", strings.NewReader(tc.source))
+			p, err := lang.ReadEndpoint("invalid.koto", []byte(tc.source))
 			if err == nil {
-				_, err = lang.Check(p)
+				_, _, err = p.Check()
 			}
 			if err == nil || !strings.Contains(err.Error(), tc.diagnostic) || !strings.Contains(err.Error(), "invalid.koto:") {
 				t.Fatalf("expected located %q error, got %v", tc.diagnostic, err)
@@ -79,25 +79,21 @@ func FuzzSource(f *testing.F) {
 		f.Add(source)
 	}
 	f.Fuzz(func(t *testing.T, source string) {
-		p, err := lang.Parse("fuzz.koto", strings.NewReader(source))
+		p, err := lang.ReadEndpoint("fuzz.koto", []byte(source))
 		if err != nil {
 			return
 		}
-		out, err := lang.Check(p)
+		tree, out, err := p.Check()
 		if err != nil {
 			return
 		}
 		if len(out.Resources) > len(p.Resources) || len(out.Session) > len(p.Session) {
 			t.Fatal("checker minted obligations")
 		}
-		if p.Extended() {
-			tree, branch, err := lang.Elaborate(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_ = lang.BranchCertificate(p, tree, branch, tree.Lower())
+		if tree != nil {
+			_ = lang.BranchCertificate(p.Program, tree, out, p.Graph(tree))
 		} else {
-			_ = lang.Certificate(p, out, p.Actions)
+			_ = lang.Certificate(p.Program, out.Residual, p.Actions)
 		}
 	})
 }

@@ -10,7 +10,8 @@ Koto describes each participant as a typed endpoint. You can check the [table’
 | --- | --- |
 | Which bid takes priority? | The table’s program examines the north bid first. The [manifest](examples/framed/testdata/award/round.json) assigns players to seats. |
 | Do the players agree on the winner? | The [linker](realization/ports.md) computes the messages and results for this lineup. Compare both replies with the expected award. |
-| Who sent a reply? | The host identifies the sender from the connection. On a [linked endpoint](realization/ports.md#portable-linked-endpoints), `KotoCommitAt` checks the reported peer and instruction against the pending action. |
+| Who sent the reply? | The host authenticates the route and reports the peer. The [linked endpoint](realization/ports.md#portable-linked-endpoints) checks that peer against the current action. |
+| Which request completed? | Use `KotoCommitAt` with the position saved when issuing a local request. For a delivery, use `KotoCommitExchange` with the [exchange shared by both peers](realization/network.md#identify-a-delivery). |
 | When is the buffer reusable? | The endpoint tracks the obligation to release it. The [Go host](examples/framed/README.md#what-to-retry) waits for the runtime to finish using it. |
 
 Koto’s native Go runtime is the [code.hybscloud.com stack](https://code.hybscloud.com/). A server can [bind its endpoint to Go methods](compiler.md#concrete-host-contract) or run a [generated worker](realization/ports.md#run-a-role-inside-a-go-service) on `urex`. Clients can embed C# source or C++17 headers. Browsers can run JavaScript compiled from TypeScript or load WebAssembly directly. Each [client host](realization/endpoint-ir.md#project-to-a-host-driven-target) performs I/O and reports the outcome to its endpoint.
@@ -32,6 +33,8 @@ The semantic core defines computations, observations and authority. Contract lib
 ## Component Contract
 
 A component's interface describes its required inputs, permitted observations and the state it leaves for its caller or successor. The [kernel judgment](kernel.md#1--source-and-realization) separates values, operations, owned authority, environmental evidence, protocol state, runner evidence, temporal obligations and control policy. A participant's decisions must use evidence available to that participant.
+
+Which fields must a worker retain? Suppose a ballot contains a vote and a private mark. A counter that combines votes can discard the mark if every operation available to its clients preserves agreement on the vote. Adding a helper that swaps the fields changes the answer. An existing test can now read the mark. The [kernel proof](correspondence.md#what-a-client-can-observe) derives the distinction from the operations and checks whether the same representation still works after linking.
 
 **Residual obligations** are what remains at an execution boundary: unfinished actions, retained authority, protocol state, pending requests, live resource loans, and temporal obligations. This is a view of the existing model and its host correspondence. It introduces no additional kernel plane or required runtime object.
 
@@ -64,7 +67,7 @@ Realize(P,A,H) ⇓ (N,π)
 
 The source-to-machine theorem and the emitted Go artifact are separate evidence boundaries. The Go parser, target recognizer, encoding, compiler and host retain the trust premises stated in [correspondence](correspondence.md). A host method with the expected Go signature still needs the specified behavioral contract.
 
-For the current developer workflow, `check` validates source typing and its specified residual state; `compile` binds and emits a realization; `verify` rechecks saved artifacts against current inputs. `trace` separately checks reported action attempts and host events. Its producer must establish complete, faithful capture; the command neither runs the host nor captures urex events.
+`check` validates the source and the resources left after execution. `compile` generates code, and `check -target` compares the saved artifacts with the current inputs. `trace` checks reported action attempts and host events. The producer of the trace is responsible for capturing those events faithfully and completely.
 
 A caller supplies endpoint contracts and the guarantees its application needs. For each admitted realization, Koto states its endpoint semantics, host assumptions and the guarantees proved under those assumptions. The caller must also prove that the composed endpoints implement the application plan.
 

@@ -5,12 +5,11 @@ package trace
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 
+	"code.hybscloud.com/koto/internal/jsoninput"
 	"code.hybscloud.com/koto/internal/lang"
 )
 
@@ -20,6 +19,7 @@ type portEvent struct {
 	Kind       string  `json:"kind"`
 	Op         string  `json:"op"`
 	Peer       string  `json:"peer"`
+	Exchange   *int    `json:"exchange"`
 	Ticket     *int    `json:"ticket"`
 	Worker     *uint64 `json:"worker"`
 	Owner      *uint64 `json:"owner"`
@@ -43,16 +43,17 @@ type PortHistory struct {
 }
 
 type PortResult struct {
-	Worker      uint64          `json:"worker"`
-	Position    int             `json:"position"`
-	Data        []uint32        `json:"registers"`
-	Held        []lang.Resource `json:"owned"`
-	Live        []Key           `json:"live_requests"`
-	Returned    *uint32         `json:"returned,omitempty"`
-	Allowance   *uint64         `json:"attempt_bound,omitempty"`
-	Balance     *uint64         `json:"remaining_bound,omitempty"`
-	Polls       int             `json:"polls"`
-	RetriesLeft uint32          `json:"-"`
+	Worker        uint64          `json:"worker"`
+	Position      int             `json:"position"`
+	Data          []uint32        `json:"registers"`
+	Held          []lang.Resource `json:"owned"`
+	Live          []Key           `json:"live_requests"`
+	Returned      *uint32         `json:"returned,omitempty"`
+	Allowance     *uint64         `json:"attempt_bound,omitempty"`
+	Balance       *uint64         `json:"remaining_bound,omitempty"`
+	MinimumEvents uint64          `json:"minimum_events"`
+	Polls         int             `json:"polls"`
+	RetriesLeft   uint32          `json:"-"`
 	// LoanLimit is the first blocked give-up or the return position.
 	LoanLimit   int    `json:"-"`
 	BlockedBy   []Key  `json:"-"`
@@ -71,15 +72,10 @@ func localHistory(p *lang.Protocol, input, data []byte) (PortResult, error) {
 		PortHistory
 	}
 	var r PortResult
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&in); err != nil {
+	if err := jsoninput.Read(bytes.NewReader(data), &in); err != nil {
 		return r, err
 	}
-	if dec.Decode(new(any)) != io.EOF {
-		return r, fmt.Errorf("expected one protocol history with events")
-	}
-	r, err := in.replay(p, in.Limit, false)
+	r, err := in.replay(p, in.Limit, nil)
 	if err != nil {
 		return r, err
 	}
@@ -107,6 +103,17 @@ func checkPort(p *lang.Protocol, input, data, updates []byte) (PortResult, error
 	}
 	var b strings.Builder
 	b.WriteString(r.Certificate)
+	fmt.Fprintf(&b, `
+def requiredEvents : Nat := %d
+theorem remainingEvents : Progress.work finalState = requiredEvents + 1 := by decide
+#print axioms remainingEvents
+theorem finishWithin (n : Nat) :
+    (∃ more last, run loans finalState more = some last ∧ Progress.Returned last ∧ more.length ≤ n) ↔
+      requiredEvents ≤ n := by
+  rw [minimumEvents replay n, remainingEvents]
+  exact Nat.succ_le_succ_iff
+#print axioms finishWithin
+`, r.MinimumEvents)
 	check := "main"
 	if updates != nil {
 		check = "checkHistory"
@@ -114,7 +121,7 @@ func checkPort(p *lang.Protocol, input, data, updates []byte) (PortResult, error
 	fmt.Fprintf(&b, "\ndef %s := Cut.replayLocal inputBytes historyBytes endpoint %s loans events %s\n", check, p.LeanSlotNames(), r.credit())
 	if updates != nil {
 		if err := r.writeUpdates(&b, p, updates); err != nil {
-			return PortResult{}, err
+			return PortResult{}, fmt.Errorf("%w: %w", ErrUpdateSpec, err)
 		}
 	}
 	r.Certificate = b.String()
@@ -122,11 +129,14 @@ func checkPort(p *lang.Protocol, input, data, updates []byte) (PortResult, error
 }
 
 // ReplayLinked produces a proof fragment inside the participant's namespace.
-func (in PortHistory) ReplayLinked(p *lang.Protocol, limit uint32) (PortResult, error) {
-	return in.replay(p, &limit, true)
+// For each locally valid poll, match checks the event against the instruction
+// that was pending before the poll. A mismatch stops replay at that event.
+func (in PortHistory) ReplayLinked(p *lang.Protocol, limit uint32, match func(event, position int) error) (PortResult, error) {
+	return in.replay(p, &limit, match)
 }
 
-func (in PortHistory) replay(p *lang.Protocol, limit *uint32, linked bool) (PortResult, error) {
+func (in PortHistory) replay(p *lang.Protocol, limit *uint32, match func(event, position int) error) (PortResult, error) {
+	linked := match != nil
 	var r PortResult
 	if in.Events == nil {
 		return r, fmt.Errorf("expected one protocol history with events")
@@ -150,7 +160,7 @@ func (in PortHistory) replay(p *lang.Protocol, limit *uint32, linked bool) (Port
 	}
 	fmt.Fprintf(&b, "open Koto\ndef loans : Lifetime.Loans := fun %s => ", name)
 	for i, q := range in.Requests {
-		if !q.Key.valid() {
+		if !q.Key.Valid() {
 			return r, fmt.Errorf("request %d: require nonzero token and generation", i+1)
 		}
 		if _, exists := loans[q.Key]; exists || len(q.Loans) == 0 {
@@ -170,15 +180,19 @@ func (in PortHistory) replay(p *lang.Protocol, limit *uint32, linked bool) (Port
 	var history []string
 	var waiting uint64
 	for i, e := range in.Events {
+		position := r.Position
 		if linked && e.Kind == "poll" {
-			if e.Op != p.Code[r.Position].Op {
-				return PortResult{}, fmt.Errorf("event %d: expected poll of %s", i, p.Code[r.Position].Op)
+			if a := p.Code[position]; e.Op != a.Op {
+				return PortResult{}, fmt.Errorf("%s: event %d: expected poll of %s", a.Position, i, a.Op)
 			}
-		} else if e.Op != "" || e.Peer != "" || e.Ticket != nil {
-			return PortResult{}, fmt.Errorf("event %d: op, peer and ticket require a linked poll", i)
+		} else if e.Op != "" || e.Peer != "" || e.Exchange != nil || e.Ticket != nil {
+			return PortResult{}, fmt.Errorf("event %d: op, peer, exchange and ticket require a linked poll", i)
 		}
 		line, err := r.advancePort(p, slots, loans, &l, e)
 		if err != nil {
+			if e.Kind == "poll" {
+				return PortResult{}, fmt.Errorf("%s: event %d: %w", p.Code[position].Position, i, err)
+			}
 			return PortResult{}, fmt.Errorf("event %d: %w", i, err)
 		}
 		if e.Kind == "poll" && limit != nil {
@@ -187,20 +201,33 @@ func (in PortHistory) replay(p *lang.Protocol, limit *uint32, linked bool) (Port
 			} else {
 				waiting++
 				if waiting > uint64(*limit) {
-					return PortResult{}, fmt.Errorf("event %d: noncommitting allowance exceeded at position %d", i, r.Position)
+					return PortResult{}, fmt.Errorf("%s: event %d: noncommitting allowance exceeded at position %d", p.Code[position].Position, i, position)
+				}
+			}
+			if linked {
+				if err := match(i, position); err != nil {
+					return PortResult{}, err
 				}
 			}
 		}
 		history = append(history, line)
 	}
-	r.Live = l.live
+	l.finish()
+	// A long trace can leave only one key live. Do not retain the whole
+	// admission buffer through the returned report.
+	r.Live = slices.Clone(l.live)
 	if a := p.Code[r.Position]; a.Op == "return" {
 		x := a.Value.Eval(r.Data)
 		r.Returned = &x
 	}
+	// Return needs no poll. Each live request needs one terminal completion.
+	count := len(p.Code) - 1
+	left := count - r.Position
+	r.MinimumEvents = uint64(left) + uint64(len(r.Live))
+
 	// Slots are fresh for the whole program. Without another owner event,
 	// a live request still borrows the same slots at every later call.
-	r.LoanLimit = len(p.Code) - 1
+	r.LoanLimit = count
 	if len(l.live) != 0 {
 		for i, a := range p.Code[r.Position:] {
 			if a.Op != "delegate" && a.Op != "release" {
@@ -219,8 +246,6 @@ func (in PortHistory) replay(p *lang.Protocol, limit *uint32, linked bool) (Port
 	b.WriteString("theorem resumed (xs : List Event) : run loans (start endpoint) (events ++ .move finalState.worker 0 :: xs) = run loans {finalState with worker := finalState.worker + 1} xs := resume replay xs\n#print axioms resumed\n")
 	if limit != nil {
 		limit := uint64(*limit)
-		count := len(p.Code) - 1
-		left := count - r.Position
 		total, balance := uint64(count)*(limit+1), uint64(left)*(limit+1)-waiting
 		r.Allowance, r.Balance = &total, &balance
 		fmt.Fprintf(&b, "def credit := List.replicate %d %d\n", count, limit)
@@ -249,13 +274,13 @@ func (r *PortResult) advancePort(p *lang.Protocol, slots map[string]lang.Resourc
 			return "", fmt.Errorf("request event has worker or poll fields")
 		}
 		if e.Kind == "admit" && e.Token != nil && e.Generation != nil {
-			for _, s := range loans[Key{*e.Token, *e.Generation}] {
+			for _, s := range loans[Key{Token: *e.Token, Generation: *e.Generation}] {
 				if !slices.Contains(r.Held, s) {
 					return "", fmt.Errorf("request borrows unowned %s", s.Name)
 				}
 			}
 		}
-		return step(lang.Program{}, loans, l, nil, event{Kind: e.Kind, Token: e.Token, Generation: e.Generation, More: e.More})
+		return l.recordHost(loans, event{Kind: e.Kind, Token: e.Token, Generation: e.Generation, More: e.More})
 	}
 	if e.Worker == nil || *e.Worker != r.Worker || e.Token != nil || e.Generation != nil || e.More != nil {
 		return "", fmt.Errorf("missing or stale worker, or misplaced request fields")
@@ -285,7 +310,7 @@ func (r *PortResult) advancePort(p *lang.Protocol, slots map[string]lang.Resourc
 		}
 		if a.Op == "send" {
 			if want := a.Value.Eval(r.Data); *e.Value != want {
-				return "", fmt.Errorf("send %s: expected %s, got %s", a.Type, p.FormatRank(a.Type, want), p.FormatRank(a.Type, *e.Value))
+				return "", fmt.Errorf("send %s: %w", a.Type, p.RankMismatch(a.Type, want, *e.Value, ""))
 			}
 		}
 		value = fmt.Sprintf("(some %d)", *e.Value)
@@ -301,7 +326,7 @@ func (r *PortResult) advancePort(p *lang.Protocol, slots map[string]lang.Resourc
 		case "acquire", "accept":
 			r.Held = append([]lang.Resource{s}, r.Held...)
 		case "delegate", "release":
-			for q := range borrowers(l.live, loans, s) {
+			if q, ok := l.lastBorrower(loans, s); ok {
 				return "", fmt.Errorf("%s: %s still borrowed by %s", a.Op, s.Name, q)
 			}
 			idx := slices.Index(r.Held, s)
@@ -309,7 +334,7 @@ func (r *PortResult) advancePort(p *lang.Protocol, slots map[string]lang.Resourc
 				return "", fmt.Errorf("unowned %s", s.Name)
 			}
 			r.Held = slices.Delete(r.Held, idx, idx+1)
-			l.retired = append([]lang.Resource{s}, l.retired...)
+			l.retired = append(l.retired, s)
 		}
 		r.Position++
 	}

@@ -1,3 +1,4 @@
+import Proof.Artifact
 import Proof.RoleGrowthTarget
 
 /-! Compile both bindings of a round once. The two columns of the
@@ -103,9 +104,9 @@ def renderChange (first second : ByteArray) (old names : List String) (arity : o
       ("additional",toJson (alphabet (Phase.extra a current.modulus))),
       ("joint",toJson both.reports),("slots",toJson both.ports)]
     let result := Json.mkObj (("handoff",handoff) :: fields current)
-    IO.FS.writeFile output (result.compress ++ "\n")
+    Koto.Artifact.writeText output (result.compress ++ "\n")
   else
-    IO.FS.writeBinFile output (← IO.ofExcept (native ext both))
+    Koto.Artifact.writeBytes output (← IO.ofExcept (native ext both))
   return 0
 
 end Koto.RecursiveFunctions.Usage.Roles.Growth

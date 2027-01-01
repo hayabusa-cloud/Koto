@@ -192,7 +192,7 @@ func readFrame(t *testing.T, peer *net.TCPConn, bit byte) {
 	}
 }
 
-func waitForSettlement(t *testing.T, rt *urex.Runtime, receipt urex.Receipt, wantErr error) urex.SendResult {
+func waitForSettlement(t *testing.T, rt *urex.Runtime, receipt urex.Receipt, size int, wantErr error) urex.SendResult {
 	t.Helper()
 	var result urex.SendResult
 	wait(t, rt, "receipt settlement", func() bool {
@@ -203,8 +203,8 @@ func waitForSettlement(t *testing.T, rt *urex.Runtime, receipt urex.Receipt, wan
 		}
 		return result.Done && result.Released
 	})
-	if result.Written != payloadSize || !errors.Is(result.Err, wantErr) {
-		t.Fatalf("settled: %+v, want written=%d, err=%v", result, payloadSize, wantErr)
+	if result.Written != size || !errors.Is(result.Err, wantErr) {
+		t.Fatalf("settled: %+v, want written=%d, err=%v", result, size, wantErr)
 	}
 	return result
 }
@@ -281,7 +281,7 @@ func runSend(t *testing.T, m machine, stop bool) {
 	if err := alias.Return(); !errors.Is(err, urex.ErrWouldBlock) {
 		t.Fatalf("early alias return: %v", err)
 	}
-	s = waitForSettlement(t, rt, alias, wantErr)
+	s = waitForSettlement(t, rt, alias, payloadSize, wantErr)
 	if take(nextMove, remoteHost) != nil {
 		t.Fatal("left the receipt with the old host before the source returned it")
 	}
@@ -309,7 +309,7 @@ func TestFramedReceiptReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	previous := h.Receipt()
-	waitForSettlement(t, rt, previous, nil)
+	waitForSettlement(t, rt, previous, payloadSize, nil)
 	readFrame(t, peer, 0)
 
 	w := worker{machine: new(framed.Send), host: h}
@@ -322,7 +322,7 @@ func TestFramedReceiptReuse(t *testing.T) {
 	}
 	w.expect(t, nil, false) // Retry the same send.
 	w.expect(t, nil, false) // Close output.
-	waitForSettlement(t, rt, h.Receipt(), nil)
+	waitForSettlement(t, rt, h.Receipt(), payloadSize, nil)
 	readFrame(t, peer, 1)
 
 	// Both receipts name the same slot. Only the current one may reclaim it.

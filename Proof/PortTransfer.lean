@@ -1,7 +1,9 @@
+import Proof.Artifact
 import Proof.PortPending
 import Proof.PortMonitorGo
 import Proof.PortGroups
 import Proof.PortUpdateFile
+import Proof.ReplayJSON
 
 /-! One turn projects to a local history at each port. Omission of a
     projection is different from observing a port with no further grants. -/
@@ -483,12 +485,12 @@ private def replay (batch : Option (Batch n)) (evidence : Option (Traffic × Rec
   let actual ← IO.FS.readBinFile path
   unless actual == bytes do throw (IO.userError "handoff manifest bytes differ")
   let some text := String.fromUTF8? actual | throw (IO.userError "invalid handoff manifest")
-  unless (← IO.ofExcept (Json.parse text)) == manifest sites batch (evidence.map Prod.fst) layout change do
+  unless (← IO.ofExcept (ReplayJSON.parseRecords text)) == manifest sites batch (evidence.map Prod.fst) layout change do
     throw (IO.userError "handoff manifest differs")
-  let dir := (System.FilePath.mk path).parent.getD "."
+  let input := ReplayJSON.inputPath path
   for s in sites do
     replayLocal s.inputBytes s.historyBytes s.endpoint s.slots s.loans s.events s.credit
-      [(dir / s.source).toString,(dir / s.history).toString]
+      [(input s.source).toString,(input s.history).toString]
   let plan ← IO.ofExcept (render sites batch)
   let result := match evidence with
     | none => plan
@@ -505,7 +507,7 @@ private def replay (batch : Option (Batch n)) (evidence : Option (Traffic × Rec
             base ++ l.renderExtension u t.events)
       pure (result.setObjVal! "monitor_go" (toJson code))
     | _, _ => pure result
-  IO.FS.writeFile out output.compress
+  Koto.Artifact.writeText out output.compress
 
 def write (bytes : ByteArray) (_ : accepts sites) := replay sites none none none none bytes
 

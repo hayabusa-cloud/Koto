@@ -55,6 +55,20 @@ def arrow (a : Domain A) (b : Domain B) : Domain (A → B) := by
     else
       exact isFalse (fun eq => h (fun x _ => congrFun eq x))
 
+/-- Enumeration order for functions. For every assignment to the tail,
+    vary the value of the head through the codomain in order. -/
+theorem enumerate_arrow (a : Domain A) (b : Domain B) :
+    letI := a.equal
+    (a.arrow b).enumerate () = (a.enumerate ()).foldr
+      (fun i rest => rest.flatMap fun g =>
+        (b.enumerate ()).map fun v j => if j = i then v else g j)
+      [fun _ => b.seed] := by
+  letI := a.equal
+  change tables b (a.enumerate ()) = _
+  induction a.enumerate () with
+  | nil => rfl
+  | cons i is ih => simp only [tables,ih,List.foldr_cons]
+
 end Domain
 
 variable {Op : Type} {R : Op → Type}

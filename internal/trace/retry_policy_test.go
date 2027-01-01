@@ -9,17 +9,16 @@ import (
 	"strings"
 	"testing"
 
-	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/trace"
 )
 
 func TestRetryPolicyInputs(t *testing.T) {
-	ep := lang.Endpoint{Program: program(t, releaseSource)}
+	ep := endpoint(t, releaseSource)
 	const cut = `{"requests":[],"events":[],"max_noncommitting":0,"cutover":[]}`
 	const empty = `{"entry":0,"states":[[]]}`
 	check := func(events, proposal, diagnostic string) {
 		t.Helper()
-		result, err := trace.CheckHandoff(ep, []byte(events), nil, nil, []byte(proposal))
+		result, err := trace.Check(ep, []byte(events), trace.Options{RetryPolicy: []byte(proposal)})
 		if diagnostic == "" {
 			if err != nil || result.Certificate == "" {
 				t.Fatalf("valid input: %v", err)
@@ -29,9 +28,14 @@ func TestRetryPolicyInputs(t *testing.T) {
 		}
 	}
 	check(cut, empty, "")
+	check(cut, `{"states":[[[0,0]]],"\u0065ntry":0}`, "")
+	check(cut, `{"entry":0,"states":[[]],"\u0065ntry":0}`, `duplicate field at "/entry"`)
+	check(cut, `{"Entry":0,"states":[[]]}`, `unknown field at "/Entry"`)
+	check(cut, `{"entry":0,"states":[[],[[1,null]]]}`, `unexpected null at "/states/1/0/1"`)
+	check(cut, `{"entry":0,"states":[[[1,3]]]}`, "target 3")
 	for _, malformed := range []string{
 		"", "null", "{}", empty + "{}", `{"entry":0,"states":[]}`, `{"entry":-1,"states":[[]]}`,
-		`{"entry":null,"states":[[]]}`, `{"entry":1,"states":[[]]}`, `{"Entry":0,"states":[[]]}`,
+		`{"entry":null,"states":[[]]}`, `{"entry":1,"states":[[]]}`, `{"entry":0,"States":[[]]}`,
 		`{"entry":0,"states":[null]}`, `{"entry":0,"states":[[[1,0,0]]]}`,
 		`{"entry":0,"states":[[[1]]]}`, `{"entry":0,"states":[[[1,-1]]]}`, `{"entry":0,"states":[[[1,1]]]}`,
 		`{"entry":0,"states":[[[null,0]]]}`, `{"entry":0,"states":[[[0,null]]]}`, `{"entry":0,"states":[[[-1,0]]]}`,
@@ -46,7 +50,7 @@ func TestRetryPolicyInputs(t *testing.T) {
 }
 
 func TestRetryWitnessAgainstTwoStateReachability(t *testing.T) {
-	ep := lang.Endpoint{Program: program(t, releaseSource)}
+	ep := endpoint(t, releaseSource)
 	// Enumerate all directed unit-cost graphs, including parallel edges of
 	// different costs. Two waits in two states imply a reachable positive cycle.
 	for mask := range 256 {
@@ -82,7 +86,7 @@ func TestRetryWitnessAgainstTwoStateReachability(t *testing.T) {
 			}
 			for credit := range 3 {
 				events := fmt.Sprintf(`{"requests":[],"events":[],"max_noncommitting":%d,"cutover":[]}`, credit)
-				result, err := trace.CheckHandoff(ep, []byte(events), nil, nil, proposal)
+				result, err := trace.Check(ep, []byte(events), trace.Options{RetryPolicy: proposal})
 				if err != nil {
 					t.Fatal(err)
 				}

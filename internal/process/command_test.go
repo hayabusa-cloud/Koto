@@ -53,6 +53,20 @@ func TestCommandCanceledBeforeStart(t *testing.T) {
 	}
 }
 
+func TestCommandDeadline(t *testing.T) {
+	ctx, cancel := context.WithDeadline(t.Context(), time.Unix(0, 0))
+	defer cancel()
+	failure := errors.New("unsuccessful exit")
+	err := process.WithContextError(ctx, failure)
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, failure) {
+		t.Fatalf("lost deadline or exit: %v", err)
+	}
+	if process.WithContextError(ctx, err) != err || process.WithContextError(ctx, nil) != nil ||
+		process.WithContextError(t.Context(), failure) != failure {
+		t.Fatal("changed an existing deadline, success or ordinary failure")
+	}
+}
+
 func TestCommandInheritedPipes(t *testing.T) {
 	for _, mode := range []string{"exit", "cancel"} {
 		t.Run(mode, func(t *testing.T) {

@@ -4,9 +4,15 @@ Koto is a typed intermediate representation for multiplayer protocols. A partici
 
 Consider a [penalty kick](examples/penalty-kick/README.md). The striker and keeper each send a direction and wait for a verdict. The referee receives both directions and replies to each player. Its local session requires two Boolean replies. The game also requires both replies to agree with the scoring rule.
 
-You can check the referee’s program on its own. To test the game rule, [link the three programs](README.md#compare-the-verdicts) and compare the reported messages and return values with the expected verdict. In the [two-room puzzle](examples/penalty-kick/gate.md), the players follow the same sequence of actions. Each sends one Boolean, receives another, closes the session and returns the reply. Only the program that decides the outcome changes.
+You can check the referee’s program on its own. To test the game rule, [link the three programs](README.md#compare-the-verdicts) and compare the reported messages and return values with the expected verdict.
 
-A *host* is the program that runs an endpoint and performs I/O on its behalf. A *realization* connects a contract to a particular implementation, host and toolchain, with evidence that they meet the contract under stated assumptions. The [systems architecture](architecture.md) explains how to account for behavior, resources, timing and cost, including work still in flight when a host changes. The general [realization interface](realization/contract.md) specifies proof obligations beyond the currently checked cases.
+In the [two-room puzzle](examples/penalty-kick/gate.md), the players follow the same sequence of actions. Each sends one Boolean, receives another, closes the session and returns the reply. Only the program that decides the outcome changes.
+
+A *host* runs an endpoint and performs I/O on its behalf. The same turn can travel over a local queue or a network connection. In either case the host must identify the peer, report when the action commits and keep borrowed storage alive until the transport releases it. See [how to bind a transport](realization/ports.md#bind-a-custom-transport).
+
+For example, a [dungeon gate](examples/framed/README.md#carry-a-key-between-visits) receives a player's eligibility and remembers whether the player has a key. The gate can decide to admit the player before the host has space to send the reply. The pending operation preserves that decision. The next visit gets a fresh eligibility check.
+
+A *realization* connects a contract to a particular implementation, host and toolchain, with evidence that they meet the contract under stated assumptions. The [systems architecture](architecture.md) explains how to account for behavior, resources, timing and cost, including work still in flight when a host changes. The general [realization interface](realization/contract.md) specifies proof obligations beyond the currently checked cases.
 
 ## From one kick to a match
 
@@ -66,8 +72,8 @@ Go is Koto’s default server target. The native `code.hybscloud.com` stack supp
 | --- | --- | --- |
 | Koto runs one linked role on `urex` as a Go command or an importable package. | `koto link -protocol -role name -transport provider` | [A table and two players](examples/framed/README.md#generate-the-table-and-both-players) · [Worker replacement](realization/ports.md#run-a-role-inside-a-go-service) |
 | A host supplies transport and reports the peer for each completion. | `koto link -protocol -role name` | [Linked clients on five targets](realization/ports.md#portable-linked-endpoints) |
-| A Go host supplies concrete methods for the endpoint to call directly. | `koto compile` | [Framed sender on the `code.hybscloud.com/urex` runtime](examples/framed/README.md) |
-| A host asks for the next action and supplies its outcome. | `koto target` | [Go, C#, C++17, TypeScript and WebAssembly](realization/endpoint-ir.md#project-to-a-host-driven-target) |
+| A Go host supplies concrete methods for the endpoint to call directly. | `koto compile -binding host.json -host .` | [Framed sender on the `code.hybscloud.com/urex` runtime](examples/framed/README.md) |
+| A host asks for the next action and supplies its outcome. | `koto compile -o client.ts` | [Go, C#, C++17, TypeScript and WebAssembly](realization/endpoint-ir.md#project-to-a-host-driven-target) |
 
 Each command produces a Lean certificate. The [compiler contract](compiler.md#evidence-and-trust-boundary) and the [native role proof](correspondence.md#finite-protocols) explain the scope of these checks.
 
@@ -75,6 +81,6 @@ Each command produces a Lean certificate. The [compiler contract](compiler.md#ev
 
 [Checked specialization](realization/specialization.md) resolves local values and Boolean decisions into a finite tree. It checks every source arm and preserves the exact return value for each input. The branching model embeds sequencing while preserving admission, composition, polling depth and coupled execution. Applying these results to a running program requires the parser, encoder, Go implementation and host to satisfy their correspondence assumptions.
 
-The [coupled execution model](realization/execution.md) connects source actions to request lifetimes. An endpoint can return while a request is still live. For finite endpoints, `koto trace` checks the reported events with Lean and identifies which obligations remain. The [proof requirements](rules/workflow/proofs.md) define toolchain pinning and acceptance. Each runtime mapping needs its own correctness and performance evidence.
+The [coupled execution model](realization/execution.md) connects source actions to request lifetimes. An endpoint can return while a request is still live. A recurring role can [start another round](examples/execution/README.md#a-loan-across-rounds) with a loan from the previous one. `koto trace` checks the reported events with Lean and identifies which obligations remain. The [proof requirements](rules/workflow/proofs.md) define toolchain pinning and acceptance. Each runtime mapping needs its own correctness and performance evidence.
 
 Use the [repository index](INDEX.md) to navigate the specification and [Using Koto](intake.md) to apply it.

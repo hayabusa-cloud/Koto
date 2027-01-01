@@ -1,0 +1,4 @@
+session !Bool.end;
+send false;
+close;
+return ();

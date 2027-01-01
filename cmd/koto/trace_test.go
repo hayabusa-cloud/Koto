@@ -79,6 +79,183 @@ func TestTraceExecution(t *testing.T) {
 	}
 }
 
+func TestRoleTraceReplay(t *testing.T) {
+	binary := cliBinary(t)
+	dir := t.TempDir()
+	proof := filepath.Join(dir, "Round.lean")
+	path := filepath.Join(dir, "events.json")
+	source, err := os.ReadFile("../../examples/execution/round.koto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	role, err := lang.ReadRole("round.koto", source)
+	if err != nil || role == nil {
+		t.Fatalf("role: %v", err)
+	}
+	image := lang.EncodeImage(string(source), role.Code)
+	// The true bit belongs to an unfinished receive. The committed false
+	// bit closes the session. Both notices have been copied but the host
+	// has delivered only the intermediate completion.
+	history := []byte(`{"requests":[{"token":7,"generation":1,"loans":["banner"]}],
+		"captures":[{"after":1,"notices":[{"token":7,"more":true},{"token":7,"more":false}]}],
+		"events":[
+		{"kind":"admit","token":7,"generation":1},
+		{"kind":"poll","progress":1,"control":"ok"},
+		{"kind":"poll","progress":0,"control":"wouldBlock","value":true},
+		{"kind":"poll","progress":0,"control":"ok","value":false},
+		{"kind":"poll","progress":0,"control":"ok"},
+		{"kind":"cqe","capture":0}]}`)
+	if err := os.WriteFile(path, history, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := proofCommand(t, binary, "trace", "-proof", proof, "-events", path, "-")
+	cmd.Stdin = bytes.NewReader(image)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("trace: %v\n%s", err, out)
+	}
+	cert, err := os.ReadFile(proof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Format    string
+		Source    string `json:"source_sha256"`
+		History   string `json:"trace_sha256"`
+		Execution trace.RoleResult
+		Proof     verify.Evidence
+	}
+	if err := json.Unmarshal(out, &report); err != nil || report.Format != "koto/role-trace/1" ||
+		report.Source != verify.Digest(image) || report.History != verify.Digest(history) ||
+		report.Proof.CertificateSHA256 != verify.Digest(cert) {
+		t.Fatalf("wrong trace identity: %v\n%s", err, out)
+	}
+	c := report.Execution.Captures
+	if report.Execution.Next != 9 || len(report.Execution.BlockedBy) != 1 || c == nil ||
+		c.NextRelease == nil || c.NextRelease.Resource != "banner" || !reflect.DeepEqual(c.NextRelease.Terminals, []int{1}) {
+		t.Fatalf("missing terminal demand: %s", out)
+	}
+
+	// Alter both copies of the recording, leaving the typed events alone.
+	// The source path and the ledger are insensitive to the progress count.
+	changed := bytes.Replace(history, []byte(`"progress":1`), []byte(`"progress":2`), 1)
+	altered := strings.Replace(string(cert), embedTrace(history), embedTrace(changed), 1)
+	if _, err := verify.CheckImageSource(t.Context(), altered, image, changed); err == nil || !strings.Contains(err.Error(), "poll differs") {
+		t.Fatalf("expected a mismatched poll, got %v", err)
+	}
+}
+
+func TestLoanInferenceReplay(t *testing.T) {
+	const source = "../../examples/execution/round.koto"
+	const history = "../../examples/execution/busy.json"
+	proof := filepath.Join(t.TempDir(), "Busy.lean")
+	out, err := proofCommand(t, cliBinary(t), "trace", "-proof", proof, "-events", history, source).CombinedOutput()
+	if err != nil {
+		t.Fatalf("trace: %v\n%s", err, out)
+	}
+	var report struct{ Execution trace.RoleResult }
+	if err := json.Unmarshal(out, &report); err != nil {
+		t.Fatal(err)
+	}
+	inventory := report.Execution.Inventory
+	if inventory == nil || !reflect.DeepEqual(inventory.Rows, []trace.LoanRow{
+		{Token: 7, Generation: 1, Possible: []string{"banner"}, Required: []string{"banner"}},
+		{Token: 8, Generation: 1, Possible: []string{"banner"}, Required: []string{}},
+	}) || !reflect.DeepEqual(report.Execution.BlockedBy, []trace.Key{{Token: 7, Generation: 1}}) {
+		t.Fatalf("wrong attribution or blockers: %s", out)
+	}
+	cert, err := os.ReadFile(proof)
+	if err != nil || !bytes.Contains(cert, []byte("theorem clearance")) || !bytes.Contains(cert, []byte("theorem borrower")) {
+		t.Fatalf("missing inference proof: %v", err)
+	}
+	data, err := os.ReadFile(history)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Change both byte strings so only the independent reader can catch
+	// the mismatch between the measurement and the theorem.
+	changed := bytes.Replace(data, []byte(`["banner"]`), []byte("[]"), 1)
+	altered := strings.Replace(string(cert), embedTrace(data), embedTrace(changed), 1)
+	if _, err := verify.CheckImageSource(t.Context(), altered, endpoint, changed); err == nil || !strings.Contains(err.Error(), "busy readings differ") {
+		t.Fatalf("altered provider reading: %v", err)
+	}
+}
+
+func TestIndependentRoleReplay(t *testing.T) {
+	const source = "../../examples/execution/round.koto"
+	const path = "../../examples/execution/independent.json"
+	proof := filepath.Join(t.TempDir(), "History.lean")
+	out, err := proofCommand(t, cliBinary(t), "trace", "-proof", proof, "-events", path, source).CombinedOutput()
+	if err != nil {
+		t.Fatalf("trace: %v\n%s", err, out)
+	}
+	cert, err := os.ReadFile(proof)
+	if err != nil || !bytes.Contains(cert, []byte("theorem any_order")) || !bytes.Contains(out, []byte(`"service_span": 5`)) {
+		t.Fatalf("missing independent replay or service bound: %v\n%s", err, out)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Substituting both copies bypasses a byte comparison. The independent
+	// reader must still compare each projection against the proof events.
+	for _, tc := range []struct{ from, to, want string }{
+		{`"resource": "banner"`, `"resource": "unknown"`, "owner release differs"},
+		{`"more": true`, `"more": false`, "owner event differs"},
+		{`"progress": 1`, `"progress": 0`, "poll differs"},
+	} {
+		changed := bytes.Replace(data, []byte(tc.from), []byte(tc.to), 1)
+		altered := strings.Replace(string(cert), embedTrace(data), embedTrace(changed), 1)
+		if _, err := verify.CheckImageSource(t.Context(), altered, endpoint, changed); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("expected %q after changing %s, got %v", tc.want, tc.from, err)
+		}
+	}
+}
+
+func TestFrameSlotReplay(t *testing.T) {
+	binary := cliBinary(t)
+	const source = "../../examples/execution/round.koto"
+	const path = "../../examples/execution/frame.json"
+	proof := filepath.Join(t.TempDir(), "Frame.lean")
+	out, err := proofCommand(t, binary, "trace", "-proof", proof, "-events", path, source).CombinedOutput()
+	if err != nil {
+		t.Fatalf("trace: %v\n%s", err, out)
+	}
+	cert, err := os.ReadFile(proof)
+	if err != nil || !bytes.Contains(cert, []byte("theorem stillBorrowed")) || !bytes.Contains(cert, []byte("theorem physical_release")) {
+		t.Fatalf("no proof of the outstanding frame: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Changing both copies of the JSON must still fail against the
+	// separate arithmetic evidence and poll sequence.
+	changed := bytes.Replace(data, []byte("0, 0]"), []byte("0, 2]"), 1)
+	altered := strings.Replace(string(cert), embedTrace(data), embedTrace(changed), 1)
+	if _, err := verify.CheckImageSource(t.Context(), altered, endpoint, changed); err == nil || !strings.Contains(err.Error(), "provider samples differ") {
+		t.Fatalf("expected independent provider replay to reject the altered count: %v", err)
+	}
+}
+
+func embedTrace(data []byte) string {
+	var b strings.Builder
+	lang.WriteSourceBytes(&b, string(data))
+	return b.String()
+}
+
 func TestPortTraceReplay(t *testing.T) {
 	binary := cliBinary(t)
 	dir := t.TempDir()
@@ -90,8 +267,10 @@ func TestPortTraceReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	image := p.Image()
-	history := []byte(`{"max_noncommitting":1,"events":[
-		{"kind":"poll","worker":0,"progress":0,"control":"wouldBlock"},
+	// Exercise Go's field matching, including the two non-ASCII characters
+	// that fold to letters in these field names.
+	history := []byte(`{"Max_noncommitting":1,"event\u017f":[
+		{"\u212aind":"poll","worker":0,"progress":0,"control":"wouldBlock"},
 		{"kind":"poll","worker":0,"progress":1,"control":"ok","value":1},
 		{"kind":"poll","worker":0,"progress":0,"control":"ok"}]}`)
 	if err := os.WriteFile(path, history, 0600); err != nil {
@@ -112,6 +291,7 @@ func TestPortTraceReplay(t *testing.T) {
 		Source   string `json:"source_sha256"`
 		Trace    string `json:"trace_sha256"`
 		Returned *uint32
+		Minimum  *uint64 `json:"minimum_events"`
 		Proof    verify.Evidence
 	}
 	if err := json.Unmarshal(out, &report); err != nil || report.Format != "koto/protocol-trace/1" || report.Source != verify.Digest(image) ||
@@ -121,6 +301,9 @@ func TestPortTraceReplay(t *testing.T) {
 	if report.Returned == nil || *report.Returned != 0 {
 		t.Fatalf("missing zero return rank: %s", out)
 	}
+	if report.Minimum == nil || *report.Minimum != 0 {
+		t.Fatalf("expected zero remaining events at return: %s", out)
+	}
 
 	reject := func(proof string, input, events []byte, want string) {
 		t.Helper()
@@ -128,6 +311,8 @@ func TestPortTraceReplay(t *testing.T) {
 			t.Fatalf("expected %q, got %v", want, err)
 		}
 	}
+	reject(strings.Replace(string(cert), "def requiredEvents : Nat := 0", "def requiredEvents : Nat := 1", 1), image, history, "Progress.work finalState")
+
 	// Same endpoint and cursor, different files.
 	reject(string(cert), source, history, "protocol input bytes differ")
 	more := bytes.Replace(history, []byte(`0,"control":"wouldBlock"`), []byte(`1,"control":"errMore"`), 1)
@@ -135,17 +320,12 @@ func TestPortTraceReplay(t *testing.T) {
 
 	// Change both copies of the history. The reader must still compare
 	// the reported rank and retry allowance with the checked run.
-	embed := func(data []byte) string {
-		var b strings.Builder
-		lang.WriteSourceBytes(&b, string(data))
-		return b.String()
-	}
 	for _, tc := range []struct{ field, want string }{
 		{"value", "poll differs"},
-		{"max_noncommitting", "protocol retry allowance differs"},
+		{"Max_noncommitting", "protocol retry allowance differs"},
 	} {
 		changed := bytes.Replace(history, []byte(tc.field+`":1`), []byte(tc.field+`":0`), 1)
-		reject(strings.Replace(string(cert), embed(history), embed(changed), 1), image, changed, tc.want)
+		reject(strings.Replace(string(cert), embedTrace(history), embedTrace(changed), 1), image, changed, tc.want)
 	}
 }
 
@@ -250,16 +430,56 @@ func TestRetryPolicyAtCut(t *testing.T) {
 			}
 		})
 	}
-	policy := write("invalid.json", `{"entry":0,"states":[[[2,0]]]}`)
-	proof := write("unchanged.lean", "previous certificate")
-	cmd := proofCommand(t, binary, "trace", "-events", cut, "-retry-policy", policy, "-proof", proof, flat)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err == nil || stdout.Len() != 0 || !strings.Contains(stderr.String(), "cost 0 or 1") {
-		t.Fatalf("malformed proposal: %v, stdout=%s stderr=%s", err, &stdout, &stderr)
-	}
-	if after, err := os.ReadFile(proof); err != nil || string(after) != "previous certificate" {
-		t.Fatal("malformed proposal replaced the previous certificate")
+}
+
+func TestTraceInputDiagnostics(t *testing.T) {
+	binary := buildCLI(t)
+	const execution = "../../examples/execution/"
+	const ports = "../../examples/ports/testdata/"
+	for _, tc := range []struct {
+		name, source, events, flag, data, want string
+		historyError                           bool
+	}{
+		{"cost", execution + "release.koto", execution + "retry-cut.json", "-retry-policy",
+			`{"entry":0,"states":[[[2,0]]]}`, "cost 0 or 1", false},
+		{"target", execution + "release.koto", execution + "retry-cut.json", "-retry-policy",
+			`{"entry":0,"states":[[[1,null]]]}`, "/states/0/0/1", false},
+		{"admission", execution + "release.koto", execution + "permissions.json", "-admission",
+			`{"resource":"payload","routes":[{"class":"read","all":[null]}]}`, "/routes/0/all/0", false},
+		{"resource", execution + "release.koto", execution + "permissions.json", "-admission",
+			`{"resource":"other","routes":[]}`, `unknown source resource "other"`, false},
+		{"updates", ports + "score.koto", ports + "score-events.json", "-updates",
+			`{"format":"koto/updates/1","tags":1,"turns":[{"inputs":[600],"kept":0}],"requests":[]}`, "rank 600 outside receive 0 range [0,6)", false},
+		{"empty updates", ports + "score.koto", ports + "score-events.json", "-updates",
+			"", "empty update specification", false},
+		{"missing cutover", execution + "release.koto", execution + "release.json", "-retry-policy",
+			`{"entry":0,"states":[[]]}`, "requires cutover", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			input, proof := filepath.Join(dir, "input.json"), filepath.Join(dir, "previous.lean")
+			if err := os.WriteFile(input, []byte(tc.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(proof, []byte("previous certificate"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), binary, "trace", "-events", tc.events, tc.flag, input, "-proof", proof, tc.source)
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			want, other := input, tc.events
+			if tc.historyError {
+				want, other = other, want
+			}
+			err := cmd.Run()
+			if err == nil || stdout.Len() != 0 || !strings.Contains(stderr.String(), tc.want) ||
+				!strings.Contains(stderr.String(), want) || strings.Contains(stderr.String(), other) {
+				t.Fatalf("want %q in %s: %v, stdout=%s stderr=%s", tc.want, want, err, &stdout, &stderr)
+			}
+			if after, err := os.ReadFile(proof); err != nil || string(after) != "previous certificate" {
+				t.Fatal("failed trace replaced the previous certificate")
+			}
+		})
 	}
 }
 

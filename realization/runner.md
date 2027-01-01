@@ -4,9 +4,19 @@
 
 The staging rules specify the domains of `reify` and `reflect` and their round trips after normalization. The machine rules explain how the trampoline processes frames and decodes or resumes suspensions, including indexed ones.
 
+The stepwise evaluator can report a computation in progress. An [optimized worker](../metatheory/realization.md#what-may-an-optimized-worker-hide) that erases internal steps exposes source observations at stable points and keeps the clock and owner readable throughout. Admit the worker when a proved upper bound on uninterrupted internal work fits the budget. A [tighter budget](../metatheory/realization.md#can-a-few-calls-establish-the-bound) requires additional evidence. A pending source computation remains a valid evaluator state even when no such bound exists.
+
 Resource transitions compose along a saved stack. To derive its session transition, apply the frames to the open computation in order. A handler delimiter preserves the resource row and interprets operations in its body. Installing a policy delimiter preserves both rows. A suspension records the resource transition, the session action, and the session transition for the action followed by the saved stack. Resumption is affine. Discard requires identity transitions or a named session abort under its stated premises.
 
 At the runtime boundary, `stepObserve` uses `Μ` to produce a frontier. `routeEvidence(D_run,D_route)` combines the runner step and its routing evidence. Only `q_out : R_out → Ctrl[E]` projects that evidence to endpoint control. Ownership, scheduling and the basis for a terminal result remain explicit.
+
+The [executable trampoline](../examples/trampoline.lean) gives a checked instance of this distinction for [open programs](../correspondence.md#open-programs-and-saved-work). It keeps the nearest frame at the head of the stack. A return consumes one frame. A request searches outward for the first matching handler. At a suspension, `saved` reconstructs the open continuation under a formal answer. At a return, `completed` recovers the declared output state together with the host's remaining loan obligations.
+
+The same interpreter distinguishes a pending action from a parked question. An action can wait through any number of retries and host events. Its saved tail starts at the state reached by committing the action. A parked question needs a fresh resumption, a permitted answer and positive credit. A forwarded question restores the crossed policy delimiter in its original position. The [world check](../correspondence.md#when-a-world-check-can-be-erased) can be simplified when the requirement persists under extension.
+
+Input observations can outlive the code that requested them. In the trampoline model, slot zero holds the parked operation’s observation. Slots one through `w` retain the `w` observations required by the argument. The provider supplies them in order. `Memory.launch_iff` relates this representation to [argument preparation](../correspondence.md#from-a-source-argument-to-a-running-endpoint). Missing or surplus observations prevent entry.
+
+`Memory.mounted` preserves every supplied observation and the host’s obligations through execution. `Memory.handoff` takes the live cursor and a checked change of layout. The next worker can run just the remaining events while keeping each observation and its original world. The provider must keep the allocation live. Once the endpoint has returned and its loans have settled, `Memory.handBack_once` accounts for one return of the observations to the caller.
 
 ## IV  REIFY / REFLECT
 
@@ -109,9 +119,9 @@ defun(λx. e)                    = BindFrame(λx. reify e)        (DF-BIND)
 defun_unwind(λx. e)             = UnwindFrame(λx. reify e)      (DF-UNWIND)
 
 refun(MapFrame(f))              = λx. let y=f x in pure y, y fresh (RF-MAP)
-refun(BindFrame(g))             = λx. reflect(g x)                 (RF-BIND)
+refun(BindFrame(λx. a))         = λx. reflect a                    (RF-BIND)
 refun(ThenFrame(ξ))             = λ_. reflect ξ                    (RF-THEN)
-refun(UnwindFrame(u))           = λx. reflect(u x)                 (RF-UNWIND)
+refun(UnwindFrame(λx. a))       = λx. reflect a                    (RF-UNWIND)
 ```
 
 `defun` and `refun` range only over continuation frames `φ_k`. `EffectFrame` is a suspension discriminator consumed by the machine and has no `refun` case. `DF-THEN` applies only to a constant continuation and never drops a computation. Use `DF-MAP` for its displayed shape, then `DF-THEN` when its witness is supplied; otherwise use `DF-BIND`. The fallback keeps `reify e` inside the function body and does not evaluate that body while constructing the frame.
@@ -443,6 +453,10 @@ The coalgebra reveals one observable suspension step together with the precise a
 The local/environment bridge preserves the triple `(op, observe(c,p), k)`: `op` remains effect-row evidence in `Δ`, `observe(c,p)` remains ambient context evidence in `χ`, and `k` carries the explicit next environment parameter `τ_c`. A runner may materialize the visible frontier, but it cannot derive `op` from `χ`, derive `χ` from `op`, or update `τ_c` except through the continuation argument already exposed by the coalgebra.
 
 ### V.6  Runner Realization Boundary
+
+The [finite observation model](../examples/trampoline.lean) gives one implementation for a runner with a single pending computation. `Memory.store` writes the world and payload to the first slot of a nonempty slab. The operation, saved frames, generation and credit stay in the cursor. A running cursor ignores stale observations. `Memory.realizes` recovers the source result for every finite schedule. `Memory.preservation` recovers the typed frontier and host after a successful prefix.
+
+In this model a runner can drain once its program returns and no borrower remains. `Memory.returned` recovers the result and the remaining handles. `Memory.drain_once` shows that draining the resulting closed state cannot release the slab again. The allocation identity and capacity are fixed for the run. A provider must supply disjoint storage to simultaneous runners. The proof treats a slot as a mathematical value and gives no byte bound for a payload.
 
 The suspension coalgebra is still semantic: it exposes the operation label, the ambient view, and the tail continuation. A concrete runner may materialize that frontier through finite observation memory, but this is a second judgment layered over the coalgebra rather than a change to `Δ`, `Θ`, or the modal plane.
 

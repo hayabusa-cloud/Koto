@@ -1,0 +1,48 @@
+{
+  "format": "koto/role-go/1",
+  "source_sha256": "eb9d444efa63464cc82bb315aac6bf5bb2c1a01044a1f647cbeba9faba9a636f",
+  "binding_sha256": "7d7adff1254af5e78a520d9a643aa0648bd9f05302035840d3cbb5e723dbdb1e",
+  "target_sha256": "bf9f86e1b13f56a0de567628bd996f574586ecce2b127f263e3d3376af655f18",
+  "proof": {
+    "toolchain": "leanprover/lean4:v4.35.0",
+    "inputs_sha256": "86912bf88d04f971007a63dc331958ee9cb883de04e6ec581b9794f45286a371",
+    "certificate_sha256": "ff0dde5e688e70d09a4d263928b0d45bec658cef8cccc724936fab52e97121ba"
+  },
+  "host_typing": {
+    "package": "code.hybscloud.com/koto/examples/framed/gate",
+    "methods": {
+      "recv.bool": "func() (bool, uint64, error)",
+      "send.bool": "func(open bool) (uint64, error)"
+    },
+    "source_sha256": {
+      "host.go": "786d0188f9e9b49e265bb149e47187a47df816668e6f3a58f35131baa299ca32",
+      "room.go": "58dd20a24c384dc20cc868ffcdc4e141e406352d850aefb5b07b5c33d12498b9"
+    },
+    "go_block_sha256": "df565e2721e4fed378e86b5165487de26ce04596674586c3f668c01e12724e02",
+    "goos": "linux",
+    "goarch": "amd64"
+  },
+  "residual": {
+    "Resources": null,
+    "Session": null,
+    "HasSession": false
+  },
+  "checked": [
+    "normalized session word and slot typing on every arm",
+    "start and successor invariants",
+    "same offers for every finite poll prefix in the checked model",
+    "service contract on every state and input, lifted to the checked graph",
+    "pure reductions agree at every argument",
+    "direct Go graph recovered from the artifact",
+    "concrete Go host signatures",
+    "authored Go declarations included and type-checked with the machine"
+  ],
+  "assumptions": [
+    "host methods refine the action contracts",
+    "single owner; no copying after use or concurrent polling",
+    "same host and resource identities across polls",
+    "Go compiler and target recognizer correspondence",
+    "parser, nominal type checking and Boolean normalization correspond to the authored role",
+    "the Go block implements its host contracts and respects machine ownership"
+  ]
+}

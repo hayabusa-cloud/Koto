@@ -1,26 +1,29 @@
 # Multi-Target Canon
 
-> One formal Koto authority, many practical language mappings.
+The same endpoint can drive a Go service and clients written in several languages. Give each target a mapping from the same Koto contract.
 
 ## Rules
 
-1. **Reason in Koto.** Never treat target-language code as the primary thought. Koto is the model; target code is a mapping.
-2. **Preserve once.** Persist reusable framework terms as rules, skills, notes, refs, or examples only when they have future framework value.
-3. **Map many times.** The same Koto model may be mapped into Go, C#, C++, TypeScript, or WASM without rewriting the formal intent.
-4. **Preserve semantics and cost.** Target mappings must keep the Koto meaning and must not hide performance costs behind vague abstractions.
-5. **Stay development-phase.** Multi-target mapping belongs to reusable framework guidance, not to a published release surface or implementation-only planning material.
+1. **Start from Koto.** Describe the behavior and obligations in Koto before choosing a target representation.
+2. **Keep reusable guidance.** Record a rule, procedure, note, reference or example when it will help with another mapping.
+3. **Use one contract.** Derive the Go, C#, C++, TypeScript and WebAssembly representations from the same model.
+4. **Account for cost.** Preserve the model’s meaning and state what each target operation costs, including work the host performs.
+5. **Separate design from delivery.** Keep the mapping guidance reusable during development. Record release claims and implementation plans separately.
 
 ## Active Surface
 
-For finite endpoint images, the executable host-driven mapping produces all five targets from the same checked table. The offered action and next position are mechanized. The caller supplies the physical host operations. [Endpoint target interface](../../realization/endpoint-ir.md#project-to-a-host-driven-target)
+The finite endpoint compiler generates all five targets from one checked table. Lean establishes the offered action and the next position. The host supplies the physical operations.
 
-- `../../intake.md`
-- `../INDEX.md`
-- `../../skills/INDEX.md`
-- `../../notes/INDEX.md`
+| Input | How the host advances it |
+| --- | --- |
+| [Finite instruction graph](../../realization/endpoint-ir.md#project-to-a-host-driven-target) | Read `KotoOffer(pc)`, perform the action and pass the result to `KotoNext`. |
+| [Linked protocol role](../../realization/ports.md#bind-a-custom-transport) | Match a delivery to its peer and exchange with `KotoCommitExchange`. |
+| [Go endpoint with bound methods](../../compiler.md#concrete-host-contract) | Call `Step` to invoke the concrete operation on the host. |
+
+Follow the [workflow](../../intake.md) or browse the [rules](../INDEX.md), [skills](../../skills/INDEX.md) and [design notes](../../notes/INDEX.md).
 
 ## Formal Reference
 
-- `../../kernel.md`
-- `../workflow/reasoning.md`
-- `../workflow/two-world.md`
+- [Kernel](../../kernel.md)
+- [Reasoning workflow](../workflow/reasoning.md)
+- [Source and target reasoning](../workflow/two-world.md)

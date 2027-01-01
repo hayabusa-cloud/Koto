@@ -1,0 +1,14 @@
+protocol Player {
+  resource buffer badge;
+  resource buffer vote;
+  send true using vote;
+  release vote;
+  acquire buffer reply;
+  delegate badge;
+  recv Bool as ready using reply;
+  accept buffer returned;
+  release returned;
+  close;
+  release reply;
+  return ready;
+}

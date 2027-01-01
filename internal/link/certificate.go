@@ -84,17 +84,19 @@ func writeRole(b *strings.Builder, i int, r endpoint, result *lang.Value) {
 	state := lang.LeanState(r.Program.Resources, r.Program.Session, r.Program.HasSession)
 	indexed := r.tree.NeedsIndexedProof()
 	src := fmt.Sprintf("src%d", i)
-	if indexed {
+	if indexed || r.Program.HasDelimitedControl() {
 		b.WriteString("set_option Elab.async false\n")
 		fmt.Fprintf(b, "namespace Role%d\n", i)
-		r.Program.WriteAdmittedSource(b)
+		r.Program.WriteAdmittedSource(b, indexed)
 		fmt.Fprintf(b, "end Role%d\ndef src%d := Role%d.source\n", i, i, i)
-		fmt.Fprintf(b, "def start%d : Endpoint := ⟨%s, %s, [%s]⟩\n", i, r.tree.LeanClosed(src), state, strings.Join(peers, ", "))
 	} else {
 		fmt.Fprintf(b, "def src%d : Surface.Program := %s\n", i, r.Program.LeanSurface())
-		fmt.Fprintf(b, "def residual%d : SharedReceive.Residual := %s\n", i, r.Program.LeanResidual(r.tree))
-		fmt.Fprintf(b, "def start%d : Endpoint := ⟨SharedReceive.expand residual%d, %s, [%s]⟩\n", i, i, state, strings.Join(peers, ", "))
 	}
+	if !indexed {
+		fmt.Fprintf(b, "def residual%d : SharedReceive.Residual := %s\n", i, r.Program.LeanResidual(r.tree))
+	}
+	program, proof := r.tree.LeanSpecialization(indexed, src, fmt.Sprintf("residual%d", i), fmt.Sprintf("admitted%d", i))
+	fmt.Fprintf(b, "def start%d : Endpoint := ⟨%s, %s, [%s]⟩\n", i, program, state, strings.Join(peers, ", "))
 	if result != nil {
 		fmt.Fprintf(b, "def end%d : Endpoint := ⟨.pure %s, ⟨[], none⟩, []⟩\n", i, lang.LeanValue(*result))
 	}
@@ -103,7 +105,6 @@ func writeRole(b *strings.Builder, i int, r endpoint, result *lang.Value) {
 		method = "by decide +kernel"
 	}
 	fmt.Fprintf(b, "theorem admitted%d : Surface.check src%d [%s] start%d.state = some ⟨.%s, ⟨[], none⟩⟩ := %s\n", i, i, strings.Join(names, ", "), i, strings.ToLower(string(r.resultType)), method)
-	proof := r.tree.LeanSpecialization(indexed, src, fmt.Sprintf("residual%d", i), fmt.Sprintf("admitted%d", i))
 	fmt.Fprintf(b, "theorem specialized%d : Surface.specialize %s [] = some start%d.program := %s\n", i, src, i, proof)
 }
 
@@ -170,6 +171,10 @@ func writeWiringProof(b *strings.Builder, roles []Role, proof wiringProof) {
 		names = append(names, name)
 	}
 	fmt.Fprintf(b, "def declared := %s\n", strings.Join(names, " ++ "))
+	writeMatching(b, proof)
+}
+
+func writeMatching(b *strings.Builder, proof wiringProof) {
 	b.WriteString("def sends := declared.filter Wiring.Slot.sending\ndef receives := declared.filter (fun r => !r.sending)\n")
 	var receiver []string
 	for _, j := range proof.receiver {

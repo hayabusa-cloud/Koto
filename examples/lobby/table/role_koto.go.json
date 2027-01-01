@@ -2,11 +2,11 @@
   "format": "koto/F_branch/3",
   "source_sha256": "063bcc9dd203f7d84e74c25a00596939b01e55af2b182117773d3355da7cdd34",
   "binding_sha256": "07123d5c66fd03745ade029338aafffa1abe6e156c166bb785a87b1a695b2bd8",
-  "target_sha256": "1a4e5b765babfd61b4cac546e4fa8fdbacac9f13c9ad8ad565dad0d02e96e048",
+  "target_sha256": "85536f20a7c5d031275628d2652f83f00185f8d8e0050b7ddd35a41d23acedbf",
   "proof": {
     "toolchain": "leanprover/lean4:v4.35.0",
-    "inputs_sha256": "db8e46dd1f06a2d4fb3d4501ab406c45635fd3fb0d45b24f9101e50c4cef8a6b",
-    "certificate_sha256": "6324bf72ce4bac8751248de44b5add7b47b21e0ceb0e1f9af4edcf723a2c4d69"
+    "inputs_sha256": "86912bf88d04f971007a63dc331958ee9cb883de04e6ec581b9794f45286a371",
+    "certificate_sha256": "657d43dc0f971be5e4e10ec98a80e53d0fcfe13cfc2c1c9e1009782709b7771d"
   },
   "host_typing": {
     "package": "code.hybscloud.com/koto/examples/lobby/table",
@@ -35,7 +35,11 @@
     "abstract machine preservation and returned type/residual",
     "conditional polling bound by maximum path length",
     "direct Go control skeleton",
-    "concrete Go host signatures"
+    "concrete Go host signatures",
+    "all graph addresses reachable",
+    "minimum instruction count and unique history-preserving address map from every covered layout of the same specialized program",
+    "minimum instruction count among finite endpoints with the same offers and returns",
+    "reversing a successful address relocation before the next poll restores the original address"
   ],
   "assumptions": [
     "host methods refine the action contracts",

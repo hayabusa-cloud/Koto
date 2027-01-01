@@ -413,8 +413,12 @@ func TestReceiptInventory(t *testing.T) {
 					save(&h.retry[i])
 				}
 			}
+			admitted := len(live)
 			check := func() {
 				t.Helper()
+				if len(h.issued) != admitted {
+					t.Fatalf("owner remembers %d of %d identities", len(h.issued), admitted)
+				}
 				for r, slot := range live {
 					if _, ok := r.Observe(); !ok || r != slot.receipt {
 						t.Fatal("receipt moved or returned early")
@@ -449,6 +453,23 @@ func TestReceiptInventory(t *testing.T) {
 				}
 			}
 			clear(live)
+			check()
+			for i := range sends {
+				if !h.original[i].sent || h.retry[i].sent != (mask&(1<<i) != 0) {
+					t.Fatal("lost publication history after drain")
+				}
+				if _, err := h.send(i+1, i, 1); err != urex.ErrInvalidParam {
+					t.Fatalf("replayed instruction %d: %v", i, err)
+				}
+			}
+			for id := range h.issued {
+				// The provider is closed. A replay must be refused before
+				// TrySend, even when presented at another output address.
+				candidate := output{sealed: id}
+				if err := h.publish(1, &candidate, publication{}); err != urex.ErrInvalidParam || candidate.sealed != id {
+					t.Fatalf("replayed record after drain: %v", err)
+				}
+			}
 			check()
 			for i, c := range peers {
 				receive(t, c, wire(1))

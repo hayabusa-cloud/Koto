@@ -5,7 +5,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,9 +17,44 @@ import (
 	"code.hybscloud.com/urex"
 )
 
+type awardSend struct {
+	Role, Peer, Action string
+	Position           int
+	PeerCode           uint32 `json:"peer_code"`
+	Exchange           uint32
+	OutputIndex        *uint32 `json:"output_index"`
+}
+
+// Each player receives one award. Resolve both sends once, from the same
+// link report the clients use to bind their connections.
+func tableAwards(t *testing.T) (awardSend, awardSend) {
+	t.Helper()
+	data, err := os.ReadFile("round-schedule.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan struct{ Schedule []awardSend }
+	if err := json.Unmarshal(data, &plan); err != nil {
+		t.Fatal(err)
+	}
+	sends := make(map[string]awardSend)
+	for _, s := range plan.Schedule {
+		if s.Role == "table" && strings.HasPrefix(s.Action, "send.") {
+			sends[s.Peer] = s
+		}
+	}
+	first, second := sends["north"], sends["south"]
+	if first.OutputIndex == nil || second.OutputIndex == nil {
+		t.Fatal("missing table output", sends)
+	}
+	return first, second
+}
+
 // Exercise only the exported API. Change workers after each poll, including
 // a blocked receive, an accepted send, and the terminal release.
 func TestService(t *testing.T) {
+	first, second := tableAwards(t)
+	peer, index := first.PeerCode, *first.OutputIndex
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	south, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -27,6 +65,8 @@ func TestService(t *testing.T) {
 	var a *net.TCPConn
 	addresses := map[string]string{"north": "listen://127.0.0.1:0", "south": south.Addr().String()}
 	s, w, err := award.Open(ctx, addresses, func(address string) error {
+		// Reuse the map for the next round before Open dials south.
+		clear(addresses)
 		dest, err := net.ResolveTCPAddr("tcp4", address)
 		if err != nil {
 			return err
@@ -86,7 +126,7 @@ func TestService(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := old.Drive(n); ok || old.Retry(2, 0) != urex.ErrClosed {
+		if _, ok := old.Drive(n); ok || old.Retry(peer, index) != urex.ErrClosed {
 			t.Fatal("old grant retained authority")
 		}
 		if _, err := s.Replace(old); err != urex.ErrClosed {
@@ -104,12 +144,15 @@ func TestService(t *testing.T) {
 		}
 		if !report.Blocked {
 			committed++
-			if committed == 4 {
-				if err := w.Retry(3, 0); err != urex.ErrInvalidParam {
+			if committed == first.Position+1 {
+				if err := w.Retry(second.PeerCode, index); err != urex.ErrInvalidParam {
 					t.Fatal("retry on wrong peer", err)
 				}
+				if err := w.Retry(peer, first.Exchange); err != urex.ErrInvalidParam {
+					t.Fatal("used exchange number as output index", err)
+				}
 				for {
-					err := w.Retry(2, 0)
+					err := w.Retry(peer, index)
 					if err != iox.ErrWouldBlock {
 						if err != nil {
 							t.Fatal(err)
@@ -118,7 +161,7 @@ func TestService(t *testing.T) {
 					}
 					poll()
 				}
-				if err := w.Retry(2, 0); err != urex.ErrInvalidParam {
+				if err := w.Retry(peer, index); err != urex.ErrInvalidParam {
 					t.Fatal("duplicate retry", err)
 				}
 			}

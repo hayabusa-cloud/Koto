@@ -6,12 +6,24 @@ package lang
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 type routeStep struct {
 	action   Action
 	received bool
+}
+
+type pcPair struct {
+	left, right int
+}
+
+func (i Instruction) successor(bit bool) int {
+	if i.Kind == "receive" && !bit {
+		return i.No
+	}
+	return i.Next
 }
 
 func offered(i Instruction) Instruction {
@@ -52,6 +64,43 @@ func behaviorClasses(code []Instruction, classes map[Instruction]int) []int {
 	return ids
 }
 
+// Unequal classes with the same offer must differ on at least one
+// successor. Follow that reply in the finite graphs, preferring true,
+// without searching the product of their remaining continuations.
+func distinguishingPath(old, next []Instruction, oldClasses, newClasses []int, at pcPair) []bool {
+	var path []bool
+	for {
+		a, b := old[at.left], next[at.right]
+		if offered(a) != offered(b) {
+			return path
+		}
+		bit := oldClasses[a.Next] != newClasses[b.Next]
+		path = append(path, bit)
+		at = pcPair{a.successor(bit), b.successor(bit)}
+	}
+}
+
+// The witness carries a bit per commit. Only a branching receive needs
+// that bit to reproduce a decision, and either endpoint may read it.
+func (p Program) describeDivergence(old, next []Instruction, at pcPair, path []bool) string {
+	steps := make([]string, len(path))
+	for i, bit := range path {
+		a, b := old[at.left], next[at.right]
+		if a.Kind == "receive" || b.Kind == "receive" {
+			steps[i] = "recv " + strconv.FormatBool(bit)
+		} else {
+			steps[i] = p.DescribeOffer(a)
+		}
+		at = pcPair{a.successor(bit), b.successor(bit)}
+	}
+	when := "immediately"
+	if len(steps) != 0 {
+		when = "after [" + strings.Join(steps, ", ") + "]"
+	}
+	return fmt.Sprintf("%s\n  offers differ at addresses %d and %d (%s vs %s)", when, at.left, at.right,
+		p.DescribeOffer(old[at.left]), p.DescribeOffer(next[at.right]))
+}
+
 func afterReply(tree *Tree, i Instruction, bit bool) (*Tree, int) {
 	if i.Kind == "receive" && !bit {
 		return tree.No, i.No
@@ -66,24 +115,30 @@ type relocationLayout struct {
 	code []Instruction
 }
 
-func relocationLayouts(before, after Endpoint) ([2]relocationLayout, error) {
-	var pair [2]relocationLayout
-	for i, input := range [2]Endpoint{before, after} {
+func relocationLayouts(inputs ...Endpoint) ([]relocationLayout, error) {
+	layouts := make([]relocationLayout, len(inputs))
+	for i, input := range inputs {
 		tree, out, err := input.Elaborate()
 		if err != nil {
-			return pair, err
+			return nil, err
+		}
+		if i > 0 {
+			old := layouts[0]
+			switch {
+			case !slices.Equal(old.Resources, input.Resources):
+				return nil, fmt.Errorf("%s: replacement changes the declared resource bindings", input.path)
+			case old.HasSession != input.HasSession || !slices.Equal(old.Session, input.Session):
+				return nil, fmt.Errorf("%s: replacement changes the initial session", input.path)
+			case old.out.Type != out.Type:
+				return nil, fmt.Errorf("%s: replacement changes the result type", input.path)
+			case !old.out.equal(out):
+				return nil, fmt.Errorf("%s: replacement changes the residual resource or session obligations", input.path)
+			}
 		}
 		input.tree, input.out = tree, out
-		pair[i] = relocationLayout{input, input.PortableGraph(tree)}
+		layouts[i] = relocationLayout{input, input.Graph(tree)}
 	}
-	old, next := pair[0], pair[1]
-	if !slices.Equal(old.Resources, next.Resources) || old.HasSession != next.HasSession || !slices.Equal(old.Session, next.Session) {
-		return pair, fmt.Errorf("replacement changes the declared resource bindings or initial session")
-	}
-	if !old.out.equal(next.out) {
-		return pair, fmt.Errorf("replacement changes the result type or residual resource/session obligations")
-	}
-	return pair, nil
+	return layouts, nil
 }
 
 // Relocation finds a shared committed path to equal observable behavior.
@@ -100,19 +155,23 @@ func (before Endpoint) Relocation(after Endpoint, from int) (int, string, error)
 	classes := make(map[Instruction]int)
 	oldClasses := behaviorClasses(e.code, classes)
 	newClasses := behaviorClasses(next.code, classes)
-	visited := make(map[[2]int]bool)
+	visited := make(map[pcPair]bool)
 	var rest, newRest *Tree
 	var to int
+	rejected := -1
 	var path []routeStep
 	var visit func(*Tree, *Tree, int, int, []routeStep) bool
 	visit = func(old, revised *Tree, pc, dst int, prefix []routeStep) bool {
-		pair := [2]int{pc, dst}
+		pair := pcPair{pc, dst}
 		if visited[pair] {
 			return false
 		}
 		visited[pair] = true
 		if pc == from {
 			if oldClasses[pc] != newClasses[dst] {
+				if rejected < 0 {
+					rejected = dst
+				}
 				return false
 			}
 			rest, newRest, to, path = old, revised, dst, prefix
@@ -136,7 +195,13 @@ func (before Endpoint) Relocation(after Endpoint, from int) (int, string, error)
 		return false
 	}
 	if !visit(e.tree, next.tree, 0, 0, nil) {
-		return 0, "", fmt.Errorf("no common committed path to a matching continuation at old address %d", from)
+		if rejected < 0 {
+			return 0, "", fmt.Errorf("no common committed path to old address %d", from)
+		}
+		at := pcPair{from, rejected}
+		witness := distinguishingPath(e.code, next.code, oldClasses, newClasses, at)
+		return 0, "", fmt.Errorf("no matching continuation at old address %d\n  replacement address %d diverges %s",
+			from, rejected, e.Program.describeDivergence(e.code, next.code, at, witness))
 	}
 	var b strings.Builder
 	writeReplacementHeader(&b, e, next)
@@ -150,7 +215,7 @@ func (before Endpoint) Relocation(after Endpoint, from int) (int, string, error)
 		fmt.Fprintf(&b, ".poll %s ⟨⟨0, .ok⟩, %t⟩", e.LeanAction(step.action), step.received)
 	}
 	b.WriteString("]\n")
-	writeInterfaceLaws(&b, e, next)
+	writePairLaws(&b, "Old", "New", e, next)
 	b.WriteString(relocationLaws)
 	writeReplacementWitnesses(&b, e, next)
 	inputs := "the old and new .kir files"
@@ -181,18 +246,33 @@ func (l relocationLayout) fileCheck(namespace, side string) string {
 	return fmt.Sprintf("%sEndpointImage.replay %sWitness %s%s.target [%sFile]", namespace, name, namespace, side, name)
 }
 
-func writeReplacementHeader(b *strings.Builder, old, next relocationLayout) {
+func revisionName(i, last int) string {
+	switch i {
+	case 0:
+		return "Old"
+	case last:
+		return "New"
+	default:
+		return fmt.Sprintf("Via%d", i)
+	}
+}
+
+func writeReplacementHeader(b *strings.Builder, layouts ...relocationLayout) {
 	b.WriteString("import Proof.Audit\n" + branchOpens)
-	writeBranchCertificate(b, "Koto.Old", old.Program, old.tree, old.out, old.code, "")
-	writeBranchCertificate(b, "Koto.New", next.Program, next.tree, next.out, next.code, "")
+	for i, l := range layouts {
+		writeBranchCertificate(b, "Koto."+revisionName(i, len(layouts)-1), l.Program, l.tree, l.out, l.code, false)
+	}
 	b.WriteString("open Koto Koto.EndpointReplacement\nset_option maxRecDepth 16384\nset_option maxHeartbeats 4000000\n")
 }
 
-func writeReplacementWitnesses(b *strings.Builder, old, next relocationLayout) {
-	b.WriteString("def oldWitness : ByteArray := ")
-	WriteSourceBytes(b, old.Source)
-	b.WriteString("\ndef newWitness : ByteArray := ")
-	WriteSourceBytes(b, next.Source)
+func writeReplacementWitnesses(b *strings.Builder, layouts ...relocationLayout) {
+	for i, l := range layouts {
+		if i != 0 {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(b, "def %sWitness : ByteArray := ", strings.ToLower(revisionName(i, len(layouts)-1)))
+		WriteSourceBytes(b, l.Source)
+	}
 }
 
 // Follow both installed graphs from entry. A shared old address must always
@@ -225,81 +305,142 @@ func layoutMap(old, next []Instruction) []int {
 	return addresses
 }
 
-// RelocationTable certifies the domain and every destination in a pair of layouts.
-// Its main checks both original inputs and renders the table computed by Lean.
-func (before Endpoint) RelocationTable(after Endpoint) (string, error) {
-	pair, err := relocationLayouts(before, after)
+// RelocationPath follows the selected destination at each hop. Every hop
+// has its own arrival witness. Only the final table reaches the worker.
+func RelocationPath(inputs []Endpoint) (string, error) {
+	if len(inputs) < 2 {
+		return "", fmt.Errorf("relocation requires at least two endpoints")
+	}
+	layouts, err := relocationLayouts(inputs...)
 	if err != nil {
 		return "", err
 	}
-	e, next := pair[0], pair[1]
 	var b strings.Builder
-	writeReplacementHeader(&b, e, next)
-	writeInterfaceLaws(&b, e, next)
-	b.WriteString(tableLaws)
-	table := "searchedResume"
+	writeReplacementHeader(&b, layouts...)
+	last := len(layouts) - 1
+	for i := 1; i <= last; i++ {
+		from, to := revisionName(i-1, last), revisionName(i, last)
+		if last > 1 {
+			fmt.Fprintf(&b, "namespace Hop%d\n", i)
+		}
+		writePairLaws(&b, from, to, layouts[i-1], layouts[i])
+		writeTable(&b, from, to, layouts[i-1], layouts[i])
+		if last > 1 {
+			fmt.Fprintf(&b, "end Hop%d\n", i)
+		}
+	}
+	if last > 1 {
+		writeComposedTable(&b, last)
+	}
+	b.WriteString(`theorem preserves_source : LiveRevision.Correct Old.source Old.initial Old.expected Old.target :=
+  LiveRevision.source Old.source_accepted Old.specialized Old.represented
+#koto_audit valid
+#koto_audit preserves_source
+`)
+	if DistinctRows(layouts[last].code) {
+		b.WriteString(`theorem unique_position {es slots i j} (a b : LiveRevision.Plan Old.target es)
+    (left : a.play slots 0 = some ⟨New.target,i⟩)
+    (right : b.play slots 0 = some ⟨New.target,j⟩) : i = j :=
+  LiveRevision.unique_position (matchCode_sound Old.represented) a b left right
+    (GraphMinimum.distinct_sound (by decide +kernel))
+#koto_audit unique_position
+`)
+	}
+	writeReplacementTable(&b, layouts, `((Lean.toJson rows).compress ++ "\n")`)
+	return b.String(), nil
+}
+
+func writeReplacementTable(b *strings.Builder, layouts []relocationLayout, render string) {
+	writeReplacementWitnesses(b, layouts...)
+	last := len(layouts) - 1
+	b.WriteString("\ndef main (args : List String) : IO UInt32 := do\n  let [")
+	for i := range layouts {
+		fmt.Fprintf(b, "%sFile,", strings.ToLower(revisionName(i, last)))
+	}
+	fmt.Fprintf(b, "output] := args | throw <| IO.userError \"supply %d endpoints in order and an output table\"\n", len(layouts))
+	for i, l := range layouts {
+		fmt.Fprintf(b, "  let _ ← %s\n", l.fileCheck("", revisionName(i, last)))
+	}
+	fmt.Fprintf(b, "  Koto.Artifact.writeText output %s\n  return 0\n", render)
+}
+
+// Valid alone would also hold for a table that refuses every move. Check
+// every lookup against the ordered semantic tables, including missing rows.
+func writeComposedTable(b *strings.Builder, hops int) {
+	var rows, valid, resume, exact []string
+	for i := 1; i <= hops; i++ {
+		hop := fmt.Sprintf("Hop%d.", i)
+		rows = append(rows, hop+"rows")
+		valid = append(valid, hop+"valid")
+		resume = append(resume, hop+"resume")
+		exact = append(exact, hop+"rows_exact")
+	}
+	fmt.Fprintf(b, `def rows := [%s].foldl LiveRevision.fuse %s
+theorem valid : LiveRevision.Valid Old.target New.target rows :=
+  %s
+theorem path_exact (pc : Nat) :
+    LiveRevision.lookup rows pc =
+      [%s].foldl (fun dst hop => dst.bind (LiveRevision.lookup hop)) (some pc) := by
+  simp only [rows, LiveRevision.lookup_fuse, List.foldl_cons, List.foldl_nil, Option.bind_some,
+    %s]
+#koto_audit path_exact
+`, strings.Join(rows[1:], ", "), rows[0], strings.Join(valid, " |>.fuse "),
+		strings.Join(resume, ", "), strings.Join(exact, ", "))
+}
+
+func writeTable(b *strings.Builder, from, to string, e, next relocationLayout) {
+	fmt.Fprintf(b, tableLaws, from, to)
 	var addresses []int
 	if e.tree.NeedsIndexedProof() || next.tree.NeedsIndexedProof() {
 		addresses = layoutMap(e.code, next.code)
 	}
 	if addresses != nil {
 		b.WriteString("def destination (i : Nat) : Nat := ")
-		writeLookup(&b, 0, len(addresses), func(i int) { fmt.Fprint(&b, addresses[i]) })
-		b.WriteString(`
-def mappedResume := (List.range Old.target.length).map (fun i => some (destination i))
-theorem mapped_exact : mappedResume = resume := LayoutMap.table_eq
-  (matchCode_sound Old.represented) (matchCode_sound New.represented) (by decide +kernel) old_covers
-#koto_audit mapped_exact
-`)
-		table = "mappedResume"
+		writeLookup(b, 0, len(addresses), func(i int) { fmt.Fprint(b, addresses[i]) })
+		fmt.Fprintf(b, `
+def rows := (List.range %[1]s.target.length).map (fun i => some (destination i))
+theorem rows_exact : rows = resume := LayoutMap.table_eq
+  (matchCode_sound %[1]s.represented) (matchCode_sound %[2]s.represented) (by decide +kernel) old_covers
+#koto_audit rows_exact
+`, from, to)
 	} else {
-		b.WriteString(`def searchedResume := RelocationSearch.table
-  (matchCode_sound Old.represented) (matchCode_sound New.represented)
-theorem searched_exact : searchedResume = resume := RelocationSearch.table_eq _ _
-#koto_audit searched_exact
-`)
+		fmt.Fprintf(b, `def rows := RelocationSearch.table
+  (matchCode_sound %[1]s.represented) (matchCode_sound %[2]s.represented)
+theorem rows_exact : rows = resume := RelocationSearch.table_eq _ _
+#koto_audit rows_exact
+`, from, to)
 	}
-	writeReplacementWitnesses(&b, e, next)
-	inputs := "old.kir, new.kir"
-	if e.Image == nil || next.Image == nil {
-		inputs = "the old endpoint, the new endpoint"
-	}
-	fmt.Fprintf(&b, `
-def main (args : List String) : IO UInt32 := do
-  let [oldFile,newFile,output] := args | throw <| IO.userError "supply %s and an output table"
-  let _ ← %s
-  let _ ← %s
-  IO.FS.writeFile output ((Lean.toJson %s).compress ++ "\n")
-  return 0
-`, inputs, e.fileCheck("", "Old"), next.fileCheck("", "New"), table)
-	return b.String(), nil
+	fmt.Fprintf(b, `theorem valid : LiveRevision.Valid %[1]s.target %[2]s.target rows := by
+  rw [rows_exact]
+  exact LiveRevision.direct (matchCode_sound %[1]s.represented) (matchCode_sound %[2]s.represented)
+`, from, to)
 }
 
-const tableLaws = `def resume := BehavioralRelocation.table Old.target New.target Old.program New.program
-theorem no_destination {pc} (bound : pc < Old.target.length) :
-    resume[pc]? = some none ↔ ∀ dst, ¬ BehavioralRelocation.Eligible Old.target New.target Old.program New.program pc dst :=
+const tableLaws = `def resume := BehavioralRelocation.table %[1]s.target %[2]s.target %[1]s.program %[2]s.program
+theorem no_destination {pc} (bound : pc < %[1]s.target.length) :
+    resume[pc]? = some none ↔ ∀ dst, ¬ BehavioralRelocation.Eligible %[1]s.target %[2]s.target %[1]s.program %[2]s.program pc dst :=
   BehavioralRelocation.missing_iff bound
 theorem represented_cut {pc dst} (row : resume[pc]? = some (some dst)) :
-    ∃ u v, Represents Old.target pc u ∧ Represents New.target dst v ∧ EndpointBehavior.normal u = EndpointBehavior.normal v :=
-  BehavioralRelocation.represented_cut (matchCode_sound Old.represented) (matchCode_sound New.represented) row
+    ∃ u v, Represents %[1]s.target pc u ∧ Represents %[2]s.target dst v ∧ EndpointBehavior.normal u = EndpointBehavior.normal v :=
+  BehavioralRelocation.represented_cut (matchCode_sound %[1]s.represented) (matchCode_sound %[2]s.represented) row
 theorem common_arrival {pc dst} (row : resume[pc]? = some (some dst)) :
-    ∃ past after, MachineRun Old.target ⟨0,Old.initial⟩ past ⟨pc,after⟩ ∧
-      MachineRun New.target ⟨0,New.initial⟩ past ⟨dst,after⟩ := by
+    ∃ past after, MachineRun %[1]s.target ⟨0,%[1]s.initial⟩ past ⟨pc,after⟩ ∧
+      MachineRun %[2]s.target ⟨0,%[2]s.initial⟩ past ⟨dst,after⟩ := by
   rw [← same_interface.2.1]
-  exact BehavioralRelocation.common_arrival (matchCode_sound Old.represented) (matchCode_sound New.represented)
-    (check_iff.mp Old.accepted).2 row
+  exact BehavioralRelocation.common_arrival (matchCode_sound %[1]s.represented) (matchCode_sound %[2]s.represented)
+    (check_iff.mp %[1]s.accepted).2 row
 theorem original_source {pc dst past s future last} (row : resume[pc]? = some (some dst))
-    (pre : MachineRun Old.target ⟨0,Old.initial⟩ past ⟨pc,s⟩)
-    (post : MachineRun New.target ⟨dst,s⟩ future last) :
-    ∃ q env u v, Surface.Run ⟨Old.source,[],Old.initial⟩ (past ++ future) ⟨q,env,last.state⟩ ∧
-      Surface.Specializes q env u ∧ Represents New.target last.position v ∧ EndpointBehavior.normal u = EndpointBehavior.normal v :=
-  BehavioralRelocation.original_source Old.specialized (matchCode_sound Old.represented) (matchCode_sound New.represented) row pre post
-#koto_audit Old.source_accepted
-#koto_audit Old.specialized
-#koto_audit Old.represented
-#koto_audit New.source_accepted
-#koto_audit New.specialized
-#koto_audit New.represented
+    (pre : MachineRun %[1]s.target ⟨0,%[1]s.initial⟩ past ⟨pc,s⟩)
+    (post : MachineRun %[2]s.target ⟨dst,s⟩ future last) :
+    ∃ q env u v, Surface.Run ⟨%[1]s.source,[],%[1]s.initial⟩ (past ++ future) ⟨q,env,last.state⟩ ∧
+      Surface.Specializes q env u ∧ Represents %[2]s.target last.position v ∧ EndpointBehavior.normal u = EndpointBehavior.normal v :=
+  BehavioralRelocation.original_source %[1]s.specialized (matchCode_sound %[1]s.represented) (matchCode_sound %[2]s.represented) row pre post
+#koto_audit %[1]s.source_accepted
+#koto_audit %[1]s.specialized
+#koto_audit %[1]s.represented
+#koto_audit %[2]s.source_accepted
+#koto_audit %[2]s.specialized
+#koto_audit %[2]s.represented
 #koto_audit same_interface
 #koto_audit old_covers
 #koto_audit new_covers
@@ -309,20 +450,20 @@ theorem original_source {pc dst past s future last} (row : resume[pc]? = some (s
 #koto_audit original_source
 `
 
-func writeInterfaceLaws(b *strings.Builder, old, next relocationLayout) {
-	b.WriteString(`theorem same_interface :
-    Old.reserved = New.reserved ∧ Old.initial = New.initial ∧ Old.expected = New.expected := by decide
-`)
+func writePairLaws(b *strings.Builder, from, to string, old, next relocationLayout) {
+	fmt.Fprintf(b, `theorem same_interface :
+    %[1]s.reserved = %[2]s.reserved ∧ %[1]s.initial = %[2]s.initial ∧ %[1]s.expected = %[2]s.expected := by decide
+`, from, to)
 	for _, side := range []struct {
-		name string
-		tree *Tree
-	}{{"Old", old.tree}, {"New", next.tree}} {
+		label, name string
+		tree        *Tree
+	}{{"old", from, old.tree}, {"new", to, next.tree}} {
 		proof := "by decide"
 		if side.tree.NeedsIndexedProof() {
 			proof = side.name + ".covered"
 		}
 		fmt.Fprintf(b, "theorem %s_covers : EndpointImage.covers %s.target %s.program = true := %s\n",
-			strings.ToLower(side.name), side.name, side.name, proof)
+			side.label, side.name, side.name, proof)
 	}
 }
 

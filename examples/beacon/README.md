@@ -1,6 +1,6 @@
 # One beacon per round
 
-Two players race to claim a beacon. The first eligible player to claim it receives `Award`. If the winner claims it again, the referee sends `Receipt`. The other player receives `Refused` until the round ends.
+Two players race to claim a beacon. The first player on the roster to claim it gets `Award`. If the winner claims it again, the referee replies with `Receipt`. The other player gets `Refused` until the round expires.
 
 [Referee source](referee.koto) · [Retry a send or claim again](#what-survives-a-retry) · [Recurring roles](../../realization/roles.md)
 
@@ -14,11 +14,13 @@ sh examples/beacon/play.sh
 
 The script compiles the same referee program to Go and WebAssembly. It verifies the Go code in a temporary module using the [lobby’s runtime dependencies](../lobby/go.mod) and prints the path to the generated files. Both versions run locally.
 
-The [Go driver](testdata/room_test.go) plays 1,000 rounds, alternating the winner each round. Each turn has three incoming bits and two outgoing bits. Before each transfer succeeds, the host reports `iox.ErrWouldBlock`. The [WebAssembly driver](compare.mjs) then replays all 10,000 turns and compares each decision with the Go trace.
+The [Go driver](testdata/room_test.go) plays 1,000 rounds, alternating the winner each round. Every turn consists of three incoming bits and two outgoing bits. The host reports `iox.ErrWouldBlock` once before each bit goes through. The [WebAssembly driver](compare.mjs) replays the same turns and compares each decision with the Go trace. Look for `Go and WebAssembly agree on 10000 turns.`
 
 ## What survives a retry
 
-While the referee is in `Open`, either player can join, leave, or rejoin. The first claim from a player on the roster earns `Award`. The referee records the winner in `Won`. The invariant on `Won` requires exactly one winner.
+While the referee is in `Open`, either player can join, leave or rejoin. The first claim from a player on the roster earns `Award`. The referee records the winner in `Won`, whose invariant requires exactly one winner.
+
+Suppose the referee sends the first bit of `Award` and the second send blocks. The next poll retries the second bit. The referee can accept a new `Claim` only after it has sent the full reply.
 
 | Event | What the referee does |
 | --- | --- |

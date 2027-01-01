@@ -1,8 +1,8 @@
 # Nonblocking Session Runtime Bridge
 
-Status: Example.
+This example follows one send from its session type to a host operation. For a running implementation of the queue behavior, see the [multiplayer vote](lobby/README.md#bounded-session-transport).
 
-What happens to a sender's session when its queue is full? The local program below sends one byte string. A blocked attempt leaves it ready to try the same send again. An accepted send advances the sender to `end`.
+Suppose the queue is full. The sender keeps its byte string and the pending send. Once the queue accepts the payload, the session advances to `end`. The peer can read the payload later.
 
 <a id="lift"></a>
 
@@ -109,7 +109,7 @@ suspSessCap(s)   = ψ_send
 
 ## Compile the send to Go
 
-The Go realization uses the exact session operation plus explicit host-pair decoding:
+The following mapping specifies what a Go implementation must preserve for the `Bytes` example. It reifies a `kont` computation and decodes the pair returned by `step.StartExpr`.
 
 ```text
 ⟦frame⟧ = frame
@@ -125,11 +125,13 @@ emit_Ω(⟦e_send⟧_C) =
 
 ⟦stepObserve(true,ξ_send)⟧_C =
   decodePair_Ω(
-    cove.StepExprWith(true,
+    step.StartExpr(true,
       kont.Reify(kont.Perform(sess.Send[[]byte]{Value: frame}))))
 ```
 
-`decodePair_Ω` tests the returned `cove.SuspensionView` discriminator. Its completed branch retains the final contextual state; its suspended branch ignores the host zero placeholder.
+`decodePair_Ω` inspects the `step.View.Completed()` result. The completed branch keeps the final contextual state. The suspended branch ignores the zero value supplied as a placeholder.
+
+The [lobby adapter](lobby/session.go) handles one `byte` at a time. It constructs the operation directly with `kont.ExprPerform`, then calls `takt.Step` and `sess.Advance`. This illustrates how to keep a send pending on a full queue. The mapping below specifies the additional evidence required for the byte string example.
 
 The Go compilation is admissible exactly when the following conditions hold together. The IR must be the `SessionPerformIR` for `D_send` shown above. The [send checks](#verify) must establish handler coverage, linear ownership, duality, the session state after each outcome, the boundary between runner evidence and source ownership, and the distinction between control results. Any coercion, ownership change, scheduling decision, use of runner memory, or claim of completion must be explicit.
 

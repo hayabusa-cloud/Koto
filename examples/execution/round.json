@@ -1,0 +1,19 @@
+{
+  "requests": [
+    {"token": 7, "generation": 1, "loans": ["banner"]}
+  ],
+  "max_noncommitting": 1,
+  "offers": [5, 7, 7, 4, 7, 8, 9],
+  "events": [
+    {"kind": "admit", "token": 7, "generation": 1},
+    {"kind": "poll", "progress": 1, "control": "ok"},
+    {"kind": "poll", "progress": 0, "control": "wouldBlock"},
+    {"kind": "poll", "progress": 1, "control": "ok", "value": true},
+    {"kind": "result", "token": 7, "generation": 1},
+    {"kind": "poll", "progress": 1, "control": "ok"},
+    {"kind": "poll", "progress": 1, "control": "ok", "value": false},
+    {"kind": "poll", "progress": 0, "control": "ok"},
+    {"kind": "cqe", "token": 7, "generation": 1, "more": true},
+    {"kind": "poll", "progress": 0, "control": "wouldBlock"}
+  ]
+}

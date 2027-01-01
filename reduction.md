@@ -27,7 +27,7 @@ A rule's premises include its side conditions `side(R)`. For example, `residualE
 
 `↦` never allocates runner memory, consumes hidden ownership, advances a session frontier implicitly, or quotients endpoint control. Those changes are visible in `↦K` through `Θ`, `Σ`, `Μ`, `Φ`, and `Π`.
 
-Evaluation contexts are deterministic and left-to-right. `syntax.md` §I.12 is their single complete grammar. This section declares only the handler-delimited subsorts used below:
+Evaluation contexts are deterministic and left-to-right. [§I.12 of the syntax](syntax.md) gives their single complete grammar. This section declares only the handler-delimited subsorts used below.
 
 ```text
 𝔈_d^op = 𝔈_s^op =
@@ -55,13 +55,20 @@ J_K[e] ↦K
   Γ | Θ ⊢ e' @ r : T | Δ' ▷ Θ'
     ; χ ; Σ ; Μ ; Φ ; Π
 
-μ ; c ⊢_Μ stepObserve(c, ξ) ⇓ r_frontier ; μ'
+μ ; c ⊢_Μ stepObserve(c, ξ) ⇓ r_frontier ; μ'    value(c)
 ─────────────────────────────────────────────────────────────── (K-RUNNER)
-J_K[stepObserve(c, ξ)] ↦K J_K[frontier(r_frontier)]
+J_K[𝔈[stepObserve(c, ξ)]] ↦K J_K[𝔈[frontier(r_frontier)]]
+  where only Μ changes from μ to μ'
+
+μ ; c ⊢_Μ stepObserveIndexed(c,n,ξ) ⇓ indexAt(n,f) ; μ'    value(c)    value(n)
+─────────────────────────────────────────────────────────────── (K-RUNNER-INDEX)
+J_K[𝔈[stepObserveIndexed(c,n,ξ)]] ↦K J_K[𝔈[indexAt(n,f)]]
   where only Μ changes from μ to μ'
 ```
 
 In `K-SOURCE`, read the judgment on the right as the judgment for `e'` after one step. It keeps the same type, role, input and output resource rows, context, session transition, runner memory, temporal obligations, and policy. If the effect row changes, the rule must identify the effects that remain. The displayed premises give the whole rule. In particular, `WF_K` requires the resulting judgment to respect the distinctions among its components. [Well-formed judgments](metatheory/properties.md)
+
+To apply `K-SOURCE`, first derive the typing of the reduct from the original derivation and the ordinary reduction. The rule takes that typing as a premise. Invoking it alone cannot establish [source preservation](metatheory/properties.md#2--soundness). At a runner step, the evaluation context identifies the active request. Its frames remain outside the suspension. The runner returns its result to that same hole, using the memory transition of the single observation even for an indexed request.
 
 A source term is in normal form when it is a value, a pure return, or one of the frontiers listed below.
 
@@ -72,11 +79,13 @@ frontier_K(e) iff
   e = 𝔈[perform op(v)] and op is unhandled in the active Δ-coverage
   ∨ e = 𝔈[shift (λk.e')] and 𝔈 has no enclosing reset
   ∨ e = ξ for some well-typed Expr representation ξ
-  ∨ e = stepObserve(c, ξ)
-  ∨ e = stepObserveIndexed(c,n,ξ)
-  ∨ e = resumeTo(leq,s,x,c') and currentIndex(s) = 0
+  ∨ e = 𝔈[stepObserve(c,ξ)] and value(c)
+  ∨ e = 𝔈[stepObserveIndexed(c,n,ξ)] and value(c) and value(n)
+  ∨ e = 𝔈[resumeTo(leq,s,x,c')] and currentIndex(s) = 0
   ∨ e = match_o o {...} and o is not in Ctrl[E] normal form
 ```
+
+An observation reaches the runner with a staged expression `ξ` in the active hole of the [evaluation context](syntax.md#i12--evaluation-contexts--𝔈). For example, `(stepObserve((),ξ),())` waits for the runner with the right operand saved. In `(e,stepObserve((),ξ))` the second operand can expose its observation only after `e` becomes a value. The context stays in place across the boundary. Only the runner rules below can supply the observation and update memory. [Progress for products](Proof/RunnerBoundary.lean)
 
 No frontier invents `timeout`, `cancelled`, `closed`, or `finalized` as a top-level `Ctrl[E]` constructor.
 
@@ -216,7 +225,7 @@ reset 𝔈[shift (λk. e)]                ↦  e[κ[reset 𝔈[□]]/k]
 
 ### III.6  Reify, Reflect, and Expr Bridge
 
-The staging reductions are the source-facing rules of `realization/runner.md`. They do not allocate `Μ`; allocation appears only in the runner realization judgment.
+The staging reductions are the source-facing rules of the [runner](realization/runner.md). They do not allocate `Μ`. Allocation appears only in the runner realization judgment.
 
 ```text
 reify(pure v)               ↦ ExprPure(v)                       (R-PURE)
@@ -284,7 +293,7 @@ reflect (reify m)   ≅  m                                (RT-ER)
   𝔈[e] ↦ 𝔈[e']
 ```
 
-`notation.md` declares the `𝔈` sort and `syntax.md` §I.12 its grammar; the failure-payload set remains the distinct meta-variable `E`.
+The [notation ledger](notation.md) declares the `𝔈` sort. [§I.12 of the syntax](syntax.md) defines its grammar. The failure-payload set remains the distinct meta-variable `E`.
 
 ### III.8  Session-Effect Elaboration
 
@@ -567,6 +576,6 @@ checkCompletedRelation(indexed(n,pending(s)), v, rel)
   ↦  false                                                       (REL-PENDING)
 ```
 
-`frontier`, `indexed`, `completed`, `pending`, `resumed`, `indexAt`, and `resumeSusp` are notation for the realization carriers and refinements declared by `realization/runner.md`; they do not add kernel syntax.
+`frontier`, `indexed`, `completed`, `pending`, `resumed`, `indexAt`, and `resumeSusp` are notation for the realization carriers and refinements declared by the [runner](realization/runner.md). They do not add kernel syntax.
 
 ---

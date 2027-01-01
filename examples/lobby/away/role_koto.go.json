@@ -5,8 +5,8 @@
   "target_sha256": "92b018911a3a064f614d94f5737af597a264944e5cf81ed83843f44f678db433",
   "proof": {
     "toolchain": "leanprover/lean4:v4.35.0",
-    "inputs_sha256": "db8e46dd1f06a2d4fb3d4501ab406c45635fd3fb0d45b24f9101e50c4cef8a6b",
-    "certificate_sha256": "42dfa79221dc6af9f9dcbe2debc6a571db852c10368585535cae9e03b82d4719"
+    "inputs_sha256": "86912bf88d04f971007a63dc331958ee9cb883de04e6ec581b9794f45286a371",
+    "certificate_sha256": "04f09de5899013b05257951ec7b67c52d14010bc5a499a7c199d9ab2f58417a1"
   },
   "host_typing": {
     "package": "code.hybscloud.com/koto/examples/lobby/away",
@@ -35,7 +35,11 @@
     "abstract machine preservation and returned type/residual",
     "conditional polling bound by maximum path length",
     "direct Go control skeleton",
-    "concrete Go host signatures"
+    "concrete Go host signatures",
+    "all graph addresses reachable",
+    "minimum instruction count and unique history-preserving address map from every covered layout of the same specialized program",
+    "minimum instruction count among finite endpoints with the same offers and returns",
+    "reversing a successful address relocation before the next poll restores the original address"
   ],
   "assumptions": [
     "host methods refine the action contracts",

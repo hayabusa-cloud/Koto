@@ -199,7 +199,7 @@ private theorem replies {es ms rs} (h : agrees es ms rs) :
         obtain ⟨ok,v⟩ := r
         cases ok <;> simp [agrees] at h <;> simpa [commits, reply] using ih h.2
 
-private theorem values {a : Row} {p n word} (h : a.aligned p n word) :
+theorem Row.values {a : Row} {p n word} (h : a.aligned p n word) :
     a.entries.map Prod.snd = a.service.log.filterMap success := by
   simp only [Row.aligned,Bool.and_eq_true] at h
   rw [Row.entries, replies h.2]
@@ -227,8 +227,8 @@ private theorem local_growth {a b : Row} {p n word} (before : a.aligned p n word
     (after : b.aligned p n word) (history : Continues a b) :
     limit a word ≤ limit b word := by
   obtain ⟨same,log,eq,safe⟩ := history
-  have payloads := values after
-  rw [eq, List.filterMap_append, ← values before] at payloads
+  have payloads := Row.values after
+  rw [eq, List.filterMap_append, ← Row.values before] at payloads
   have len := congrArg List.length payloads
   simp only [List.length_map, List.length_append] at len
   obtain ⟨played,did⟩ := List.prefix_of_prefix_length_le
@@ -247,7 +247,7 @@ private theorem local_growth {a b : Row} {p n word} (before : a.aligned p n word
   rw [Nat.add_assoc]
   exact Nat.add_le_add_left step _
 
-private theorem at_role {ps bs vs ts n} {rows : List Row} {i : Nat} {a : Row} (h : aligned ps bs vs ts n rows)
+theorem at_role {ps bs vs ts n} {rows : List Row} {i : Nat} {a : Row} (h : aligned ps bs vs ts n rows)
     (row : rows[i]? = some a) : ∃ p, ps[i]? = some p ∧ a.aligned p n (expected bs vs ts i) := by
   simp only [aligned, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
   obtain ⟨hi,rfl⟩ := List.getElem?_eq_some_iff.mp row

@@ -1,8 +1,8 @@
 # Koto Rules
 
-Modeling, target, runtime, and workflow constraints. The [kernel](../kernel.md) and its ordered companions define the calculus; use the [repository index](../INDEX.md) for the specification.
+The [kernel](../kernel.md) and its ordered companions define the calculus. These rules explain how to model a program, map it to a host and check the resulting claims. See the [repository index](../INDEX.md) for the specification.
 
-Define each rule once, state its assumptions, and link it from supporting guidance.
+For an endpoint change, start with the [reasoning workflow](workflow/reasoning.md). For a new host, identify the [runtime operations](runtime/packages.md) and their [target representations](target/mapping.md). Define each rule once, state its assumptions and link to it from supporting guidance.
 
 | File | Scope |
 |------|-------|

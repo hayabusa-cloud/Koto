@@ -1,0 +1,8 @@
+{
+  "format": "koto/link/1",
+  "roles": [
+    {"name": "judge", "source": "trap.koto", "peers": ["player", "room", "player"]},
+    {"name": "player", "source": "player.koto"},
+    {"name": "room", "source": "room.koto"}
+  ]
+}

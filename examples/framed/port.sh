@@ -11,5 +11,5 @@ if [ -d vendor ]; then
   cp -R vendor "$work/"
 fi
 koto compile -timeout 15m -binding testdata/port/binding.json -host "$work" -o "$work/verdict.go" testdata/port/verdict.koto
-koto verify -timeout 15m -binding testdata/port/binding.json -host "$work" -target "$work/verdict.go" testdata/port/verdict.koto
+koto check -timeout 15m -binding testdata/port/binding.json -host "$work" -target "$work/verdict.go" testdata/port/verdict.koto
 go -C "$work" test -race -count=1 -timeout 120s -run '^TestFramedVerdict$' -v .

@@ -8,16 +8,47 @@ import (
 	"strings"
 )
 
-// WriteAdmittedSource keeps the reference admission of the actual vectors as a named
-// theorem. Subsequent checks can project the ordinary source without running
-// the lexical plan checker again.
-func (p Program) WriteAdmittedSource(b *strings.Builder) {
-	if p.authored == nil {
+// HasDelimitedControl reports whether the original endpoint used a prompt.
+func (p Program) HasDelimitedControl() bool {
+	return p.authored != nil && p.authored.hasControl()
+}
+
+// WriteAdmittedSource names the lexical source shared by graph and link
+// proofs. Only indexed proofs need to split admission across paths.
+func (p Program) WriteAdmittedSource(b *strings.Builder, indexed bool) {
+	control := p.HasDelimitedControl()
+	if p.authored == nil || !indexed && !control {
 		fmt.Fprintf(b, "def source : Koto.Surface.Program := %s\n", p.LeanSurface())
 		return
 	}
 	fmt.Fprintf(b, "def inputs : Koto.OwnedSurface.Inputs := %s\n", p.leanInputs())
-	fmt.Fprintf(b, "def authored : Koto.JoinArguments.Source := %s\n", p.authored.leanLexicalTerm())
+	if control {
+		fmt.Fprintf(b, "def control : Koto.Delimited.Term := %s\n", p.authored.leanLexicalTerm())
+		b.WriteString(`theorem control_ok : (Koto.Delimited.expand inputs control).isSome = true := by decide
+def authored : Koto.JoinArguments.Source := (Koto.Delimited.admitted inputs control control_ok).val
+`)
+	} else {
+		fmt.Fprintf(b, "def authored : Koto.JoinArguments.Source := %s\n", p.authored.leanLexicalTerm())
+	}
+	if indexed {
+		writeLexicalPaths(b)
+	} else {
+		b.WriteString("theorem lexical : (Koto.JoinSelection.elaborate inputs authored).isSome = true := by decide\n")
+	}
+	b.WriteString(`def source : Koto.Surface.Program := Koto.GraphAdmission.source inputs authored lexical
+theorem original : Koto.JoinSelection.elaborate inputs authored = some source :=
+  Koto.GraphAdmission.source_exact lexical
+#print axioms original
+`)
+	if control {
+		b.WriteString(`theorem frame_source : Koto.Delimited.fromFrames inputs control = some source :=
+  Koto.Delimited.source_exact control_ok original
+#print axioms frame_source
+`)
+	}
+}
+
+func writeLexicalPaths(b *strings.Builder) {
 	// Four successive branch choices divide a cold kernel check into at most
 	// sixteen exhaustive obligations. Every leaf checks both arms thereafter.
 	var paths func(int, []string)
@@ -37,10 +68,6 @@ func (p Program) WriteAdmittedSource(b *strings.Builder) {
 	paths(1, nil)
 	b.WriteString(`theorem lexical : (Koto.JoinSelection.elaborate inputs authored).isSome = true :=
   Koto.GraphAdmission.lexical_from_paths (by decide) (by decide +kernel) path1
-def source : Koto.Surface.Program := Koto.GraphAdmission.source inputs authored lexical
-theorem original : Koto.JoinSelection.elaborate inputs authored = some source :=
-  Koto.GraphAdmission.source_exact lexical
-#print axioms original
 `)
 }
 

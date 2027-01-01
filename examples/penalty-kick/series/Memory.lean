@@ -470,6 +470,156 @@ theorem later_request :
 #koto_audit later_request
 end Menu
 
+/-- The compact role and its replacement have seen the same polls since
+entry. The tracked address and tag recover the replacement's exact state. -/
+structure Cut (a b : Branch.Code) (t : History.Table) (past : List Poll)
+    (offers : List Nat) (d : History.State) (j : Nat) : Prop where
+  compact : run (target a) 0 past = some (offers,d.1)
+  replacement : run (target b) 0 past = some (offers,j)
+  destination : History.resume t d = some j
+
+namespace Cut
+variable {a b : Branch.Code} {t : History.Table}
+
+theorem entry (ok : History.check a b t = true) : Cut a b t [] [] (0,0) 0 := by
+  simp only [History.check, Bool.and_eq_true] at ok
+  exact ⟨rfl,rfl,eq_of_beq ok.1.1⟩
+
+/-- Between exact handoffs either role can undergo ordinary checked changes.
+Their final cursors can differ. The tracker still selects the address the
+replacement would have reached by running from the start. -/
+theorem advance (ok : History.check a b t = true) {past offers d j}
+    (atCut : Cut a b t past offers d j) (cmds : List Live.Command) :
+    ∃ ops e k u v,
+      Live.drive (a,d.1) cmds = some (ops,u) ∧
+      Live.drive (b,j) cmds = some (ops,v) ∧
+      run (History.step a t) d (Live.polls cmds) = some (ops,e) ∧
+      Cut a b t (past ++ Live.polls cmds) (offers ++ ops) e k := by
+  obtain ⟨ops,e,k,left,track,right,hit⟩ := History.suffix ok atCut.destination (Live.polls cmds)
+  obtain ⟨u,old⟩ := Live.replay cmds left
+  obtain ⟨v,new⟩ := Live.replay cmds right
+  exact ⟨ops,e,k,u,v,old,new,track,Network.run_append atCut.compact left,
+    Network.run_append atCut.replacement right,hit⟩
+
+#koto_audit entry
+#koto_audit advance
+
+/-- Future offers identify an address if no two addresses can answer
+every poll sequence alike. -/
+def Separated (a : Branch.Code) : Prop :=
+  ∀ i k, (∀ qs, Change.Agree a a (i,k) qs) → i = k
+
+open Recursive (Matches)
+
+/-- When can any matching implementation and any matching return to
+the original role recover its exact address? The reference must be
+able to answer every input, as it can at a checked history cell. -/
+theorem projection_iff (a : Branch.Code) :
+    Separated a ↔ ∀ i (c : Live.Cursor) k,
+      (∀ qs, ∃ ops j, run (target a) i qs = some (ops,j)) →
+      Matches a i c → Matches c.1 c.2 (a,k) → i = k := by
+  constructor
+  · intro separate i c k total active back
+    apply separate i k
+    intro qs
+    obtain ⟨ops,j,left⟩ := total qs
+    obtain ⟨u,mid⟩ := active qs ops j left
+    obtain ⟨v,right⟩ := back qs ops u mid
+    exact ⟨ops,j,v,left,right⟩
+  · intro recover i k agree
+    refine recover i (a,i) k ?_ (Matches.refl a i) ?_
+    · intro qs
+      obtain ⟨ops,j,_,left,_⟩ := agree qs
+      exact ⟨ops,j,left⟩
+    · intro qs ops j left
+      obtain ⟨_,_,v,first,last⟩ := agree qs
+      obtain ⟨rfl,_⟩ := Prod.mk.inj (Option.some.inj (first.symm.trans left))
+      exact ⟨v,last⟩
+
+/-- Each compact row groups exactly the destinations with the same
+future offers. Different tags in a row can still record different pasts. -/
+theorem same_row_iff (ok : History.check a b t = true) (separate : Separated a)
+    {d e : History.State} {j k : Nat}
+    (first : History.resume t d = some j) (second : History.resume t e = some k) :
+    d.1 = e.1 ↔ ∀ qs, Change.Agree b b (j,k) qs := by
+  constructor
+  · intro eq qs
+    obtain ⟨_,_,u,left,_,x,_⟩ := History.suffix ok first qs
+    obtain ⟨_,_,v,right,_,y,_⟩ := History.suffix ok second qs
+    rw [eq] at left
+    obtain ⟨rfl,_⟩ := Prod.mk.inj (Option.some.inj (left.symm.trans right))
+    exact ⟨_,u,v,x,y⟩
+  · intro same
+    apply separate
+    intro qs
+    obtain ⟨_,u,_,left,_,x,_⟩ := History.suffix ok first qs
+    obtain ⟨_,v,_,right,_,y,_⟩ := History.suffix ok second qs
+    obtain ⟨_,_,_,p,q⟩ := same qs
+    obtain ⟨rfl,_⟩ := Prod.mk.inj (Option.some.inj (x.symm.trans p))
+    obtain ⟨rfl,_⟩ := Prod.mk.inj (Option.some.inj (y.symm.trans q))
+    exact ⟨_,u.1,v.1,left,right⟩
+
+/-- A present row of an ordinary return table supplies a projection. -/
+theorem return_matches {g : Branch.Code} {r bad : Change.Relation}
+    {rows : List Change.Row} {i k : Nat} {path : Bits}
+    (ok : Change.check g a r rows bad = true) (row : rows[i]? = some (some (k,path))) :
+    Matches g i (a,k) := by
+  intro qs ops j act
+  obtain ⟨_,_,u,left,right,_⟩ := (Change.safe ok row).2 qs
+  obtain ⟨rfl,_⟩ := Prod.mk.inj (Option.some.inj (left.symm.trans act))
+  exact ⟨u,right⟩
+
+variable {past : List Poll} {offers : List Nat} {d : History.State} {j : Nat}
+
+/-- Ordinary changes preserve matching by Matches.install. An exact
+installation at the decoded destination also preserves it. -/
+theorem resume_matches (ok : History.check a b t = true)
+    (atCut : Cut a b t past offers d j) : Matches a d.1 (b,j) := by
+  intro qs ops i act
+  obtain ⟨_,_,k,left,_,right,_⟩ := History.suffix ok atCut.destination qs
+  obtain ⟨rfl,_⟩ := Prod.mk.inj (Option.some.inj (left.symm.trans act))
+  exact ⟨k,right⟩
+
+/-- Project before polling the active cursor. A checked return row
+supplies back without installing the original graph. Updating the
+private tag reads just the projected cell and the current poll. -/
+theorem projected_poll (ok : History.check a b t = true) (separate : Separated a)
+    (atCut : Cut a b t past offers d j) {c : Live.Cursor} {i : Nat}
+    (active : Matches a d.1 c) (back : Matches c.1 c.2 (a,i)) (q : Poll) :
+    i = d.1 ∧ ∃ op u e k,
+      target c.1 q c.2 = some (op,u) ∧
+      (History.read t (i,d.2)).map (fun cell => History.update cell d.2 q) = some e.2 ∧
+      Matches a e.1 (c.1,u) ∧ Cut a b t (past ++ [q]) (offers ++ [op]) e k := by
+  have addr : d.1 = i := by
+    refine (projection_iff a).mp separate _ _ _ ?_ active back
+    intro qs
+    obtain ⟨ops,e,_,left,_⟩ := History.suffix ok atCut.destination qs
+    exact ⟨ops,e.1,left⟩
+  subst i
+  obtain ⟨ops,e,k,left,track,right,hit⟩ := History.suffix ok atCut.destination [q]
+  obtain ⟨op,w,tail,action,rest,rfl⟩ := Live.run_cons left
+  obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj rest)
+  obtain ⟨u,step,next⟩ := active.poll action
+  refine ⟨rfl,op,u,e,k,step,?_,next,Network.run_append atCut.compact left,
+    Network.run_append atCut.replacement right,hit⟩
+  have move : History.step a t q d = some (op,e) := by
+    cases h : History.step a t q d with
+    | none => simp [run,h] at track
+    | some pair =>
+      obtain ⟨_,_⟩ := pair
+      simpa [run,h] using track
+  obtain ⟨cell,hcell,tail⟩ := Option.bind_eq_some_iff.mp move
+  obtain ⟨⟨_,_⟩,_,eq⟩ := Option.bind_eq_some_iff.mp tail
+  rw [hcell]
+  exact congrArg (fun p => some p.2.2) (Option.some.inj eq)
+
+#koto_audit projection_iff
+#koto_audit same_row_iff
+#koto_audit return_matches
+#koto_audit resume_matches
+#koto_audit projected_poll
+end Cut
+
 open Notice.Phase Command
 
 inductive Request where
@@ -545,6 +695,26 @@ def code : Branch.Code :=
    .action (.send (.bool true)) 3, .receive 0 2]
 
 def pc (side : Bool) := if side then 2 else 0
+
+private def probe : List Poll := [⟨true,false⟩,⟨false,false⟩]
+
+private theorem in_range {i j ops} (h : run (target code) i probe = some (ops,j)) :
+    i < 4 := by
+  obtain ⟨_,_,_,step,_⟩ := Live.run_cons h
+  obtain ⟨_,row,_⟩ := Option.map_eq_some_iff.mp step
+  simpa [EndpointTarget.table, code] using (List.getElem?_eq_some_iff.mp row).choose
+
+/-- The two waiting addresses both offer a receive. After a save
+they offer different dives. Two offers suffice for all four addresses. -/
+theorem separated : Cut.Separated code := by
+  have distinct : ∀ i j : Fin 4,
+      (run (target code) i.val probe).map Prod.fst =
+      (run (target code) j.val probe).map Prod.fst → i.val = j.val := by decide +kernel
+  intro i j same
+  obtain ⟨ops,u,v,left,right⟩ := same probe
+  exact distinct ⟨i,in_range left⟩ ⟨j,in_range right⟩ (by simp [left,right])
+
+#koto_audit separated
 
 theorem address (x : History) (goal : Bool) :
     target code ⟨false,goal⟩ (pc x.side) = some (4 + x.side.toNat, pc x.side) ∧

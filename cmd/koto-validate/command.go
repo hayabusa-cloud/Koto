@@ -40,11 +40,13 @@ func runGo(ctx context.Context, dir string, env []string, out io.Writer, args ..
 }
 
 func runCommand(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) error {
-	fmt.Printf("RUN %s %s\n", name, strings.Join(args, " "))
+	if _, err := fmt.Printf("RUN %s %s\n", name, strings.Join(args, " ")); err != nil {
+		return err
+	}
 	cmd := process.Command(ctx, name, args...)
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, out, os.Stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
+		return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), process.WithContextError(ctx, err))
 	}
 	return nil
 }

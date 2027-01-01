@@ -73,7 +73,7 @@ if [ "$#" -gt 0 ]; then
 fi
 sh link-clients.sh
 koto compile -timeout 15m -binding binding.json -host . -o award.go table.koto
-koto verify -timeout 15m -binding binding.json -host . -target award.go table.koto
+koto check -timeout 15m -binding binding.json -host . -target award.go table.koto
 go test -race -count=1 -timeout 20m -run '^TestAward(Web)?$' -v .
 for order in round reverse; do
     if [ "$#" -gt 0 ]; then

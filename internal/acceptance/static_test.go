@@ -17,6 +17,11 @@ func TestStaticDistribution(t *testing.T) {
 		name, readme, guide, want string
 	}{
 		{"valid", "# Start\n[Guide](guide.md#use-1)\n```text\n[not a link](missing)\n```\n", "# Use\n# Use\n", ""},
+		{"linked badge", "[![Guide](https://example.org/badge.svg)](guide.md#use)", "# Use", ""},
+		{"missing badge destination", "[Guide](guide.md)\n[![CLI](https://example.org/cli.svg)](missing.md)", "# Guide", "broken link missing.md"},
+		{"missing badge heading", "[![Guide](badge.svg)](guide.md#missing)", "# Guide", "missing anchor guide.md#missing"},
+		{"missing badge image", "[![Guide](missing.svg)](guide.md)", "# Guide", "broken link missing.svg"},
+		{"badge in code", "`[![Example](missing.svg)](missing.md)` [Guide](guide.md)", "# Guide", ""},
 		{"numbered heading before duplicate", "[Guide](guide.md#use-2)", "# Use\n# Use-1\n# Use\n", ""},
 		{"numbered heading after duplicate", "[Guide](guide.md#use-1-1)", "# Use\n# Use\n# Use-1\n", ""},
 		{"multiple occupied suffixes", "[Guide](guide.md#use-3)", "# Use\n# Use-1\n# Use-2\n# Use\n", ""},
@@ -34,7 +39,7 @@ func TestStaticDistribution(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			for name, data := range map[string]string{"README.md": tc.readme, "guide.md": tc.guide, "file.go": "package example\n"} {
+			for name, data := range map[string]string{"README.md": tc.readme, "guide.md": tc.guide, "file.go": "package example\n", "badge.svg": "<svg/>"} {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
 					t.Fatal(err)
 				}

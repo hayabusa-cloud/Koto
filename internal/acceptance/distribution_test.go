@@ -123,7 +123,7 @@ func TestDistributionRejectsExcludedLinks(t *testing.T) {
 }
 
 func TestDistributionRejectsOverlappingTarget(t *testing.T) {
-	for _, name := range []string{"same", "nested", "source alias", "target alias"} {
+	for _, name := range []string{"same", "nested", "source alias", "target alias", "target via parent"} {
 		t.Run(name, func(t *testing.T) {
 			parent := t.TempDir()
 			root := filepath.Join(parent, "source")
@@ -139,6 +139,11 @@ func TestDistributionRejectsOverlappingTarget(t *testing.T) {
 			switch name {
 			case "same":
 				target = root
+			case "target via parent":
+				if err := os.Symlink(nested, filepath.Join(parent, "active")); err != nil {
+					t.Fatal(err)
+				}
+				target = parent + "/active/../stage"
 			case "source alias", "target alias":
 				alias := filepath.Join(parent, "alias")
 				if err := os.Symlink(parent, alias); err != nil {

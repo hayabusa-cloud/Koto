@@ -1,5 +1,5 @@
-import Proof.BehavioralRelocation
-import Proof.EndpointImage
+import Proof.GraphMinimum
+import Proof.Installed
 
 /-! A functional map of instruction addresses determines every resume row. -/
 namespace Koto.LayoutMap
@@ -112,5 +112,258 @@ theorem table_eq (left : Represents old 0 p) (right : Represents new 0 q)
         (BehavioralRelocation.selected found)
       simp [found,h,eq]
   · simp [List.getElem?_eq_none (by omega : (table old new p q).length ≤ i),h]
+
+/-- A trace position carries enough information for reindexing exactly
+    when all histories that reach it agree on their destination. -/
+def Determines (old new : Code) : Prop :=
+  ∀ ⦃x y i⦄, follow old 0 x = some i → follow old 0 y = some i →
+    follow new 0 x = follow new 0 y
+
+private theorem paired (left : Represents old i p) (right : Represents new j p)
+    (arrival : follow old i w = some pc) :
+    ∃ dst q, follow new j w = some dst ∧ Represents old pc q ∧ Represents new dst q := by
+  induction left generalizing j w pc with
+  | pure row =>
+    cases w with
+    | nil => cases Option.some.inj arrival; exact ⟨_,_,rfl,.pure row,right⟩
+    | cons ab rest => simp [follow,edge,row] at arrival
+  | @seq i k p a row tail ih =>
+    cases w with
+    | nil => cases Option.some.inj arrival; exact ⟨_,_,rfl,.seq row tail,right⟩
+    | cons ab rest =>
+      cases right with
+      | seq other child =>
+        rcases ab with ⟨act,bit⟩
+        by_cases eq : a = act
+        · subst act
+          simpa [follow,edge,other] using ih child (w := rest) (pc := pc)
+            (by simpa [follow,edge,row] using arrival)
+        · simp [follow,edge,row,eq] at arrival
+  | @receive i y p n q row yes no iy ino =>
+    cases w with
+    | nil => cases Option.some.inj arrival; exact ⟨_,_,rfl,.receive row yes no,right⟩
+    | cons ab rest =>
+      cases right with
+      | receive other l r =>
+        rcases ab with ⟨act,bit⟩
+        by_cases eq : act = .recv .bool
+        · subst act
+          cases bit
+          · simpa [follow,edge,other] using ino r (w := rest) (pc := pc)
+              (by simpa [follow,edge,row] using arrival)
+          · simpa [follow,edge,other] using iy l (w := rest) (pc := pc)
+              (by simpa [follow,edge,row] using arrival)
+        · simp [follow,edge,row,eq] at arrival
+
+private theorem extend (arrival : follow g i w = some j) (a : Sequence.Action) (b : Bool) :
+    follow g i (w ++ [(a,b)]) = edge g j a b := by
+  induction w generalizing i with
+  | nil => cases Option.some.inj arrival; simp [follow]
+  | cons x xs ih =>
+    obtain ⟨_,step,tail⟩ := Option.bind_eq_some_iff.mp arrival
+    simpa [follow,step] using ih tail
+
+/-- A row check is equivalent to translating every committed history.
+    Coverage ensures the histories visit every row being checked. -/
+theorem checks_iff (a : Represents old 0 p) (b : Represents new 0 p)
+    (covered : EndpointImage.covers old p = true) :
+    checks old new f = true ↔
+      ∀ w i, follow old 0 w = some i → follow new 0 w = some (f i) := by
+  constructor
+  · intro ok w i h
+    have entry := (Bool.and_eq_true _ _ |>.mp ok).1
+    simpa only [beq_iff_eq.mp entry] using move_word ok w h
+  intro track
+  simp only [checks, Bool.and_eq_true, List.all_eq_true, List.mem_range, beq_iff_eq]
+  refine ⟨(Option.some.inj (track [] 0 rfl)).symm, ?_⟩
+  intro i hi
+  obtain ⟨w,_,arrive,_⟩ := reachable a (EndpointImage.covers_iff.mp covered i hi)
+  obtain ⟨dst,q,arrive',left,right⟩ := paired a b arrive
+  cases Option.some.inj (arrive'.symm.trans (track w i arrive))
+  have step (act bit k) (h : edge old i act bit = some k) :
+      edge new (f i) act bit = some (f k) := by
+    rw [← extend arrive' act bit]
+    exact track _ _ ((extend arrive act bit).trans h)
+  cases left with
+  | pure row =>
+    cases right with
+    | pure other => simp [row,other,translate]
+  | @seq _ k _ act row _ =>
+    cases right with
+    | seq other _ =>
+      have eq := step act false k (by simp [edge,row])
+      simp [edge,other] at eq
+      simp [row,other,translate,eq]
+  | @receive _ y _ n _ row _ _ =>
+    cases right with
+    | receive other _ _ =>
+      have yes := step (.recv .bool) true y (by simp [edge,row])
+      have no := step (.recv .bool) false n (by simp [edge,row])
+      simp [edge,other] at yes no
+      simp [row,other,translate,yes,no]
+
+theorem factor_iff (a : Represents old 0 p) (b : Represents new 0 p)
+    (covered : EndpointImage.covers old p = true) :
+    (∃ f, checks old new f = true) ↔ Determines old new := by
+  constructor
+  · rintro ⟨f,ok⟩ x y i l r
+    have move := (checks_iff a b covered).mp ok
+    exact (move x i l).trans (move y i r).symm
+  intro agree
+  have existsAt (i : Nat) (hi : i < old.length) :
+      ∃ j, ∀ w, follow old 0 w = some i → follow new 0 w = some j := by
+    obtain ⟨w,_,r,_⟩ := reachable a (EndpointImage.covers_iff.mp covered i hi)
+    obtain ⟨j,_,s,_⟩ := paired a b r
+    exact ⟨j,fun _ h => (agree h r).trans s⟩
+  refine ⟨fun i => if h : i < old.length then (existsAt i h).choose else 0,
+    (checks_iff a b covered).mpr ?_⟩
+  intro w i h
+  obtain ⟨_,_,_,rep,_⟩ := paired a b h
+  have bound : i < old.length := by
+    cases rep with
+    | pure row | seq row _ | receive row _ _ => exact (List.getElem?_eq_some_iff.mp row).choose
+  simpa only [dite_eq_left bound] using (existsAt i bound).choose_spec w h
+
+/-- A target with distinct rows gives each residual a unique address.
+    Every covered representation of that program therefore maps to it. -/
+theorem compact (a : Represents old 0 p) (b : Represents new 0 p)
+    (covered : EndpointImage.covers old p = true) (distinct : new.Nodup) :
+    ∃ f, checks old new f = true := by
+  apply (factor_iff a b covered).mpr
+  intro x y i l r
+  obtain ⟨_,_,u,s,t⟩ := paired a b l
+  obtain ⟨_,_,v,s',t'⟩ := paired a b r
+  cases EndpointReplacement.unique_residual s s'
+  rw [u,v,GraphMinimum.unique_address distinct t t']
+
+theorem unique (a : Represents old 0 p) (hit : i ∈ EndpointImage.addresses old 0 p)
+    (l : checks old new f = true) (r : checks old new g = true) : f i = g i := by
+  obtain ⟨w,_,arrive,_⟩ := reachable a hit
+  have left := move_word l w arrive
+  have right := move_word r w arrive
+  simp only [checks,Bool.and_eq_true,beq_iff_eq] at l r
+  rw [l.1] at left
+  rw [r.1] at right
+  exact Option.some.inj (left.symm.trans right)
+
+/-- Equality of positions after all committed histories is equivalent to
+    literal row equality for two covered layouts of the same source. -/
+theorem positions_iff (a : Represents old 0 p) (b : Represents new 0 p)
+    (ca : EndpointImage.covers old p = true) (cb : EndpointImage.covers new p = true) :
+    (∀ w, follow old 0 w = follow new 0 w) ↔ old = new := by
+  refine ⟨fun h => ?_, by rintro rfl; exact fun _ => rfl⟩
+  have f := (checks_iff (f := id) a b ca).mpr fun w _ hit => (h w).symm.trans hit
+  have g := (checks_iff (f := id) b a cb).mpr fun w _ hit => (h w).trans hit
+  have identity (x : Instruction) : translate id x = x := by cases x <;> rfl
+  apply List.ext_getElem?
+  intro i
+  cases row : old[i]? with
+  | some x => simpa only [id_eq,identity] using (atRow f row).symm
+  | none =>
+    cases col : new[i]? with
+    | none => rfl
+    | some x => have := atRow g col; simp [row] at this
+
+/-- Every covered destination has a preimage, so an address map can
+    merge rows but can never need more destination rows. -/
+theorem size (a : Represents old 0 p) (b : Represents new 0 p)
+    (covered : EndpointImage.covers new p = true) (ok : checks old new f = true) :
+    new.length ≤ old.length := by
+  have subset : List.range new.length ⊆ (List.range old.length).map f := by
+    intro j hj
+    obtain ⟨w,_,h,_⟩ := reachable b (EndpointImage.covers_iff.mp covered j (List.mem_range.mp hj))
+    obtain ⟨i,_,hit,_,rep⟩ := paired b a h
+    have atJ := move_word ok w hit
+    have entry := (Bool.and_eq_true _ _ |>.mp ok).1
+    rw [beq_iff_eq.mp entry] at atJ
+    refine List.mem_map.mpr ⟨i,List.mem_range.mpr ?_,Option.some.inj (atJ.symm.trans h)⟩
+    cases rep with
+    | pure row | seq row _ | receive row _ _ => exact (List.getElem?_eq_some_iff.mp row).choose
+  simpa using List.nodup_range.length_le_of_subset subset
+
+open Installed (drive)
+open EndpointTarget (Row)
+
+private theorem next_map (rep : Represents old i p) (ok : checks old new f = true)
+    (slots : Installed.Slots) (e : BranchExecution.Event) :
+    Installed.next (EndpointTarget.table new) slots (f i) e =
+      (Installed.next (EndpointTarget.table old) slots i e).map f := by
+  cases e with
+  | host => rfl
+  | poll a r =>
+    obtain ⟨op,row⟩ : ∃ op, old[i]? = some op := by
+      cases rep with
+      | pure row | seq row _ | receive row _ _ => exact ⟨_,row⟩
+    have dst := atRow ok row
+    cases op <;>
+      simp only [Installed.next,EndpointTarget.fetch_some row,EndpointTarget.fetch_some dst,
+        Option.bind_eq_bind,Option.bind_some,translate,EndpointTarget.row,Row.next] <;>
+      simp [guard] <;> split <;> first | rfl | simp [apply_ite f]
+
+private theorem next_rep (rep : Represents old i p)
+    (step : Installed.next (EndpointTarget.table old) slots i e = some j) :
+    ∃ q, Represents old j q := by
+  cases e with
+  | host => cases Option.some.inj step; exact ⟨_,rep⟩
+  | poll act r =>
+    simp only [Installed.next, Option.bind_eq_bind, Option.bind_eq_some_iff] at step
+    obtain ⟨row,fetch,_,_,eq⟩ := step
+    cases Option.some.inj eq
+    cases rep with
+    | pure ins =>
+      cases Option.some.inj ((EndpointTarget.fetch_some ins).symm.trans fetch)
+      exact ⟨_,by simpa [Row.next,EndpointTarget.row] using Represents.pure ins⟩
+    | seq ins tail =>
+      cases Option.some.inj ((EndpointTarget.fetch_some ins).symm.trans fetch)
+      simp only [Row.next,EndpointTarget.row,ite_self]
+      split
+      · exact ⟨_,tail⟩
+      · exact ⟨_,.seq ins tail⟩
+    | receive ins yes no =>
+      cases Option.some.inj ((EndpointTarget.fetch_some ins).symm.trans fetch)
+      simp only [Row.next,EndpointTarget.row]
+      split
+      · split
+        · exact ⟨_,yes⟩
+        · exact ⟨_,no⟩
+      · exact ⟨_,.receive ins yes no⟩
+
+/-- Transport commutes with the numeric driver on every schedule, including
+    rejected polls. The owner sees the same independent sequence of events. -/
+theorem drive_map (rep : Represents old i p) (ok : checks old new f = true)
+    (slots : Installed.Slots) (es : List BranchExecution.Event) :
+    drive (EndpointTarget.table new) slots (f i) es =
+      (drive (EndpointTarget.table old) slots i es).map f := by
+  induction es generalizing i p with
+  | nil => rfl
+  | cons e es ih =>
+    simp only [drive,next_map rep ok]
+    cases step : Installed.next (EndpointTarget.table old) slots i e with
+    | none => rfl
+    | some j =>
+      obtain ⟨_,rest⟩ := next_rep rep step
+      exact ih rest
+
+/-- The actual resume table is a total translation from every covered
+    layout of this same program. All admitted and rejected numeric runs
+    commute with it, even when a host event or retry intervenes. -/
+def Quotient (target : Code) (p : Program) : Prop :=
+  ∀ {other}, Represents other 0 p → EndpointImage.covers other p = true →
+    target.length ≤ other.length ∧
+    ∃ f, checks other target f = true ∧
+      table other target p p = (List.range other.length).map (fun i => some (f i)) ∧
+      (∀ g, checks other target g = true → ∀ i < other.length, g i = f i) ∧
+      ∀ slots es, drive (EndpointTarget.table target) slots 0 es =
+        (drive (EndpointTarget.table other) slots 0 es).map f
+
+theorem quotient (rep : Represents target 0 p) (covered : EndpointImage.covers target p = true)
+    (distinct : target.Nodup) : Quotient target p := by
+  intro other a ca
+  obtain ⟨f,ok⟩ := compact a rep ca distinct
+  refine ⟨size a rep covered ok, f, ok, (table_eq a rep ok ca).symm, ?_, ?_⟩
+  · exact fun _ g i hi => unique a (EndpointImage.covers_iff.mp ca i hi) g ok
+  · intro slots es
+    have entry := (Bool.and_eq_true _ _ |>.mp ok).1
+    simpa only [beq_iff_eq.mp entry] using drive_map a ok slots es
 
 end Koto.LayoutMap

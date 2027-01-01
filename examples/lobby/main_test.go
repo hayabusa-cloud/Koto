@@ -63,6 +63,57 @@ func writeNetwork(t *testing.T, n network) string {
 	return path
 }
 
+func TestAmbiguousSource(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "room.json")
+	const room = `{"format":"koto/link/1","roles":[{"name":"player7","source":"ready/role.koto","Source":"away/role.koto","peers":["table6","table6"]}]}`
+	if err := os.WriteFile(path, []byte(room), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readNetwork(path, nil); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("expected an ambiguous source, got %v", err)
+	}
+}
+
+func TestPredictedVotes(t *testing.T) {
+	const negative = `{"Type":"Bool","Bool":false}`
+	const missing = `{"Type":"Bool"}`
+	const empty = `{"Type":"Bool","Bool":null}`
+	const repeated = `{"Type":"Bool","Bool":true,"Bool":false}`
+	const report = `{"format":"koto/link-result/1","participants":[
+		{"name":"player7","value":%s},
+		{"name":"table6","value":{"Type":"Bool","Bool":false}}
+	],"messages":[{"sender":"player7","recipient":"table6","value":%s}]}`
+	path := filepath.Join(t.TempDir(), "report.json")
+	read := func(result, ballot string) (map[string]expected, error) {
+		t.Helper()
+		data := fmt.Sprintf(report, result, ballot)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var p prediction
+		if err := readJSON(path, &p); err != nil {
+			return nil, err
+		}
+		return p.endpoints()
+	}
+	plan, err := read(negative, negative)
+	if err != nil || plan["player7"].value || len(plan["table6"].frames) != 1 || plan["table6"].frames[0].Value {
+		t.Fatalf("explicit false: %+v, %v", plan, err)
+	}
+	for _, tc := range []struct{ result, ballot, want string }{
+		{missing, negative, "player7"},
+		{empty, negative, "player7"},
+		{repeated, negative, "duplicate"},
+		{negative, missing, "ballot"},
+		{negative, empty, "ballot"},
+		{negative, repeated, "duplicate"},
+	} {
+		if _, err := read(tc.result, tc.ballot); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("result %s, ballot %s: want %q, got %v", tc.result, tc.ballot, tc.want, err)
+		}
+	}
+}
+
 func TestInferredRoutes(t *testing.T) {
 	wired, projection := lobbyRoutes(t)
 	inferred, err := readNetwork("inferred.json", projection)
@@ -110,14 +161,23 @@ func TestCheckedMachineSelection(t *testing.T) {
 	}
 }
 
-func TestLegacyLinkReport(t *testing.T) {
+func TestLinkReportRequiresSource(t *testing.T) {
+	_, projection := lobbyRoutes(t)
+	e := projection["referee"]
+	e.source = ""
+	projection["referee"] = e
+	for _, manifest := range []string{"split.json", "inferred.json"} {
+		if _, err := readNetwork(manifest, projection); err == nil || !strings.Contains(err.Error(), "missing source") {
+			t.Errorf("%s: expected missing source error, got %v", manifest, err)
+		}
+	}
+}
+
+func TestLinkReportRequiresInferenceEvidence(t *testing.T) {
 	_, projection := lobbyRoutes(t)
 	for name, e := range projection {
-		e.source, e.inferredActions = "", nil
+		e.inferredActions = nil
 		projection[name] = e
-	}
-	if _, err := readNetwork("split.json", projection); err != nil {
-		t.Fatalf("rejected a fully wired network with an earlier report: %v", err)
 	}
 	if _, err := readNetwork("inferred.json", projection); err == nil || !strings.Contains(err.Error(), "rerun koto link") {
 		t.Fatalf("accepted omitted peers without inference evidence: %v", err)

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Issuer contains all submission entrypoints in a selected Go file. Each entry
@@ -32,9 +33,10 @@ type IssuerEntry struct {
 }
 
 type decision struct {
-	site    string
-	out     string
-	yes, no *decision
+	site             string
+	out              string
+	yes, no          *decision
+	minSite, maxSite int
 }
 
 type issuerImports map[string]*types.Package
@@ -122,7 +124,15 @@ func ReadIssuer(src Source) (*Issuer, error) {
 	}
 	result := Issuer{Digest: sha256.Sum256(src.Data)}
 	for _, f := range funcs {
-		p := issuerParser{info: info, aliases: map[types.Object]ast.Expr{}, sites: &result.Sites}
+		p := issuerParser{
+			info:    info,
+			aliases: map[types.Object]ast.Expr{},
+			guards:  map[ast.Expr]*decision{},
+			uses:    map[guardUse]*decision{},
+			sites:   map[string]int{},
+			answers: map[grantAnswer]*decision{},
+			matches: map[[2]*decision]bool{},
+		}
 		entry, resource, err := p.entry(f, key)
 		if err != nil {
 			return nil, fmt.Errorf("issuer %s: %w", f.Name, err)
@@ -132,6 +142,9 @@ func ReadIssuer(src Source) (*Issuer, error) {
 		}
 		result.Resource = resource
 		result.Entries = append(result.Entries, entry)
+		for site := range p.sites {
+			result.Sites = append(result.Sites, site)
+		}
 	}
 	slices.Sort(result.Sites)
 	result.Sites = slices.Compact(result.Sites)
@@ -139,9 +152,16 @@ func ReadIssuer(src Source) (*Issuer, error) {
 }
 
 type issuerParser struct {
-	info                                      *types.Info
-	aliases                                   map[types.Object]ast.Expr
-	sites                                     *[]string
+	info            *types.Info
+	aliases         map[types.Object]ast.Expr
+	guards          map[ast.Expr]*decision
+	uses            map[guardUse]*decision
+	sites           map[string]int
+	answers         map[grantAnswer]*decision
+	matches         map[[2]*decision]bool
+	shared          bool
+	onTrue, onFalse decision
+
 	backend, storage, grants, key, fd, offset types.Object
 }
 
@@ -154,6 +174,9 @@ func (p *issuerParser) object(e ast.Expr) types.Object {
 
 func (p *issuerParser) entry(f *ast.FuncDecl, key string) (IssuerEntry, string, error) {
 	var entry IssuerEntry
+	if f.Name.Name == "_" {
+		return entry, "", fmt.Errorf("the blank identifier cannot name a submission entry")
+	}
 	if f.Recv != nil || f.Type.TypeParams != nil || f.Body == nil || f.Type.Results == nil || len(f.Type.Results.List) != 3 ||
 		syntax(f.Type.Results.List[0].Type) != "takt.Token" ||
 		syntax(f.Type.Results.List[1].Type) != "[]byte" || syntax(f.Type.Results.List[2].Type) != "error" {
@@ -188,7 +211,7 @@ func (p *issuerParser) entry(f *ast.FuncDecl, key string) (IssuerEntry, string, 
 		return entry, "", err
 	}
 	entry = IssuerEntry{Name: f.Name.Name, root: root}
-	if err := entry.derive(); err != nil {
+	if err := entry.derive(p.compact(root)); err != nil {
 		return entry, "", err
 	}
 	return entry, p.storage.Name(), nil
@@ -214,10 +237,139 @@ func (p *issuerParser) buffer(e ast.Expr) (string, bool) {
 	return "separate", true
 }
 
+// Compile each immutable Boolean binding once, leaving its two exits open
+// until a use supplies the continuations for true and false.
+func (p *issuerParser) guard(e ast.Expr) (*decision, error) {
+	if g := p.guards[e]; g != nil {
+		return g, nil
+	}
+	g, err := p.test(e, &p.onTrue, &p.onFalse)
+	if err == nil {
+		p.guards[e] = g
+	}
+	return g, err
+}
+
+// A grant can lead to the same decision through separately written
+// branches. Compare the ordered tests and returns, caching pairs because
+// either subtree can itself contain shared continuations.
+func (p *issuerParser) sameDecision(a, b *decision) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil || a.site != b.site {
+		return false
+	}
+	if a.site == "" {
+		// The open true and false exits have no return value. Only
+		// pointer identity above can establish that they agree.
+		return a.out != "" && a.out == b.out
+	}
+	pair := [2]*decision{a, b}
+	if same, ok := p.matches[pair]; ok {
+		return same
+	}
+	same := p.sameDecision(a.yes, b.yes) && p.sameDecision(a.no, b.no)
+	p.matches[pair] = same
+	return same
+}
+
+// A branch covers the site IDs of every reachable test. Numbering sites
+// on first use lets independent guards skip each other's continuations.
+// Overlapping ranges still require checking the actual sites.
+func (p *issuerParser) branch(site string, yes, no *decision) *decision {
+	if p.sameDecision(yes, no) {
+		p.shared = true
+		yes = no
+	}
+	id := p.sites[site]
+	d := &decision{site: site, yes: yes, no: no, minSite: id, maxSite: id}
+	for _, child := range [...]*decision{yes, no} {
+		if child != nil && child.site != "" {
+			d.minSite = min(d.minSite, child.minSite)
+			d.maxSite = max(d.maxSite, child.maxSite)
+		}
+	}
+	return d
+}
+
+type grantAnswer struct {
+	root    *decision
+	site    int
+	granted bool
+}
+
+// Each child already reads a site at most once per path. Specialize
+// later reads of this site, retaining the order of intervening tests.
+func (p *issuerParser) after(d *decision, site int, granted bool) *decision {
+	if d == nil || d.site == "" || site < d.minSite || site > d.maxSite {
+		return d
+	}
+	if p.sites[d.site] == site {
+		if granted {
+			return d.yes
+		}
+		return d.no
+	}
+	key := grantAnswer{d, site, granted}
+	if result, ok := p.answers[key]; ok {
+		return result
+	}
+	yes := p.after(d.yes, site, granted)
+	no := p.after(d.no, site, granted)
+	result := d
+	if yes != d.yes || no != d.no {
+		result = p.branch(d.site, yes, no)
+	}
+	p.answers[key] = result
+	return result
+}
+
+func (p *issuerParser) read(site string, yes, no *decision) *decision {
+	if id, ok := p.sites[site]; ok {
+		yes = p.after(yes, id, true)
+		no = p.after(no, id, false)
+	} else {
+		p.sites[site] = len(p.sites)
+	}
+	return p.branch(site, yes, no)
+}
+
+// Sharing a bound guard requires both continuations to agree.
+type guardUse struct{ guard, yes, no *decision }
+
+func (p *issuerParser) bind(g, yes, no *decision) *decision {
+	switch g {
+	case &p.onTrue:
+		return yes
+	case &p.onFalse:
+		return no
+	}
+	if yes == &p.onTrue && no == &p.onFalse {
+		return g
+	}
+	key := guardUse{g, yes, no}
+	if d := p.uses[key]; d != nil {
+		return d
+	}
+	// The guard already reads each site once per path. Only the two
+	// incoming continuations can ask for the same site again.
+	id := p.sites[g.site]
+	d := p.branch(g.site,
+		p.bind(g.yes, p.after(yes, id, true), p.after(no, id, true)),
+		p.bind(g.no, p.after(yes, id, false), p.after(no, id, false)))
+	p.uses[key] = d
+	return d
+}
+
 func (p *issuerParser) test(e ast.Expr, yes, no *decision) (*decision, error) {
 	e = ast.Unparen(e)
 	if alias := p.aliases[p.object(e)]; alias != nil {
-		return p.test(alias, yes, no)
+		g, err := p.guard(alias)
+		if err != nil {
+			return nil, err
+		}
+		return p.bind(g, yes, no), nil
 	}
 	switch x := e.(type) {
 	case *ast.Ident:
@@ -247,10 +399,11 @@ func (p *issuerParser) test(e ast.Expr, yes, no *decision) (*decision, error) {
 		if ok && p.object(row.X) == p.grants && p.object(x.Index) == p.key {
 			if lit, ok := ast.Unparen(row.Index).(*ast.BasicLit); ok && lit.Kind == token.STRING {
 				name, err := strconv.Unquote(lit.Value)
-				if err == nil && name != "" {
-					*p.sites = append(*p.sites, name)
-					return &decision{site: name, yes: yes, no: no}, nil
+				// Go byte escapes can produce distinct keys that JSON would encode identically.
+				if err != nil || name == "" || !utf8.ValidString(name) {
+					return nil, fmt.Errorf("grant site %s must decode to a nonempty UTF-8 string", lit.Value)
 				}
+				return p.read(name, yes, no), nil
 			}
 		}
 	}
@@ -299,7 +452,7 @@ func (p *issuerParser) block(stmts []ast.Stmt, next *decision) (*decision, error
 				return nil, fmt.Errorf("expected an immutable alias or a returned submission")
 			}
 			if _, buffer := p.buffer(s.Rhs[0]); !buffer {
-				_, err = p.test(s.Rhs[0], nil, nil)
+				_, err = p.guard(s.Rhs[0])
 			}
 		default:
 			return nil, fmt.Errorf("unsupported statement %s", syntax(s))

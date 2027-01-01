@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"code.hybscloud.com/cove"
+	"code.hybscloud.com/cove/expr"
 	"code.hybscloud.com/koto/examples/lobby/wire"
 )
 
@@ -58,16 +59,16 @@ func TestQuotedBallotRequirements(t *testing.T) {
 		{"release", releaseAt, (*wire.Port).ReleaseBallot},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			quoted := cove.ReifyReq(tc.req)
-			projected := cove.ExprPullback(quoted, ballotState)
-			requote := cove.ReifyReq(cove.ReflectReq(projected))
+			quoted := expr.Atom(tc.req)
+			projected := expr.Pullback(quoted, ballotState)
+			requote := expr.Atom(projected.Predicate())
 			for slots := range 3 {
 				for steps := range slots + 3 {
 					p, s := ballotAt(t, slots, steps)
 					_, err := tc.poll(p)
 					admitted := err == nil
-					if cove.Need(s, tc.req) != admitted || cove.NeedExpr(s, quoted) != admitted ||
-						cove.NeedExpr(room{s}, requote) != admitted {
+					if tc.req(s) != admitted || quoted.Eval(s) != admitted ||
+						requote.Eval(room{s}) != admitted {
 						t.Fatalf("%d-message route after %d commits: admission %t, poll error %v", slots, steps, admitted, err)
 					}
 				}
@@ -78,13 +79,13 @@ func TestQuotedBallotRequirements(t *testing.T) {
 
 func TestReadGuardedBallot(t *testing.T) {
 	var ballots [4][2]byte
-	expr := cove.ReifyReq(releaseAt)
+	release := expr.Atom(releaseAt)
 	rule := cove.Require("release", releaseAt)
-	ruleExpr := cove.RequireExpr("release", expr)
+	ruleExpr := cove.Require("release", release.Predicate())
 	checked := cove.Guard(releaseAt, &ballots[0])
-	checkedExpr := cove.GuardExpr(expr, &ballots[1])
+	checkedExpr := cove.Guard(release.Predicate(), &ballots[1])
 	guarded := cove.GuardRule(rule, &ballots[2])
-	guardedExpr := cove.GuardRuleExpr(ruleExpr, &ballots[3])
+	guardedExpr := cove.GuardRule(ruleExpr, &ballots[3])
 	for steps := range 3 {
 		p, s := ballotAt(t, 0, steps)
 		_, err := p.ReleaseBallot()
@@ -94,11 +95,11 @@ func TestReadGuardedBallot(t *testing.T) {
 			want.Failed = "release"
 		}
 		if checked.Check(s) != admitted || checkedExpr.Check(s) != admitted ||
-			cove.Need(s, releaseAt) != admitted || cove.NeedExpr(s, expr) != admitted {
+			releaseAt(s) != admitted || release.Eval(s) != admitted {
 			t.Fatalf("release requirement at %+v, poll error %v", s, err)
 		}
 		if guarded.Check(s) != want || guardedExpr.Check(s) != want ||
-			cove.CheckRule(s, rule) != want || cove.CheckRuleExpr(s, ruleExpr) != want {
+			cove.CheckRule(s, rule) != want || cove.CheckRule(s, ruleExpr) != want {
 			t.Fatalf("release rule at %+v, want report %+v", s, want)
 		}
 	}

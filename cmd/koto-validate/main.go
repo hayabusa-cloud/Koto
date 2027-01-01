@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"code.hybscloud.com/koto/internal/acceptance"
+	"code.hybscloud.com/koto/internal/paths"
 	"code.hybscloud.com/koto/internal/process"
 )
 
@@ -52,13 +54,15 @@ func run(args []string) error {
 		return nil
 	})
 	static := flags.Bool("static", false, "check only Go/Koto formatting and local documentation")
+	proofs := flags.Bool("proofs", false, "run static checks, the Lean audit and standalone proof examples")
 	timeout := flags.Duration("timeout", 2*time.Hour, "shared timeout for acceptance subprocesses")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Print(usage)
-			flags.SetOutput(os.Stdout)
+			out := bufio.NewWriter(os.Stdout)
+			fmt.Fprint(out, usage)
+			flags.SetOutput(out)
 			flags.PrintDefaults()
-			return nil
+			return out.Flush()
 		}
 		return fmt.Errorf("%w; run 'koto-validate -h' for usage", err)
 	}
@@ -68,29 +72,26 @@ func run(args []string) error {
 	if *timeout <= 0 {
 		return fmt.Errorf("timeout must be positive")
 	}
-	if *static && lobby != "" {
-		return fmt.Errorf("-static and -lobby select different checks")
+	if *static && *proofs || lobby != "" && (*static || *proofs) {
+		return fmt.Errorf("-static, -proofs and -lobby select different checks")
 	}
-	return validate(*root, *static, lobby, *timeout)
+	return validate(*root, *static, *proofs, lobby, *timeout)
 }
 
-const usage = `Usage: koto-validate [-root directory] [-static | -lobby[=pipe|tcp|sess]] [-timeout duration]
+const usage = `Usage: koto-validate [-root directory] [-static | -proofs | -lobby[=pipe|tcp|sess]] [-timeout duration]
 
 Validate a Koto source distribution without installing dependencies.
 The default runs acceptance from a fresh temporary copy and requires Go,
 a native race-enabled target with a C compiler, and the pinned Lean toolchain.
 Use -static for formatting and documentation checks without Go or Lean.
+Use -proofs to replay the proof library and examples without the Go test suite.
 
 Flags:
 `
 
-func validate(root string, static bool, lobby string, timeout time.Duration) error {
-	root, err := filepath.Abs(root)
-	if err != nil {
-		return err
-	}
+func validate(root string, static, proofs bool, lobby string, timeout time.Duration) error {
 	if !static {
-		stage, err := os.MkdirTemp("", "koto-acceptance-")
+		stage, err := paths.MkdirTemp("koto-acceptance-")
 		if err != nil {
 			return err
 		}
@@ -104,9 +105,9 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 	if err != nil {
 		return err
 	}
-	fmt.Printf("PASS static: %d Go and %d Koto files formatted; %d documents reachable; %d local links/anchors\n", inventory.GoFiles, inventory.KotoFiles, inventory.Documents, inventory.Links)
-	if static {
-		return nil
+	_, err = fmt.Printf("PASS static: %d Go and %d Koto files formatted; %d documents reachable; %d local links/anchors\n", inventory.GoFiles, inventory.KotoFiles, inventory.Documents, inventory.Links)
+	if err != nil || static {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -114,18 +115,21 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 	for _, value := range os.Environ() {
 		key, _, _ := strings.Cut(value, "=")
 		switch key {
-		case "GOWORK", "GOTOOLCHAIN", "GOPROXY", "GOSUMDB", "GOFLAGS", "GOENV", "KOTO_REQUIRE_LEAN":
+		case "GOWORK", "GOTOOLCHAIN", "GOPROXY", "GOSUMDB", "GOFLAGS", "GOENV", "KOTO_REQUIRE_LEAN",
+			"LEAN_PATH", "LEAN_SRC_PATH", "LEAN_SYSROOT", "ELAN_TOOLCHAIN":
 		default:
 			env = append(env, value)
 		}
 	}
 	env = append(env, "GOWORK=off", "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off", "GOFLAGS=-buildvcs=false", "GOENV=off", "KOTO_REQUIRE_LEAN=1")
-	fmt.Println("RUN go mod edit -json")
+	if _, err := fmt.Println("RUN go mod edit -json"); err != nil {
+		return err
+	}
 	moduleCommand := process.Command(ctx, "go", "mod", "edit", "-json")
 	moduleCommand.Dir, moduleCommand.Env = root, env
 	data, err := moduleCommand.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("read module: %w\n%s", err, data)
+		return fmt.Errorf("read module: %w\n%s", process.WithContextError(ctx, err), data)
 	}
 	var module struct{ Module *struct{ Path string } }
 	if err := json.Unmarshal(data, &module); err != nil {
@@ -134,23 +138,45 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 	if module.Module == nil || module.Module.Path != "code.hybscloud.com/koto" {
 		return fmt.Errorf("-root must name a Koto source distribution")
 	}
+	if !proofs {
+		if err := runGo(ctx, root, env, os.Stdout, "vet", "./..."); err != nil {
+			return err
+		}
+	}
+	var doctor bytes.Buffer
+	if err := runGo(ctx, root, env, io.MultiWriter(os.Stdout, &doctor), "run", "./cmd/koto", "doctor", "-json"); err != nil {
+		return err
+	}
+	if !proofs {
+		if err := checkExampleProofs(root, &doctor); err != nil {
+			return err
+		}
+	}
+	if err := checkProofExamples(root); err != nil {
+		return err
+	}
+	if proofs {
+		return validateProofs(ctx, root, env)
+	}
 	for _, args := range [][]string{
-		{"vet", "./..."},
-		{"run", "./cmd/koto", "doctor", "-json"},
 		{"test", "-race", "-count=1", "./..."},
 		{"run", "./cmd/koto", "infer", "(inl (), inr true)"},
 		{"run", "./cmd/koto", "check", "-json", "examples/ports/court.koto"},
+		{"run", "./cmd/koto", "link", "-repeat", "-fifo", "-calls", "examples/penalty-kick/series/cut.json", "examples/penalty-kick/series/series.json"},
 		{"run", "./cmd/koto", "link", "-protocol", "-max-noncommitting", "2", "examples/ports/pair.json"},
 		{"run", "./cmd/koto", "link", "-protocol", "-max-noncommitting", "2", "-calls", "examples/ports/calls.json", "examples/ports/pair.json"},
 		{"run", "./cmd/koto", "link", "-protocol", "-max-noncommitting", "2", "-calls", "examples/ports/routes.json", "examples/ports/pair.json"},
 		{"run", "./cmd/koto", "trace", "-events", "examples/ports/history.json", "examples/ports/player.koto"},
 		{"run", "./cmd/koto", "check", "-json", "examples/compiler/exchange.koto"},
-		{"run", "./cmd/koto", "verify", "-binding", "examples/compiler/host.json", "-host", "examples/compiler/exchange", "-target", "examples/compiler/exchange/exchange_koto.go", "examples/compiler/exchange.koto"},
+		{"run", "./cmd/koto", "check", "-binding", "examples/compiler/host.json", "-host", "examples/compiler/exchange", "-target", "examples/compiler/exchange/exchange_koto.go", "examples/compiler/exchange.koto"},
 		{"run", "./cmd/koto", "check", "-json", "examples/branching/echo.koto"},
+		{"run", "./cmd/koto", "link", "-fifo", "examples/branching/trap.json"},
 		{"run", "./cmd/koto", "ir", "-check", "-o", "examples/branching/echo.kir", "examples/branching/echo.koto"},
 		{"run", "./cmd/koto", "check", "-json", "examples/branching/echo.kir"},
-		{"run", "./cmd/koto", "verify", "-binding", "examples/branching/host.json", "-host", "examples/branching", "-target", "examples/branching/echo_koto.go", "examples/branching/echo.koto"},
+		{"run", "./cmd/koto", "check", "-binding", "examples/branching/host.json", "-host", "examples/branching", "-target", "examples/branching/echo_koto.go", "examples/branching/echo.koto"},
 		{"run", "./cmd/koto", "trace", "-events", "examples/execution/release.json", "examples/execution/release.koto"},
+		{"run", "./cmd/koto", "trace", "-events", "examples/execution/round.json", "examples/execution/round.koto"},
+		{"run", "./cmd/koto", "trace", "-events", "examples/execution/independent.json", "-proof", "examples/execution/History.lean", "examples/execution/round.koto"},
 		{"run", "./cmd/koto", "trace", "-events", "examples/execution/retry-cut.json", "-retry-policy", "examples/execution/worker-policy.json", "examples/execution/release.koto"},
 		{"run", "./cmd/koto", "trace", "-events", "examples/execution/copied.json", "examples/execution/release.koto"},
 		{"run", "./cmd/koto", "trace", "-admission", "examples/execution/admission.json", "-events", "examples/execution/permissions.json", "examples/execution/release.koto"},
@@ -225,12 +251,12 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 			return fmt.Errorf("unexpected %s specialization: %s", example.source, result)
 		}
 	}
-	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "target", "-check", "-block", "period", "-fuel", "4",
-		"-o", "examples/lobby/referee/period/review.go", "examples/lobby/referee/reviews.kir"); err != nil {
+	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "check", "-block", "period", "-fuel", "4",
+		"-target", "examples/lobby/referee/period/review.go", "examples/lobby/referee/reviews.kir"); err != nil {
 		return err
 	}
-	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "target", "-check", "-block", "round",
-		"-o", "examples/lobby/referee/round/review.go", "examples/lobby/referee/growing.kir"); err != nil {
+	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "check", "-block", "round",
+		"-target", "examples/lobby/referee/round/review.go", "examples/lobby/referee/growing.kir"); err != nil {
 		return err
 	}
 	const referee = "examples/lobby/referee/"
@@ -243,8 +269,8 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 		"-o", referee+"resume/transfer.json", referee+"single.kir"); err != nil {
 		return err
 	}
-	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "target", "-check", "-block", "resume",
-		"-routes", referee+"routes.json", "-o", referee+"resume/review.go", referee+"single.kir"); err != nil {
+	if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "check", "-block", "resume",
+		"-routes", referee+"routes.json", "-target", referee+"resume/review.go", referee+"single.kir"); err != nil {
 		return err
 	}
 	for _, job := range []struct {
@@ -258,9 +284,9 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 		{"examples/lobby/referee/growing.kir", "shared.wasm", []string{"-block", "round", "-from", "examples/lobby/referee/inspect.kir"}},
 	} {
 		target := filepath.Join(targetDir, job.output)
-		for _, mode := range [][]string{{"-o", target}, {"-check", "-o", target}} {
-			args := append([]string{"run", "./cmd/koto", "target"}, job.flags...)
-			args = append(args, mode...)
+		for _, mode := range [][]string{{"compile", "-o"}, {"check", "-target"}} {
+			args := append([]string{"run", "./cmd/koto", mode[0]}, job.flags...)
+			args = append(args, mode[1], target)
 			if err := runGo(ctx, root, env, os.Stdout, append(args, job.source)...); err != nil {
 				return err
 			}
@@ -287,7 +313,7 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 	if err := validateLinks(ctx, root, env, lobby); err != nil {
 		return err
 	}
-	if err := runCommand(ctx, root, env, os.Stdout, "lake", "build", "Proof.Audit"); err != nil {
+	if err := validateProofs(ctx, root, env); err != nil {
 		return err
 	}
 	if err := validateExamples(ctx, root, env, lobby); err != nil {
@@ -297,14 +323,14 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 		block := filepath.Join(targetDir, "resume.wasm")
 		report := filepath.Join(targetDir, "installation.json")
 		for _, flags := range [][]string{{"-o", block}, {"-bind", block, "-o", report}} {
-			args := []string{"run", "./cmd/koto", "target", "-block", "resume", "-routes", referee + "routes.json"}
+			args := []string{"run", "./cmd/koto", "compile", "-block", "resume", "-routes", referee + "routes.json"}
 			args = append(args, flags...)
 			if err := runGo(ctx, root, env, os.Stdout, append(args, referee+"single.kir")...); err != nil {
 				return err
 			}
 		}
 		next := filepath.Join(targetDir, "return.json")
-		if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "target", "-block", "resume",
+		if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "compile", "-block", "resume",
 			"-routes", referee+"return.json", "-bind", block, "-o", next, referee+"single.kir"); err != nil {
 			return err
 		}
@@ -313,48 +339,6 @@ func validate(root string, static bool, lobby string, timeout time.Duration) err
 			return err
 		}
 	}
-	fmt.Println("PASS standalone acceptance: formatting, documentation, vet, race tests, fresh Lean audit, saved artifacts, and execution trace")
-	return nil
-}
-
-func validateExamples(ctx context.Context, root string, env []string, lobby string) error {
-	for _, example := range []string{
-		"suspension", "environment", "indices", "utility-costs",
-		"gallery/Admission", "gallery/Placement", "gallery/Observers",
-		"ports/Conflict",
-		"port-support", "optional-reports", "participation", "penalty-kick/series/Memory",
-		"lobby/testdata/views/Order", "lobby/testdata/views/Precedence", "lobby/testdata/views/Switch",
-		"lobby/testdata/views/SignalCut",
-		"resize-equivalence", "exchange-support", "replanning",
-		"lobby/referee/pending", "lobby/referee/withdrawal", "lobby/referee/routes",
-		"lobby/referee/mixed", "lobby/referee/cycle", "lobby/referee/growing", "lobby/referee/resume",
-		"execution/retry-policy", "penalty-kick/inequality", "protocol/vote",
-	} {
-		source := "examples/" + example + ".lean"
-		args := []string{"env", "lean", "-DwarningAsError=true"}
-		// Precedence and Switch import Order, which imports Participation.
-		// Keep their objects beside Proof.Audit in this disposable distribution.
-		switch example {
-		case "participation":
-			args = append(args, "-o", ".lake/build/lib/lean/Participation.olean")
-		case "lobby/testdata/views/Order":
-			args = append(args, "-o", ".lake/build/lib/lean/Order.olean")
-		}
-		var evidence string
-		switch example {
-		case "lobby/referee/cycle":
-			evidence = "cyclic-observations.txt"
-		case "lobby/referee/growing", "lobby/referee/resume":
-			evidence = filepath.Base(example) + "-observations.txt"
-		}
-		if lobby == "sess" && evidence != "" {
-			args = append(args, "--run", source, filepath.Join(root, evidence))
-		} else {
-			args = append(args, source)
-		}
-		if err := runCommand(ctx, root, env, os.Stdout, "lake", args...); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err = fmt.Println("PASS standalone acceptance: formatting, documentation, vet, race tests, fresh Lean audit, saved artifacts, and execution trace")
+	return err
 }

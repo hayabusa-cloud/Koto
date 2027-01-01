@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,27 +22,27 @@ import (
 func TestOwnerMovesEraseInNativeCode(t *testing.T) {
 	const prefix = "resource buffer held; resource fd session; session none; "
 	plain := program(t, prefix+"release session; release held; return ();")
-	moved := program(t, prefix+"let first = held; let spare = (session); release spare; let last = first; release last; return ();")
+	moved := endpoint(t, prefix+"let first = held; let spare = (session); release spare; let last = first; release last; return ();")
 	b := gogen.Binding{Package: "host", Machine: "Machine", Host: "Host",
 		Methods: map[string]string{"release.held": "Free", "release.session": "Close"}}
-	want, err := gogen.Generate(plain, b)
+	want, err := gogen.GenerateDirect(plain, b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := gogen.Generate(moved, b)
-	if err != nil || !bytes.Equal(got, want) {
-		t.Fatalf("moved and direct Go differ: %v\n%s", err, got)
-	}
-	tree, _, checkErr := lang.Elaborate(moved)
-	if checkErr != nil {
-		t.Fatal(checkErr)
+	tree, _, err := moved.Elaborate()
+	if err != nil {
+		t.Fatal(err)
 	}
 	direct, ok := moved.Direct(tree)
 	if !ok {
 		t.Fatal("lost straight-line source")
 	}
+	got, err := gogen.GenerateDirect(direct, b)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("moved and direct Go differ: %v\n%s", err, got)
+	}
 	graph, err := gogen.RecognizeDirectGraph(got, direct, b)
-	if err != nil || !lang.SameGraph(graph, tree.Lower()) {
+	if err != nil || !lang.SameGraph(graph, tree.Compact()) {
 		t.Fatalf("recovered host operands: %v, %+v", err, graph)
 	}
 }
@@ -49,29 +50,46 @@ func TestOwnerMovesEraseInNativeCode(t *testing.T) {
 func TestConstantOwnershipPermutationErasesInNativeCode(t *testing.T) {
 	const inventory = "resource buffer a; resource buffer b; session none; "
 	plain := program(t, inventory+"release b; release a; return ();")
-	swapped := program(t, inventory+"let (x: buffer, y: buffer) = if false { (a,b) } else { (b,a) }; release x; release y; return ();")
+	swapped := endpoint(t, inventory+"let (x: buffer, y: buffer) = if false { (a,b) } else { (b,a) }; release x; release y; return ();")
 	binding := gogen.Binding{Package: "host", Machine: "Machine", Host: "Host",
 		Methods: map[string]string{"release.a": "FreeA", "release.b": "FreeB"}}
-	want, err := gogen.Generate(plain, binding)
+	want, err := gogen.GenerateDirect(plain, binding)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := gogen.Generate(swapped, binding)
+	tree, _, err := swapped.Elaborate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := swapped.RequiredBindings(swapped.Graph(tree)); !slices.Equal(got, []string{"release.b", "release.a"}) {
+		t.Fatalf("expected the two physical releases in execution order, got %v", got)
+	}
+	direct, ok := swapped.Direct(tree)
+	if !ok {
+		t.Fatal("lost straight-line source")
+	}
+	got, err := gogen.GenerateDirect(direct, binding)
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("constant swap must call FreeB then FreeA: %v\n%s", err, got)
 	}
 }
 
-func program(t *testing.T, source string) lang.Program {
+func endpoint(t *testing.T, source string) lang.Endpoint {
 	t.Helper()
-	p, err := lang.Parse("test.koto", strings.NewReader(source))
+	p, err := lang.ReadEndpoint("test.koto", []byte(source))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lang.Check(p); err != nil {
+	return p
+}
+
+func program(t *testing.T, source string) lang.Program {
+	t.Helper()
+	e := endpoint(t, source)
+	if _, _, err := e.Check(); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return e.Program
 }
 
 func binding(t *testing.T, p lang.Program) gogen.Binding {
@@ -85,7 +103,7 @@ func binding(t *testing.T, p lang.Program) gogen.Binding {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err = gogen.ReadBinding(strings.NewReader(string(data)), p)
+	b, err = gogen.ReadBinding(strings.NewReader(string(data)), p, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,11 +118,11 @@ func TestTargetRecognition(t *testing.T) {
 	} {
 		p := program(t, source)
 		b := binding(t, p)
-		code, err := gogen.Generate(p, b)
+		code, err := gogen.GenerateDirect(p, b)
 		if err != nil {
 			t.Fatal(err)
 		}
-		actions, err := gogen.Recognize(code, p, b)
+		actions, err := gogen.RecognizeDirect(code, p, b)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -122,9 +140,9 @@ func TestTargetRecognition(t *testing.T) {
 }
 
 func TestTargetMutationRejection(t *testing.T) {
-	p := program(t, "session !Bool.end; send true; close; return true;")
+	p := program(t, "session !Bool.?Bool.end; send true; recv Bool; close; return true;")
 	b := binding(t, p)
-	code, err := gogen.Generate(p, b)
+	code, err := gogen.GenerateDirect(p, b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +153,7 @@ func TestTargetMutationRejection(t *testing.T) {
 		{"return progress, false, false, nil", "return progress, true, true, nil"},
 		{"host.SendBool(true)", "host.SendBool(true, false)"},
 		{"host.SendBool(true)", "other.SendBool(true)"},
+		{"_, progress, err :=", "value, progress, err :="},
 		{"position uint32", "position uint64"},
 		{"case 0:", "default:"},
 		{"return 0, true, true, nil", "return 0, false, true, nil"},
@@ -144,13 +163,13 @@ func TestTargetMutationRejection(t *testing.T) {
 		if modified == string(code) {
 			t.Fatalf("mutation did not apply: %v", change)
 		}
-		if _, err := gogen.Recognize([]byte(modified), p, b); err == nil {
+		if _, err := gogen.RecognizeDirect([]byte(modified), p, b); err == nil {
 			t.Fatalf("accepted mutation %v", change)
 		}
 	}
 	// A changed payload is recovered as such, then rejected by the Lean image proof.
 	modified := strings.Replace(string(code), "SendBool(true)", "SendBool(false)", 1)
-	actions, err := gogen.Recognize([]byte(modified), p, b)
+	actions, err := gogen.RecognizeDirect([]byte(modified), p, b)
 	if err != nil || actions[0].Value.Bool {
 		t.Fatalf("did not recover actual payload: %v", err)
 	}
@@ -167,21 +186,69 @@ func TestBindingRejection(t *testing.T) {
 		`{"package":"host","machine":"Machine","host":"Host","methods":{"close":"Close"}} {}`,
 		`{"package":"host","machine":"Machine","host":"Host","methods":{"send.bool":"Close"}}`,
 	} {
-		if _, err := gogen.ReadBinding(strings.NewReader(text), p); err == nil {
+		if _, err := gogen.ReadBinding(strings.NewReader(text), p, nil); err == nil {
 			t.Fatalf("accepted %s", text)
 		}
 	}
 	p = program(t, "session !Unit.end; send (); close; return ();")
-	if _, err := gogen.ReadBinding(strings.NewReader(`{"package":"host","machine":"Machine","host":"Host","methods":{"send.unit":"Same","close":"Same"}}`), p); err == nil {
+	if _, err := gogen.ReadBinding(strings.NewReader(`{"package":"host","machine":"Machine","host":"Host","methods":{"send.unit":"Same","close":"Same"}}`), p, nil); err == nil {
 		t.Fatal("accepted alias")
 	}
+}
+
+func TestBindingFieldIdentity(t *testing.T) {
+	p := program(t, "session ?Bool.end; recv Bool; close; return ();")
+	const prefix = `{"package":"room","host":"Host","machine":"Player",`
+	if _, err := gogen.ReadBinding(strings.NewReader(prefix+`"Methods":{"recv.bool":"Actual","close":"Close"}}`), p, nil); err != nil {
+		t.Fatalf("one spelling of methods: %v", err)
+	}
+	for _, tc := range []struct{ fields, path string }{
+		{`"methods":{"recv.bool":"Actual","recv.\u0062ool":"Default","close":"Close"}`, "/methods/recv.bool"},
+		{`"methods":{"close":"Close"},"methods":{"recv.bool":"Default"}`, "/methods"},
+		{`"methods":{"close":"Close"},"Methods":{"recv.bool":"Default"}`, "/Methods"},
+	} {
+		_, err := gogen.ReadBinding(strings.NewReader(prefix+tc.fields+"}"), p, nil)
+		if err == nil || !strings.Contains(err.Error(), "duplicate field") || !strings.Contains(err.Error(), tc.path) {
+			t.Errorf("expected duplicate at %s, got %v", tc.path, err)
+		}
+	}
+	// A different case names a different action.
+	_, err := gogen.ReadBinding(strings.NewReader(prefix+`"methods":{"recv.bool":"Actual","recv.Bool":"Other","close":"Close"}}`), p, nil)
+	if err == nil || !strings.Contains(err.Error(), `unexpected binding "recv.Bool"`) {
+		t.Errorf("expected a distinct action, got %v", err)
+	}
+}
+
+func TestBindingRequirements(t *testing.T) {
+	// The same keys require different methods for a protocol whose ordinal
+	// type happens to be named bool. Report all missing and surplus keys.
+	const binding = `{"package":"host","machine":"Echo","host":"Host","methods":{"close":"Close","recv.Bool":"Read","send.Bool":"Write"}}`
+	p := program(t, "session ?Bool.!Bool.end; recv Bool; send true; close; return ();")
+	_, err := gogen.ReadBinding(strings.NewReader(binding), p, nil)
+	check := func(err error, payload string) {
+		t.Helper()
+		want := `missing method for "recv.bool" (want func() (` + payload + `, uint64, error))
+missing method for "send.bool" (want func(` + payload + `) (uint64, error))
+unexpected binding "recv.Bool"
+unexpected binding "send.Bool"`
+		if err == nil || err.Error() != want {
+			t.Fatalf("want %s, got %v", want, err)
+		}
+	}
+	check(err, "bool")
+	port, err := lang.ReadProtocol("echo.koto", []byte("protocol Echo { type bool = Off | On; recv bool as x; send x; close; return x; }"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = gogen.ReadPortBinding(strings.NewReader(binding), port)
+	check(err, "uint32")
 }
 
 func TestActualHostTyping(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	p := program(t, "session !Bool.end; send true; close; return ();")
 	b := binding(t, p)
-	code, err := gogen.Generate(p, b)
+	code, err := gogen.GenerateDirect(p, b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +269,7 @@ func TestActualHostTyping(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			for name, data := range map[string]string{"go.mod": "module test.local/host\ngo 1.26.0\n", "host.go": tc.source} {
+			for name, data := range map[string]string{"go.mod": "module test.local/host\ngo 1.27\n", "host.go": tc.source} {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -237,7 +304,7 @@ func (*Host) ReceiveUnit() (uint64,error) { return 0,nil }
 func (*Host) Close() (uint64,error) { return 0,nil }
 func (*Host) Release() (uint64,error) { return 0,nil }
 `
-	for name, data := range map[string]string{"go.mod": "module test.local/forms\ngo 1.26.0\n", "host.go": host} {
+	for name, data := range map[string]string{"go.mod": "module test.local/forms\ngo 1.27\n", "host.go": host} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -249,7 +316,7 @@ func (*Host) Release() (uint64,error) { return 0,nil }
 	} {
 		p := program(t, source)
 		b := binding(t, p)
-		code, err := gogen.Generate(p, b)
+		code, err := gogen.GenerateDirect(p, b)
 		if err != nil {
 			t.Fatal(err)
 		}

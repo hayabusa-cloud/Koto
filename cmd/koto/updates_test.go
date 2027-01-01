@@ -31,7 +31,7 @@ func TestProtocolUpdates(t *testing.T) {
 		{"kind":"move","worker":0,"owner":0}]}`)
 	spec := []byte(`{"format":"koto/updates/1","tags":2,"turns":[
 		{"inputs":[0],"kept":0},{"inputs":[1],"kept":0}],
-		"requests":[{"token":4,"generation":3,"symbols":2}]}`)
+		"requests":[{"token":4,"generation":3,"Symbols":2}]}`)
 	path, policy := filepath.Join(dir, "history.json"), filepath.Join(dir, "updates.json")
 	if err := os.WriteFile(path, events, 0600); err != nil {
 		t.Fatal(err)

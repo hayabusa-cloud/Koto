@@ -1,0 +1,10 @@
+// Open binds each named peer. A listen:// address invokes announce, if
+// provided, with the bound address before waiting for the other peers.
+// Keep ctx alive through Shutdown, independently of the worker lifetime.
+func Open(ctx context.Context, addresses map[string]string, announce func(string) error) (Session, Worker, error) {
+	h, err := openSession(ctx, addresses, announce)
+	if err != nil {
+		return Session{}, Worker{}, err
+	}
+	return Session{h}, Worker{h.current}, nil
+}

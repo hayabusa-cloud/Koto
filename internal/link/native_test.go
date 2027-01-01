@@ -18,7 +18,7 @@ import (
 const contest = "../../examples/framed/testdata/award/round.json"
 
 func TestNativeSpecialization(t *testing.T) {
-	b, err := link.PrepareBackend(contest, "table", "framed")
+	b, err := link.PrepareService(contest, "table", "framed", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestNativeCapacity(t *testing.T) {
 		}
 	}
 	path := filepath.Join(dir, "pair.json")
-	b, err := link.PrepareBackend(path, "x", "stream")
+	b, err := link.PrepareService(path, "x", "stream", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,10 @@ func TestNativeCapacity(t *testing.T) {
 }
 
 func TestNativeService(t *testing.T) {
-	for _, name := range []string{"main", "_", "bad-name", "for"} {
+	for _, name := range []string{"main", "documentation", "_", "bad-name", "for"} {
+		if _, err := link.PrepareClient(contest, "table", name); err == nil {
+			t.Errorf("accepted portable package %q", name)
+		}
 		if _, err := link.PrepareService(contest, "table", "stream", name); err == nil {
 			t.Errorf("accepted package %q", name)
 		}
@@ -125,10 +128,40 @@ func TestNativeScope(t *testing.T) {
 	for _, tc := range []struct{ path, role, provider, want string }{
 		{contest, "table", "", "-transport"},
 		{contest, "nowhere", "stream", "unknown native role"},
+		{entry, "player", "stream", "initial buffers require -package"},
 	} {
-		if _, err := link.PrepareBackend(tc.path, tc.role, tc.provider); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := link.PrepareService(tc.path, tc.role, tc.provider, ""); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v", tc.want, err)
 		}
+	}
+}
+
+const entry = "../../examples/framed/testdata/entry/room.json"
+
+func TestNativeEntry(t *testing.T) {
+	b, err := link.PrepareService(entry, "player", "stream", "player")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A lone send has no preceding acquisition. Both cells exist at
+	// position zero. Only the vote's cell is free when reply is acquired.
+	for _, want := range []string{"const Recipient = 2", "type Inputs [2]custody.Transfer[uint32]",
+		"[2]buffer", "host.sendFrom(0, 0, 1,", "host.dropCell(1)", "host.create(1)",
+		"host.give(0, 1, 0)", "host.readInto(0, 1)", "host.take(0, 0)"} {
+		if !bytes.Contains(b.Code, []byte(want)) {
+			t.Fatalf("missing %s", want)
+		}
+	}
+	if bytes.Contains(b.Code, []byte("host.borrow(")) || strings.Contains(b.Proof, "const Recipient = 2") {
+		t.Fatal("expected the checker to reconstruct entry without an implicit borrow")
+	}
+	requireLinkLean(t)
+	if _, err := verify.CheckBackend(t.Context(), b.Proof, entry, b.Code); err != nil {
+		t.Fatal(err)
+	}
+	swapped := bytes.Replace(b.Code, []byte("h.frames[i].word = word"), []byte("h.frames[1-i].word = word"), 1)
+	if _, err := verify.CheckBackend(t.Context(), b.Proof, entry, swapped); err == nil || !strings.Contains(err.Error(), "native Go command differs") {
+		t.Fatalf("swapped imports: %v", err)
 	}
 }
 
@@ -139,7 +172,7 @@ func TestNativeTransfer(t *testing.T) {
 		{"player", "framed", ".give 1 1 0", ".give 1 0 0"},
 		{"court", "stream", ".take 0 0", ".take 1 0"},
 	} {
-		b, err := link.PrepareBackend(pair, tc.role, tc.provider)
+		b, err := link.PrepareService(pair, tc.role, tc.provider, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,11 +206,11 @@ func TestNativeBufferLayout(t *testing.T) {
 		}
 	}
 	path := filepath.Join(dir, "pair.json")
-	x, err := link.PrepareBackend(path, "x", "framed")
+	x, err := link.PrepareService(path, "x", "framed", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	y, err := link.PrepareBackend(path, "y", "stream")
+	y, err := link.PrepareService(path, "y", "stream", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,11 +261,11 @@ func TestNativeReuse(t *testing.T) {
 	const body = "protocol X { acquire buffer f; send true using f; recv Bool as a using f; send a using f; close; release f; return a; }"
 	path := filepath.Join(dir, "pair.json")
 	write("x.koto", strings.Replace(body, "buffer", "fd", 1))
-	if _, err := link.PrepareBackend(path, "x", "framed"); err == nil || !strings.Contains(err.Error(), "host binding for fd") {
+	if _, err := link.PrepareService(path, "x", "framed", ""); err == nil || !strings.Contains(err.Error(), "host binding for fd") {
 		t.Fatal("implicit descriptor transport", err)
 	}
 	write("x.koto", body)
-	b, err := link.PrepareBackend(path, "x", "stream")
+	b, err := link.PrepareService(path, "x", "stream", "")
 	if err != nil {
 		t.Fatal(err)
 	}

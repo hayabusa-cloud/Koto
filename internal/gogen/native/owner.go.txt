@@ -36,6 +36,7 @@ type owner struct {
 	peers           [len(lanes)]urex.Endpoint
 	input           input
 	original, retry [sends]output
+	issued          map[urex.Record]struct{}
 	last            [len(lanes)]answer
 	cursor          machine
 	current         *worker
@@ -140,9 +141,13 @@ type output struct {
 	draft   urex.Draft
 	sealed  urex.Record
 	receipt urex.Receipt
+	sent    bool
 }
 
 func (h *owner) borrow(peer, index int) (uint64, error) {
+	if h.original[index].sent {
+		return 0, urex.ErrInvalidParam
+	}
 	d, err := h.wire.Borrow(h.peers[peer], width)
 	if err == nil {
 		h.original[index].draft = d
@@ -155,6 +160,10 @@ func (h *owner) send(peer, index int, rank uint32) (uint64, error) {
 }
 
 func (h *owner) publish(peer int, out *output, p publication) error {
+	// One admission per instruction in each bank, even after settlement.
+	if out.sent {
+		return urex.ErrInvalidParam
+	}
 	ep := h.peers[peer]
 	if out.sealed == (urex.Record{}) {
 		if out.draft == (urex.Draft{}) {
@@ -171,10 +180,17 @@ func (h *owner) publish(peer int, out *output, p publication) error {
 		}
 		out.draft, out.sealed = urex.Draft{}, record
 	}
+	// The sealed record and the resulting receipt name the same draft.
+	// Keep the identity for equality tests only, across both banks.
+	if _, used := h.issued[out.sealed]; used {
+		return urex.ErrInvalidParam
+	}
 	receipt, err := h.wire.TrySend(ep, out.sealed)
 	if err != nil {
 		return err
 	}
+	h.issued[out.sealed] = struct{}{}
+	out.sent = true
 	out.sealed, out.receipt = urex.Record{}, receipt
 	h.last[peer] = h.last[peer].Step(p)
 	return nil
@@ -286,22 +302,26 @@ func openSession(ctx context.Context, addresses map[string]string, announce func
 	if len(addresses) != residents {
 		return nil, urex.ErrInvalidParam
 	}
+	// Bind each route once. The announce callback can reuse the caller's map.
+	var routes [len(lanes)]string
 	listening := -1
 	for i, l := range lanes {
 		if l.name == "" {
 			continue
 		}
-		if addresses[l.name] == "" {
+		address := addresses[l.name]
+		if address == "" {
 			return nil, fmt.Errorf("missing address for %q", l.name)
 		}
-		if strings.HasPrefix(addresses[l.name], "listen://") {
+		if strings.HasPrefix(address, "listen://") {
 			if listening >= 0 {
 				return nil, fmt.Errorf("only one peer can use the listener")
 			}
 			listening = i
 		}
+		routes[i] = address
 	}
-	h := new(owner)
+	h := &owner{issued: make(map[urex.Record]struct{}, 2*sends)}
 	p, err := urex.NewPolicy(urex.PolicyOptions[int]{})
 	if err != nil {
 		return nil, err
@@ -346,8 +366,7 @@ func openSession(ctx context.Context, addresses map[string]string, announce func
 	// Announce the inbound route before waiting for any outbound route.
 	// An accept can now interleave with a connect to a different peer.
 	if listening >= 0 {
-		address := addresses[lanes[listening].name]
-		err = h.runtime.Listen("tcp4", strings.TrimPrefix(address, "listen://"))
+		err = h.runtime.Listen("tcp4", strings.TrimPrefix(routes[listening], "listen://"))
 		if err == nil && h.fault == nil && announce != nil {
 			err = announce(bound)
 		}
@@ -364,12 +383,12 @@ func openSession(ctx context.Context, addresses map[string]string, announce func
 		}
 		return nil
 	}
-	for i, l := range lanes {
-		if l.name == "" || i == listening {
+	for i := range routes {
+		if routes[i] == "" || i == listening {
 			continue
 		}
 		connecting = i
-		_, err = h.runtime.Connect("tcp4", addresses[l.name])
+		_, err = h.runtime.Connect("tcp4", routes[i])
 		if err != nil || h.fault != nil {
 			return nil, errors.Join(err, h.fault, h.shutdown())
 		}

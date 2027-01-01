@@ -146,7 +146,7 @@ In `{target-root}/{target-scope}/lift/INDEX.md`:
 
 Create or update a target-owned lift when:
 
-- `reasoning.md` requires reusable reasoning artifact persistence.
+- The [reasoning rules](reasoning.md) specify when to preserve a reusable artifact.
 - Design workflow saves a semantic artifact.
 - Review workflow maintains a reusable lifted term.
 - Debug workflow saves a corrected term.

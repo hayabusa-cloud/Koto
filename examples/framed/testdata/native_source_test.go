@@ -63,7 +63,7 @@ func ownerReceipt(src []byte, provider string) (nativeReceipt, error) {
 				which = &p.retry
 			case "*owner.release":
 				which = &p.release
-			case "*owner.publish", "answer.Step", "answer.Observe", "*worker.drive", "*worker.move",
+			case "*owner.publish", "*owner.borrow", "answer.Step", "answer.Observe", "*worker.drive", "*worker.move",
 				"*worker.step", "*owner.attach", "*owner.settle", "*owner.shutdown":
 			case "*output.settle":
 				if d.Body == nil || len(d.Body.List) < 3 {
@@ -119,7 +119,7 @@ func ownerReceipt(src []byte, provider string) (nativeReceipt, error) {
 	if !bound {
 		return p, fmt.Errorf("missing provider binding")
 	}
-	const expected = "70e4c875ffb1a581b82de4dc69147c3594febbd3e77e1ef249c2064afc076c19"
+	const expected = "916067bb071598170e8033df03b6194bfebb8b40fe4f9efcb6d33714acbb62bb"
 	if sum := fmt.Sprintf("%x", sha256.Sum256([]byte(shape.String()))); sum != expected {
 		return p, fmt.Errorf("unsupported generated receipt control flow (normalized SHA-256 %s)", sum)
 	}
@@ -185,6 +185,11 @@ end Koto.Framed.Table
 		{"h.original[index].settle()", "h.retry[index].settle()", true},
 		{"!r.Done || !r.Released", "!r.Done", true},
 		{"out.sealed, out.receipt =", "out.sealed, _ =", false},
+		{"if out.sent {", "if false {", false},
+		{"if h.original[index].sent {", "if false {", false},
+		{"h.issued[out.sealed]; used", "h.issued[out.sealed]; !used", false},
+		{"h.issued[out.sealed] = struct{}{}", "delete(h.issued, out.sealed)", false},
+		{"out.sent = true", "out.sent = false", false},
 		{"&h.original[i], &h.retry[i]", "&h.original[i], &h.original[i]", false},
 		{"o.receipt = urex.Receipt{}", "o.receipt = o.receipt", false},
 		{"r.Written != width", "r.Written > width", false},

@@ -5,9 +5,10 @@ package main
 
 import (
 	"embed"
-	"encoding/json"
 	"fmt"
 	"path/filepath"
+
+	"code.hybscloud.com/koto/examples/lobby/internal/input"
 )
 
 //go:embed */role_koto.go.json
@@ -29,8 +30,8 @@ func installedSources() (map[string]string, error) {
 		var build struct {
 			SourceSHA256 string `json:"source_sha256"`
 		}
-		if err := json.Unmarshal(data, &build); err != nil {
-			return nil, fmt.Errorf("%s: %w", record, err)
+		if err := input.Decode(record, data, &build); err != nil {
+			return nil, err
 		}
 		if build.SourceSHA256 == "" || installed[build.SourceSHA256] != "" {
 			return nil, fmt.Errorf("%s: missing or duplicate installed source digest", record)
@@ -54,12 +55,11 @@ func (e expected) machineSource(source string, installed map[string]string) (str
 	if !ok {
 		return "", fmt.Errorf("no installed machine for source %q with checked SHA-256 %q", source, e.sourceSHA256)
 	}
-	ref := e.source
-	if ref == "" { // Older link results identify the four original sources by digest.
-		ref = key
+	if e.source == "" {
+		return "", fmt.Errorf("missing source in link result for %q; rerun koto link", source)
 	}
-	if sourceReference(source) != sourceReference(ref) {
-		return "", fmt.Errorf("manifest selects %q, link result selects %q", source, ref)
+	if sourceReference(source) != sourceReference(e.source) {
+		return "", fmt.Errorf("manifest selects %q, link result selects %q", source, e.source)
 	}
 	return key, nil
 }

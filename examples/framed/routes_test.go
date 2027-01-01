@@ -131,8 +131,8 @@ func openReplies(t *testing.T) *replyRoute {
 	var ends [2]*zqic.Service
 	for i := range ends {
 		svc, err := zqic.NewService(zqic.ServiceConfig{
-			EndpointConfig: zqic.EndpointConfig{Capacity: 1, LocalCIDLength: 8},
-			Receives:       1, MaxPacket: 1500, OnError: func(_ zqic.ConnRef, err error) { t.Errorf("QUIC: %v", err) },
+			Capacity: 1, LocalCIDLength: 8,
+			Receives: 1, MaxPacket: 1500, OnError: func(_ zqic.ConnRef, err error) { t.Errorf("QUIC: %v", err) },
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -238,7 +238,7 @@ func roundTLS(t *testing.T) [2]*tls.Config {
 
 func TestRoundRoutes(t *testing.T) {
 	q := openReplies(t)
-	for i := byte(0); i < 2; i++ {
+	for i := range byte(2) {
 		rank := transferBid(t, i)
 		payload := []byte{i, rank}
 		if err := q.sender.QueueDatagram(payload); err != nil {

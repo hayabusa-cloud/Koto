@@ -9,8 +9,8 @@ import (
 	"code.hybscloud.com/koto/internal/lang"
 )
 
-// sourceCursor keeps the selected source path and its graph address. It is
-// development-time replay state, not part of generated execution.
+// Physical branch traces retain the source tree for diagnostics and proofs.
+// Recurring roles and cutover replay follow the checked instructions directly.
 type sourceCursor struct {
 	program       lang.Program
 	tree, current *lang.Tree
@@ -19,48 +19,72 @@ type sourceCursor struct {
 	committed     []lang.Action
 }
 
-func newCursor(e lang.Endpoint) (*sourceCursor, lang.BranchResult, error) {
-	p := e.Program
-	c := &sourceCursor{program: p}
-	if e.Image == nil && !p.Extended() {
-		out, err := lang.Check(p)
-		return c, lang.BranchResult{Type: p.Result.Type, Residual: out}, err
+func newCursor(e lang.Endpoint, edit bool) (*sourceCursor, lang.BranchResult, error) {
+	check := e.Check
+	if edit {
+		// Even a straight-line source needs a named checkpoint and a graph.
+		check = e.Elaborate
 	}
-	tree, out, err := e.Elaborate()
+	tree, out, err := check()
 	if err != nil {
 		return nil, out, err
 	}
-	c.tree, c.current = tree, tree
-	c.code = e.Graph(tree)
-	return c, out, nil
+	return &sourceCursor{program: e.Program, tree: tree, current: tree, code: e.Graph(tree)}, out, nil
 }
 
 func (c *sourceCursor) done() bool {
-	if c.current != nil {
-		return c.current.Kind == "return"
+	if c.code != nil {
+		return c.code[c.position].Kind == "return"
 	}
 	return c.position == len(c.program.Actions)
 }
 
-func (c *sourceCursor) action() lang.Action {
-	if c.current != nil {
-		return c.current.Action
+// A receive can request the same payload with or without binding its value.
+type pollSite struct {
+	action *lang.Action
+	binds  bool
+}
+
+func (c *sourceCursor) offerAt(pc int) pollSite {
+	switch {
+	case c.code == nil && pc >= 0 && pc < len(c.program.Actions):
+		return pollSite{action: &c.program.Actions[pc]}
+	case pc >= 0 && pc < len(c.code) && c.code[pc].Kind != "return":
+		return pollSite{action: &c.code[pc].Action, binds: c.code[pc].Kind == "receive"}
+	default:
+		return pollSite{}
 	}
-	return c.program.Actions[c.position]
+}
+
+func (c *sourceCursor) action() *lang.Action {
+	// The closed tree supplies the physical release operand. A shared
+	// suffix can represent several source positions.
+	if c.current != nil {
+		return &c.current.Action
+	}
+	return c.offerAt(c.position).action
 }
 
 func (c *sourceCursor) commit(value bool) {
-	c.committed = append(c.committed, c.action())
-	if c.current == nil {
+	if c.code == nil {
 		c.position++
+		c.committed = c.program.Actions[:c.position]
 		return
 	}
-	if c.current.Kind == "receive" && !value {
-		c.position = c.code[c.position].No
-		c.current = c.current.No
+	if c.current != nil {
+		c.committed = append(c.committed, c.current.Action)
+	}
+	row := c.code[c.position]
+	if row.Kind == "receive" && !value {
+		c.position = row.No
+		if c.current != nil {
+			c.current = c.current.No
+		}
 	} else {
-		c.position = c.code[c.position].Next
-		c.current = c.current.Next
+		c.position = row.Next
+		if c.current != nil {
+			c.current = c.current.Next
+		}
 	}
 }
 

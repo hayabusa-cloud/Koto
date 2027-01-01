@@ -18,7 +18,7 @@ const koto = (command, ...args) => execFileSync("koto", [command, "-timeout", "8
 const images = {};
 for (const name of ["anchor", "runner", "history"]) {
   koto("ir", "-o", name + ".kir", file(name + ".koto"));
-  koto("target", "-o", name + ".wasm", name + ".kir");
+  koto("compile", "-o", name + ".wasm", name + ".kir");
   const {instance} = await WebAssembly.instantiate(readFileSync(join(work, name + ".wasm")));
   images[name] = instance.exports;
 }

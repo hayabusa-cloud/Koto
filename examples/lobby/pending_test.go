@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"code.hybscloud.com/cove"
+	"code.hybscloud.com/cove/step"
 	"code.hybscloud.com/iox"
 	"code.hybscloud.com/kont"
 	"code.hybscloud.com/koto/examples/lobby/wire"
@@ -39,7 +39,7 @@ type reviewRun struct {
 type reviewTable struct {
 	program
 	run     *reviewRun
-	pending cove.SuspensionView[uint8, bool]
+	pending step.View[uint8, bool]
 }
 
 type ballotAnswer struct {
@@ -57,7 +57,7 @@ func (a ballotAnswer) Dispatch(op kont.Operation) (kont.Resumed, error) {
 }
 
 func (r *reviewTable) issue() error {
-	_, view := cove.StepWith(r.run.reference.Source, kont.Perform(kont.Ask[bool]{}))
+	_, view := step.Start(r.run.reference.Source, kont.Perform(kont.Ask[bool]{}))
 	if view.Suspension == nil {
 		return fmt.Errorf("ballot callback completed before its answer")
 	}
@@ -77,8 +77,9 @@ func (r *reviewTable) install(vote bool) error {
 	bit := uint8(1 << (ticket % 8))
 	mode := ticket / 8 % 3
 	ref := r.run.reference
-	old := r.pending.Extract()
-	allowed, drop := cove.CheckSuspension(r.pending.Ask(), old, func(mask uint8) bool { return mask&bit == 0 })
+	old := r.pending.Suspension
+	allowed := step.Observe(r.pending.Ctx, old)
+	drop := allowed.PendingIf(func(mask uint8) bool { return mask&bit == 0 })
 	if drop != (ref.Discard&bit != 0) {
 		return fmt.Errorf("ordinary discard differs from the checked ballot at review %d", ticket%8)
 	}
@@ -108,7 +109,7 @@ func (r *reviewTable) install(vote bool) error {
 	if _, _, again := old.TryResume(vote); again {
 		return fmt.Errorf("spent ballot accepted a second answer")
 	}
-	r.pending = cove.SuspensionView[uint8, bool]{}
+	r.pending = step.View[uint8, bool]{}
 	return nil
 }
 

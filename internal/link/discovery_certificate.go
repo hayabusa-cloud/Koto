@@ -211,7 +211,7 @@ def main : List String → IO Unit
 			b.WriteString(`  | [network, request, file, output] => do
     Koto.DiscoveryCertificate.checkFiles network request
     Koto.DiscoveryCertificate.checkLog file
-    IO.FS.writeFile output Koto.DiscoveryCertificate.replyTable.compress
+    Koto.Artifact.writeText output Koto.DiscoveryCertificate.replyTable.compress
 `)
 		}
 		b.WriteString(`  | _ => throw (IO.userError "expected a pair manifest, a discovery policy and an applied log")

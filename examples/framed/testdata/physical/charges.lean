@@ -1,7 +1,7 @@
 -- Each observation comes from the reservation pool. The output record
 -- trace independently supplies the expected ticket, connection and order.
 open Koto.Port.Native.Policy (Budget budget charge)
-open Koto.Framed.Flow (Lane)
+open Koto.Framed.Flow (Lane Released replay settledTail settledTail_iff)
 
 inductive Purpose where
   | input | control | assembly | output
@@ -71,7 +71,7 @@ private def Ledger.apply (s : Ledger) (c : Change) : Option Ledger := do
 
 -- The pool books the ticket just before the borrow and returns it just
 -- after the debit. A return and the next booking can share a cursor.
-def charged (peak : Nat) (xs : Trace) (changes : List Change) : Bool :=
+def balanced (peak : Nat) (xs : Trace) (changes : List Change) : Bool :=
   let actual := (changes.filter (·.purpose == .output)).map fun c => (c.cursor,c.booked,c.ticket)
   let expected := xs.zipIdx.filterMap fun ((k,e),i) =>
     let ticket : Ticket := ⟨k.lane,k.ticket,k.incarnation⟩
@@ -81,3 +81,26 @@ def charged (peak : Nat) (xs : Trace) (changes : List Change) : Bool :=
     | _ => none
   actual == expected && (changes.foldlM Ledger.apply {}).any fun s =>
     s.cursor ≤ xs.length && s.live.isEmpty && s.peak == peak
+
+def Change.returnsConnection (c : Change) : Bool :=
+  !c.booked && (c.purpose == .control || c.purpose == .input)
+
+def charged (peak : Nat) (xs : Trace) (changes : List Change) : Bool :=
+  balanced peak xs changes && changes.all fun c =>
+    !c.returnsConnection || settledTail c.ticket.lane (xs.drop c.cursor)
+
+/-- A balanced ledger can return connection capacity exactly when every
+    observed output for that connection has reached its release notice. -/
+theorem charged_iff {peak xs changes failed} (ok : replay header failed xs) :
+    charged peak xs changes ↔ balanced peak xs changes ∧
+      ∀ c ∈ changes, c.returnsConnection →
+        ∀ k e, (k,e) ∈ xs → k.lane = c.ticket.lane → Released header (xs.take c.cursor) k := by
+  rw [charged,Bool.and_eq_true,List.all_eq_true]
+  refine and_congr_right fun _ => forall_congr' fun c => forall_congr' fun _ => ?_
+  have split : replay header failed (xs.take c.cursor ++ xs.drop c.cursor) := by
+    simpa using ok
+  cases cut : c.returnsConnection with
+  | false => simp
+  | true => simpa using (settledTail_iff (lane := c.ticket.lane) split)
+
+#print axioms charged_iff

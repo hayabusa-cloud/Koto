@@ -1,5 +1,5 @@
 import Lineup
-import Schedule
+import Placement
 
 namespace Koto.Port.Tournament
 
@@ -251,7 +251,83 @@ theorem admission {xs : List Seat} (seats : 2 ≤ xs.length) (f : Bool) (due : N
     rw [reservation,(minimum h).1] at fits
     exact ⟨⟨_,h,fast⟩,fits⟩
 
+-- The allocation counts whole commands. Sum their actual linked
+-- policies at each host, including players with different bids.
+def copies (b : Budget) : Nat → Budget
+  | 0 => budget false 0 0
+  | n+1 => plus b (copies b n)
+
+private theorem repeated (f : Bool) (d n : Nat) :
+    copies (budget f d (2*d)) n = budget f (d*n) (2*(d*n)) := by
+  induction n with
+  | zero => cases f <;> rfl
+  | succ n ih =>
+    rw [copies, ih, compose, Nat.mul_succ]
+    congr 1 <;> omega
+
+def playerCosts (f : Bool) : List Rank → Budget
+  | [] => budget false 0 0
+  | v :: vs => plus (role f (2+v.val)) (playerCosts f vs)
+
+theorem installed (f : Bool) (vs : List Rank) (t r : Nat) :
+    let d := (Jobs.mk vs.length t r).units
+    plus (playerCosts f vs) (plus (copies (role f 0) t) (copies (role f 1) r)) =
+      budget f d (2*d) := by
+  have players : playerCosts f vs = budget f vs.length (2*vs.length) := by
+    induction vs with
+    | nil => cases f <;> rfl
+    | cons v vs ih =>
+      simp only [playerCosts,role,perRole.2.2 v,ih,compose,List.length_cons]
+      congr 1 <;> omega
+  rw [players, role, perRole.1, role, perRole.2.1]
+  rw [show 4 = 2*2 from rfl, show 6 = 2*3 from rfl, repeated, repeated, compose, compose]
+  simp only [Jobs.units]
+  congr 1 <;> omega
+
+def relays : Tree → Nat
+  | .leaf _ => 0
+  | .join a b => 1 + relays a + relays b
+
+private theorem size (t : Tree) : relays t + 1 = t.seats.length := by
+  induction t with
+  | leaf => rfl
+  | join a b l r => simp only [relays, Tree.seats, List.length_append]; omega
+
+/-- The same ordered tree meets the deadline, fits the separate hosts
+    and returns the winner. A failed placement rules out every grouping
+    in this model because each has exactly the same role counts. -/
+theorem deployment {xs : List Seat} (seats : 2 ≤ xs.length) (f : Bool) (due : Nat) (bs : List Budget) :
+    pack xs ≤ 2^due ∧ (∃ jobs, Fits f bs xs.length 1 (xs.length-2) jobs) ↔
+      ∃ l r jobs, choose xs = some (.fork l r) ∧ (Layout.fork l r).cost ≤ due ∧
+        place f bs xs.length = some jobs ∧
+        Fits f bs (Layout.fork l r).game.seats.length 1 (relays l.game + relays r.game) jobs ∧
+        ∀ replies, Final l.game r.game replies ↔
+          replies = answers (winner (xs.map Prod.fst)) (Layout.fork l r).game := by
+  have ne : xs ≠ [] := by intro e; simp [e] at seats
+  rw [← feasible ne, ← place_iff]
+  constructor
+  · rintro ⟨⟨t,h,fast⟩,jobs,fit⟩
+    cases t with
+    | leaf s =>
+      have order := (minimum h).1
+      simp [← order, Layout.roster] at seats
+    | fork l r =>
+      refine ⟨l,r,jobs,h,fast,fit,?_,fun replies => (result h replies).2⟩
+      have n : (Layout.fork l r).game.seats.length = xs.length := by
+        rw [sameOrder, List.length_map, (minimum h).1]
+      rw [n]
+      simp only [Layout.game, Tree.seats, List.length_append] at n
+      have left := size l.game
+      have right := size r.game
+      rw [show relays l.game + relays r.game = xs.length-2 by omega]
+      exact placed fit
+  · rintro ⟨l,r,jobs,h,fast,fit,_⟩
+    exact ⟨⟨_,h,fast⟩,jobs,fit⟩
+
 end Schedule
+
+#print axioms Schedule.installed
+#print axioms Schedule.deployment
 
 #print axioms Schedule.compose
 #print axioms Schedule.reservation

@@ -17,7 +17,7 @@ func (s *Role) Step(host *Host) (progress uint64, result bool, done bool, err er
 			s.position = 1
 			return progress, false, false, nil
 		} else {
-			s.position = 12
+			s.position = 7
 			return progress, false, false, nil
 		}
 	case 1:
@@ -29,7 +29,7 @@ func (s *Role) Step(host *Host) (progress uint64, result bool, done bool, err er
 			s.position = 2
 			return progress, false, false, nil
 		} else {
-			s.position = 7
+			s.position = 8
 			return progress, false, false, nil
 		}
 	case 2:
@@ -63,12 +63,17 @@ func (s *Role) Step(host *Host) (progress uint64, result bool, done bool, err er
 	case 6:
 		return 0, true, true, nil
 	case 7:
-		progress, err := host.SendBool(false)
+		value, progress, err := host.ReceiveBool()
 		if err != nil {
 			return progress, false, false, err
 		}
-		s.position = 8
-		return progress, false, false, nil
+		if value {
+			s.position = 8
+			return progress, false, false, nil
+		} else {
+			s.position = 8
+			return progress, false, false, nil
+		}
 	case 8:
 		progress, err := host.SendBool(false)
 		if err != nil {
@@ -77,92 +82,27 @@ func (s *Role) Step(host *Host) (progress uint64, result bool, done bool, err er
 		s.position = 9
 		return progress, false, false, nil
 	case 9:
-		progress, err := host.Close()
+		progress, err := host.SendBool(false)
 		if err != nil {
 			return progress, false, false, err
 		}
 		s.position = 10
 		return progress, false, false, nil
 	case 10:
-		progress, err := host.ReleaseBallot()
+		progress, err := host.Close()
 		if err != nil {
 			return progress, false, false, err
 		}
 		s.position = 11
-		return progress, false, true, nil
+		return progress, false, false, nil
 	case 11:
-		return 0, false, true, nil
+		progress, err := host.ReleaseBallot()
+		if err != nil {
+			return progress, false, false, err
+		}
+		s.position = 12
+		return progress, false, true, nil
 	case 12:
-		value, progress, err := host.ReceiveBool()
-		if err != nil {
-			return progress, false, false, err
-		}
-		if value {
-			s.position = 13
-			return progress, false, false, nil
-		} else {
-			s.position = 18
-			return progress, false, false, nil
-		}
-	case 13:
-		progress, err := host.SendBool(false)
-		if err != nil {
-			return progress, false, false, err
-		}
-		s.position = 14
-		return progress, false, false, nil
-	case 14:
-		progress, err := host.SendBool(false)
-		if err != nil {
-			return progress, false, false, err
-		}
-		s.position = 15
-		return progress, false, false, nil
-	case 15:
-		progress, err := host.Close()
-		if err != nil {
-			return progress, false, false, err
-		}
-		s.position = 16
-		return progress, false, false, nil
-	case 16:
-		progress, err := host.ReleaseBallot()
-		if err != nil {
-			return progress, false, false, err
-		}
-		s.position = 17
-		return progress, false, true, nil
-	case 17:
-		return 0, false, true, nil
-	case 18:
-		progress, err := host.SendBool(false)
-		if err != nil {
-			return progress, false, false, err
-		}
-		s.position = 19
-		return progress, false, false, nil
-	case 19:
-		progress, err := host.SendBool(false)
-		if err != nil {
-			return progress, false, false, err
-		}
-		s.position = 20
-		return progress, false, false, nil
-	case 20:
-		progress, err := host.Close()
-		if err != nil {
-			return progress, false, false, err
-		}
-		s.position = 21
-		return progress, false, false, nil
-	case 21:
-		progress, err := host.ReleaseBallot()
-		if err != nil {
-			return progress, false, false, err
-		}
-		s.position = 22
-		return progress, false, true, nil
-	case 22:
 		return 0, false, true, nil
 	}
 	return 0, false, true, nil

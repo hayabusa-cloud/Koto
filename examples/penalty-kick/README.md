@@ -1,21 +1,21 @@
 # One penalty kick
 
-The striker shoots left and the keeper dives right. Both players should see a goal. Follow the four messages that decide the kick, then see when you can change the striker’s program while it waits for the verdict.
+The striker shoots left and the keeper dives right. Both players should see a goal. Follow the four messages that decide the kick, run the same referee in Go, then try replacing the striker’s program while it waits for the verdict.
 
 [Referee](referee.koto) · [Left player](left.koto) · [Right player](right.koto)
 
-[Play a round](#play-a-round) · [Run the referee in Go](#run-the-referee-in-go) · [Compile a client](#compile-the-striker-for-a-client) · [Change the striker’s program](#change-a-player-during-a-round)
+[Play a round](#play-a-round) · [Replay a match](#check-a-keeper-midway-through-a-match) · [Run the referee in Go](#run-the-referee-in-go) · [Compile a client](#compile-the-striker-for-a-client) · [Change the striker’s program](#change-a-player-during-a-round)
 
 ## Play a round
 
-Each player sends a direction (`true` for left, `false` for right). If the directions differ, the referee tells both players it was a goal (`true`). If they match, both see a save (`false`). From the repository root, check the referee’s session on its own, then link all three roles.
+Each player sends a direction (`true` for left, `false` for right). The referee signals a goal (`true`) when the directions differ and a save (`false`) when they match. With the [source build](../../README.md#from-source) on your `PATH`, run these commands from the repository root to check the referee on its own and then link it with both players.
 
 ```sh
 koto check -timeout 30m examples/penalty-kick/referee.koto
 koto link -timeout 30m examples/penalty-kick/round.json
 ```
 
-In the JSON report, read `messages` in order. The first two entries give the inputs to the scoring rule. The last two show what each player was told.
+In the link report, read `messages` in order. The first two entries give the directions chosen by the striker and the keeper. The last two show which verdict each player received.
 
 | From | To | Value | Meaning |
 | --- | --- | --- | --- |
@@ -26,17 +26,80 @@ In the JSON report, read `messages` in order. The first two entries give the inp
 
 For a save, copy `round.json` in the same directory, set the keeper’s `source` to `left.koto`, and link the copy. Both players now run separate instances of the same program. Each receives `false`, and all three participants return `false`.
 
-Check the return values in `participants` as well. A referee can return the right answer and still give one player the wrong verdict. The [conflicting verdicts example](../../README.md#compare-the-verdicts) shows a round that passes the protocol checks but fails the scoring rule.
+Read `messages` and `participants` together. The first records what each player received. The second records what each program returned. In the [conflicting verdicts example](../../README.md#compare-the-verdicts), the referee returns the correct answer and sends the striker the wrong one.
 
-You can reuse these player programs wherever the player sends one choice and returns one decision. In [One gate, two rules](gate.md), the same bit means Sun or Moon. Change the rule between rooms and check all four pairs with the original clients.
+To check all four combinations of shot and dive, run `GOWORK=off go test -v ./examples/penalty-kick` from the repository root. The test compares both replies and all three return values with the expected verdict.
 
-Run `GOWORK=off go test -v ./examples/penalty-kick` from the repository root to compare both replies and all three return values with the expected verdict for all four combinations.
+The players need only send one choice and wait for one decision. You can reuse both programs in [a two-room puzzle](gate.md), where the bit means Sun or Moon. Change the gate’s rule and check all four pairs again with the original clients.
 
 ### Who sends first?
 
 The [round](round.json) lists peers in the order the referee uses them. In `["striker", null, "striker", null]`, the referee reads the striker’s direction first and replies to the striker first. Each player sends and receives once, so the keeper fills the other two positions. In the report, `inferred_actions` is `[2, 4]` for the referee and `[1, 2]` for each player.
 
 Try clearing one named peer at a time in a copy of the round. If you replace the first entry with `null`, either player could send the first direction. If you clear only the third entry, either could receive the first reply. Koto lists both candidates and points to the ambiguous action, 1 or 3. [How Koto infers peers](../../realization/linking.md#which-peers-follow-from-the-declarations)
+
+## Check a keeper midway through a match
+
+The [keeper](series/keeper.koto) changes sides after a goal. In the [keeper’s recording](series/keeper.json), the host polls the endpoint five times. Two polls return `wouldBlock`, so only three actions advance the match.
+
+| Poll | What the keeper does | Committed actions so far |
+| ---: | --- | ---: |
+| 1 | Sends `false` to dive right | 1 |
+| 2 | Waits for the first verdict | 1 |
+| 3 | Receives `true` for a goal | 2 |
+| 4 | Sends `true` to dive left | 3 |
+| 5 | Waits for the second verdict | 3 |
+
+The keeper can accept either verdict at poll 3. Did the referee actually award a goal?
+
+From the repository root, run the [comparison](series/check.sh) with Koto and Lean installed.
+
+```sh
+sh examples/penalty-kick/series/check.sh
+```
+
+`koto link -repeat` derives the match from the three roles. Independently, `koto trace` checks the keeper’s polls. Given the keeper’s program, the count of three committed actions and the single received bit (`true`) suffice to [recover both dives](series/Compare.lean) and check the recording against the match.
+
+The script also checks a [typed unfolding](series/Turns.lean) of the match. For a chosen number of turns, Koto can describe both branches of each receive in advance. The running code keeps its original loop. The keeper’s five polls need [exactly two turns](series/Match.lean) because the last poll needs the second turn’s receive instruction even though it leaves that instruction pending. The same check applies across worker changes as long as the I/O owner stays reachable and each change preserves the remaining play.
+
+### What can a spectator see?
+
+The script also exports a [compact referee](../../realization/roles.md#share-recurring-addresses). A save on either side leaves the referee ready to send the same verdict. Koto can share those instructions.
+
+The [spectator proof](series/Observers.lean) checks two uses of the generated image. A scoreboard can read the verdict from the current send. A replay display that needs the direction of the save must keep that information elsewhere, for example in the match recording. The compact address alone gives the same answer for both saves.
+
+### Which messages are still in flight?
+
+The [referee](series/referee.json) and [striker](series/striker.json) stop recording at the end of the first kick. The keeper has already sent the next dive. To see whether all three recordings can describe the same point in the match, pass their [index](series/cut.json) to `-calls`.
+
+```sh
+series=examples/penalty-kick/series
+koto link -repeat -fifo -calls "$series/cut.json" "$series/series.json"
+```
+
+The first kick accounts for four sends and four receives. The keeper’s next send brings the total to nine committed actions. One bit per queue suffices for these recordings (`minimum_uniform_capacity` is 1). The only bit left in `in_flight` is `true`, from the keeper to the referee.
+
+Without `-fifo`, each send must commit together with its matching receive. Run the command again to see which action has no match.
+
+```sh
+koto link -repeat -calls "$series/cut.json" "$series/series.json"
+```
+
+Koto rejects the combination and reports `role "keeper" action 3 (send to "referee")`. This is the dive at poll 4. The referee has yet to read it.
+
+### What if the keeper records a save?
+
+A queue can explain a delay. Can it explain a different verdict? Copy the recordings, change only the bit the keeper received at poll 3, and replay with `-fifo`.
+
+```sh
+series=examples/penalty-kick/series
+out=$(mktemp -d)
+cp "$series/cut.json" "$series/referee.json" "$series/striker.json" "$out/"
+sed 's/"value": true/"value": false/' "$series/keeper.json" > "$out/keeper.json"
+koto link -repeat -fifo -calls "$out/cut.json" "$series/series.json"
+```
+
+The keeper can follow its local rule after either verdict. This time Koto reports that the keeper’s second committed action records `false` while the [referee](series/referee.koto) sent `true`. No queue capacity can reconcile the two recordings. [How the linker checks a recording](../../realization/roles.md#combine-independent-recordings)
 
 ## Run the referee in Go
 
@@ -45,7 +108,7 @@ Now run the referee outside the linker. Export its graph and compile it into a G
 ```sh
 out=$(mktemp -d)
 koto ir -o "$out/referee.kir" examples/penalty-kick/referee.koto
-koto target -o "$out/referee.go" "$out/referee.kir"
+koto compile -o "$out/referee.go" "$out/referee.kir"
 cp examples/penalty-kick/testdata/referee_test.go "$out/"
 GOWORK=off go test -v "$out/referee.go" "$out/referee_test.go"
 ```
@@ -57,16 +120,16 @@ The striker shoots left, waits for the verdict, and closes the session. As with 
 ```sh
 out=$(mktemp -d)
 koto ir -o "$out/striker.kir" examples/penalty-kick/left.koto
-koto target -o "$out/Striker.cs" "$out/striker.kir"
-koto target -o "$out/striker.hpp" "$out/striker.kir"
-koto target -o "$out/striker.ts" "$out/striker.kir"
-koto target -o "$out/striker.wasm" "$out/striker.kir"
+koto compile -o "$out/Striker.cs" "$out/striker.kir"
+koto compile -o "$out/striker.hpp" "$out/striker.kir"
+koto compile -o "$out/striker.ts" "$out/striker.kir"
+koto compile -o "$out/striker.wasm" "$out/striker.kir"
 ```
 
 The C# file exposes static methods on `KotoEndpoint`. In C++, include `striker.hpp` and call the functions in namespace `koto`. A browser client imports the JavaScript built from `striker.ts` or loads `striker.wasm` directly. In each client, `KotoOffer` tells the host when to send the shot. When the receive completes, the host passes the referee’s verdict to `KotoNext`. To verify the saved browser module and its proof against the graph, run the following in the same shell. [Host calls](../../realization/endpoint-ir.md#project-to-a-host-driven-target)
 
 ```sh
-koto target -check -o "$out/striker.wasm" "$out/striker.kir"
+koto check -target "$out/striker.wasm" "$out/striker.kir"
 ```
 
 You can also [link a round](../../README.md#play-a-goal-and-a-save) with a mix of source files and exported graphs. Paths are relative to the lineup file. Put the lineup and the other two programs beside the striker’s graph and certificate, then compare the four messages with the [first round](#play-a-round).

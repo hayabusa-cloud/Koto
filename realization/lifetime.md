@@ -6,6 +6,10 @@ The [Lean lifetime ledger](../Proof/Lifetime.lean) formalizes the resource retir
 
 `Key = (token, generation)` identifies one admitted operation. `Loans` maps each key to its borrowed resources, using the same `Resource` carrier as the finite source fragment. A finite `State` records issued keys, live keys, observed results, cancellation requests, and retired resources.
 
+The [Go admission check](../custody/admission.go) belongs to the serialized owner. Keep one `custody.Admissions` for the entire history. Pass `Admit` a nonzero token and generation and a callback that reports whether the provider took custody. That Boolean decides whether to remember the key, even when the call also reports an error. A blocked attempt that transfers nothing can retry the same key. The callback must return before another submission or completion is processed.
+
+Every accepted key stays in the set through settlement and worker changes. Keep the owner reachable and reject a move that would lose it. A fresh key still needs the required resources. The [memory bound](../metatheory/realization.md#the-cost-of-exact-freshness) explains why the live loan list alone cannot decide admission.
+
 | Event | Admission and effect |
 |-------|----------------------|
 | `admit q` | Require a never-issued full key and unretired resources; add its live loans |
@@ -53,7 +57,7 @@ The module includes checked accepted/rejected traces for early retirement after 
 
 ## urex Correspondence
 
-The following operations in `urex v0.2.5` supply the host events for the model.
+The following operations in `urex v0.2.9` supply the host events for the model.
 
 | Source operation | Model obligation |
 |------------------|------------------|

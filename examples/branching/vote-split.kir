@@ -1,0 +1,13 @@
+[
+  "koto/ir/1",
+  "session ?Bool.!Bool.end;\nrecv Bool as vote;\nsend vote;\nclose;\nreturn ();\n",
+  [
+    ["branch",1,4],
+    ["send",true,2],
+    ["close",3],
+    ["return",null],
+    ["send",false,5],
+    ["close",6],
+    ["return",null]
+  ]
+]

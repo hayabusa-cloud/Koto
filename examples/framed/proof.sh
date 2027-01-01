@@ -10,7 +10,7 @@ printf 'Receipt proof workspace: %s\n' "$work"
 export GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off
 pin=$(cat "$koto/lean-toolchain")
 cmp "$koto/lean-toolchain" "$urex/proofs/lean-toolchain"
-(cd "$here" && koto verify -timeout "${KOTO_PROOF_TIMEOUT:-8m}" -binding host.json -host . -target send_koto.go send.koto)
+(cd "$here" && koto check -timeout "${KOTO_PROOF_TIMEOUT:-8m}" -binding host.json -host . -target send_koto.go send.koto)
 round="$here/testdata/award/round.json"
 koto link -timeout "${KOTO_PROOF_TIMEOUT:-8m}" -protocol -role table -transport framed -o "$work/table.go" "$round"
 koto link -timeout "${KOTO_PROOF_TIMEOUT:-8m}" -protocol -role table -transport stream -o "$work/stream.go" "$round"
@@ -50,6 +50,7 @@ cp "$here/receipt.lean" "$work/ReceiptBridge.lean"
 cp "$work/table.go.proof.lean" "$work/NativeProgram.lean"
 cp "$here/table.lean" "$work/TableBridge.lean"
 cp "$here/flow.lean" "$work/Flow.lean"
+cp "$here/loans.lean" "$work/Loans.lean"
 cp "$here/inventory.lean" "$work/Inventory.lean"
 cd "$work"
 export LEAN_PATH="$work:$lib"
@@ -63,13 +64,17 @@ elan run "$pin" lean -DwarningAsError=true -o NativeProgram.olean --run NativePr
 elan run "$pin" lean -DwarningAsError=true --run stream.go.proof.lean stream.go "$round"
 elan run "$pin" lean -DwarningAsError=true -o TableBridge.olean TableBridge.lean
 elan run "$pin" lean -DwarningAsError=true -o Flow.olean Flow.lean
+elan run "$pin" lean -DwarningAsError=true -o Loans.olean Loans.lean
 elan run "$pin" lean -DwarningAsError=true -o Inventory.olean Inventory.lean
-elan run "$pin" leanexport Inventory -- \
+elan run "$pin" leanexport Inventory Loans -- \
+    Koto.Framed.Ticket.execute_ticket \
+    Koto.Framed.Ticket.paid Koto.Framed.Ticket.refine_prefix Koto.Framed.Ticket.every_cut \
     Koto.Framed.Flow.balance Koto.Framed.Flow.settlement Koto.Framed.Flow.late Koto.Port.Target.position_guard \
     Koto.Framed.Flow.submission Koto.Framed.Flow.target Koto.Framed.Flow.noRestart Koto.Framed.Flow.disposition \
     Koto.Port.Native.Policy.exact Role0.admission \
     Koto.Port.Native.transfer Koto.Port.Native.delegate_clear \
     Role0.frameAllocation Koto.Port.Native.Frames.separate Koto.Port.Native.Frames.minimum \
+    Koto.Framed.Table.admission Koto.Framed.Table.poll_history Koto.Framed.Table.owner_iff \
     Koto.Framed.Table.replacement Koto.Framed.Table.reclaim_iff Koto.Framed.Table.notification \
     Koto.Framed.Table.conservation Koto.Framed.Table.completion Koto.Framed.Table.payment \
     Koto.Framed.Table.drained Koto.Framed.Table.sweep Koto.Framed.Table.settlement \
@@ -81,5 +86,6 @@ elan run "$pin" leanexport Inventory -- \
     Koto.Framed.admission_guard Koto.Framed.reused_slot Koto.Framed.return_cut \
     Koto.Framed.port_release Koto.Framed.exact_debit Koto.Framed.stopped_pending \
     Koto.Framed.pending_prefix Koto.Framed.first_return \
+    Koto.Framed.moving_pending Koto.Framed.moving_return \
     Koto.Framed.handoff_distinguishes_settlement > Receipt.export
 printf 'Independent receipt proof: %s/Receipt.export\n' "$work"

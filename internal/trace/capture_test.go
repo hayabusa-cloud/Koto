@@ -20,28 +20,28 @@ func TestCapturedCompletion(t *testing.T) {
 		return []byte(`{"requests":` + requests + `,"captures":` + raw + `,"events":[` + strings.Join(events, ",") + "]}")
 	}
 	for _, source := range []string{releaseSource, "resource buffer payload; session ?Bool.end; release payload; recv Bool as v; close; return v;"} {
-		p := program(t, source)
-		prefix, err := trace.Check(p, input(batches, admit, fresh, more))
+		p := endpoint(t, source)
+		prefix, err := trace.Check(p, input(batches, admit, fresh, more), trace.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if prefix.Captures.Fetched != 2 || len(prefix.Captures.Pending) != 1 ||
-			prefix.Captures.Pending[0] != (trace.Receipt{Index: 1, Key: trace.Key{Token: 7, Generation: 1}}) ||
+			prefix.Captures.Pending[0] != (trace.Receipt{Index: 1, Token: 7, Generation: 1}) ||
 			!strings.Contains(prefix.Certificate, "CompletionBatch.Capture.evidence physical") ||
 			prefix.Captures.NextRelease.Resource != "payload" || prefix.Captures.NextRelease.Terminals != nil {
 			t.Fatalf("unexpected cut: %+v", prefix.Captures)
 		}
-		if _, err := trace.Check(p, input(batches, admit, fresh, more, end, ok)); err == nil || !strings.Contains(err.Error(), "generation=2") {
+		if _, err := trace.Check(p, input(batches, admit, fresh, more, end, ok), trace.Options{}); err == nil || !strings.Contains(err.Error(), "generation=2") {
 			t.Fatalf("successor loan at release: %v", err)
 		}
 	}
-	p := program(t, releaseSource)
+	p := endpoint(t, releaseSource)
 	readyBatches := strings.TrimSuffix(batches, "]") + `,{"after":2,"notices":[{"token":7,"more":false}]}]`
-	prefix, err := trace.Check(p, input(readyBatches, admit, fresh))
+	prefix, err := trace.Check(p, input(readyBatches, admit, fresh), trace.Options{})
 	if err != nil || len(prefix.Captures.NextRelease.Terminals) != 1 || prefix.Captures.NextRelease.Terminals[0] != 2 {
 		t.Fatalf("captured terminal for payload: %+v, %v", prefix.Captures, err)
 	}
-	clear, err := trace.Check(p, input(readyBatches, admit, fresh, `{"kind":"cqe","capture":2}`))
+	clear, err := trace.Check(p, input(readyBatches, admit, fresh, `{"kind":"cqe","capture":2}`), trace.Options{})
 	if err != nil || clear.Captures.NextRelease.Terminals == nil || len(clear.Captures.NextRelease.Terminals) != 0 {
 		t.Fatalf("discharged successor loan: %+v, %v", clear.Captures, err)
 	}
@@ -61,7 +61,7 @@ func TestCapturedCompletion(t *testing.T) {
 		{`[{"after":1,"notices":[]},{"after":0,"notices":[]}]`, []string{admit}, "ordered event count"},
 		{`[{"after":5,"notices":[]}]`, []string{admit}, "ordered event count"},
 	} {
-		if _, err := trace.Check(p, input(test.batches, test.events...)); err == nil || !strings.Contains(err.Error(), test.want) {
+		if _, err := trace.Check(p, input(test.batches, test.events...), trace.Options{}); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Fatalf("%s %v: %v", test.batches, test.events, err)
 		}
 	}

@@ -62,8 +62,42 @@ theorem releaseOrder :
     checkTable cancelPeers (fun _ => true) delayed = false := by decide +kernel
 
 theorem reservations :
-    charged 4 drain drainClaims ∧ charged 4 cancel cancelClaims ∧
-    charged 4 mixed mixedClaims ∧ charged 4 retryStop retryStopClaims := by decide +kernel
+    Routing.check 4 drain drainClaims drainRoutes drainCut ∧
+    Routing.check 4 cancel cancelClaims cancelRoutes cancelCut ∧
+    Routing.check 4 mixed mixedClaims mixedRoutes mixedCut ∧
+    Routing.check 4 retryStop retryStopClaims retryStopRoutes retryStopCut := by decide +kernel
+
+-- Give the successor a different token while preserving the route count.
+def changed : Routing.Cut := {cancelCut with
+  later := cancelCut.later.modify 0 fun r => {r with token := r.token + 1}}
+
+theorem handoff :
+    cancelCut.prior.any (·.op == .send) ∧
+    changed.later.length = cancelCut.prior.length ∧
+    Routing.atHandoff cancelRoutes changed = false := by decide +kernel
+
+-- Losing the receive completions changes neither the output trace nor
+-- the reservation ledger. The connection still has outstanding work.
+def missingReceives := cancelRoutes.filter fun m => match m.action with
+  | .finish _ .recv => false
+  | _ => true
+
+theorem routeCoverage :
+    Routing.agrees cancel cancelClaims missingReceives ∧
+    Routing.valid missingReceives = false := by decide +kernel
+
+-- Move one control return, retaining every charge, ticket and generation.
+-- The stop is visible before the target, and the final release follows it.
+def premature (cut : Nat) : List Change :=
+  let i := cancelClaims.findIdx (fun c => !c.booked && c.purpose == .control)
+  cancelClaims.modify i (fun c => {c with cursor := cut})
+
+theorem connectionLifetime :
+    let cut := cancel.findIdx (fun (_,e) => e.finish == 1)
+    balanced 4 cancel (premature cut) ∧
+    charged 4 cancel (premature cut) = false ∧
+    balanced 4 cancel (premature (cut+1)) ∧
+    charged 4 cancel (premature (cut+1)) = false := by decide +kernel
 
 -- Each key still sees the right number, size and order of completions.
 -- Only the shared token projection detects the overlapping loans.
@@ -118,6 +152,18 @@ theorem reject :
     checkTable cancelPeers (fun _ => false) cancel = false ∧
     checkTable mixedPeers (fun a => a.2 == 0) mixed = false := by decide +kernel
 
+open Koto.Framed.Ticket (SafeCuts every_cut)
+
+private theorem tableCuts {peers failed xs} (ok : checkTable peers failed xs) :
+    SafeCuts header xs :=
+  every_cut (Bool.and_eq_true_iff.mp ok).2
+
+theorem ticketCuts :
+    SafeCuts header drain ∧ SafeCuts header cancel ∧
+      SafeCuts header mixed ∧ SafeCuts header retryStop :=
+  ⟨tableCuts delivered,tableCuts stopped,tableCuts partialStop,tableCuts originalOnly.1⟩
+
+#print axioms ticketCuts
 #print axioms delivered
 #print axioms stopped
 #print axioms partialStop
@@ -125,6 +171,9 @@ theorem reject :
 #print axioms retryAfterStop
 #print axioms releaseOrder
 #print axioms reservations
+#print axioms handoff
+#print axioms routeCoverage
+#print axioms connectionLifetime
 #print axioms ownership
 #print axioms localChecksInsufficient
 #print axioms reject

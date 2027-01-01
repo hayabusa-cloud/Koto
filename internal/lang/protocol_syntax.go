@@ -109,6 +109,7 @@ func parseProtocolSyntax(input *parser) (*protocolSyntax, error) {
 		}
 	}
 	p.expect("}")
+	p.hostBlock()
 	if p.tok != scanner.EOF {
 		p.fail("unexpected input after protocol")
 	}

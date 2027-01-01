@@ -9,7 +9,7 @@ export GOWORK=off
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp go.mod go.sum testdata/award/*.koto testdata/award/tree.json testdata/award/Tree.lean \
-    testdata/award/Schedule.lean testdata/award/Select.lean testdata/award/tree.mjs "$work/"
+    testdata/award/Schedule.lean testdata/award/Placement.lean testdata/award/Select.lean testdata/award/tree.mjs "$work/"
 if [ -d vendor ]; then cp -R vendor "$work/"; fi
 
 (cd "$root" && lake build Proof)
@@ -17,6 +17,7 @@ pin=$(cat "$root/lean-toolchain")
 lib=$(cd "$root" && lake env printenv LEAN_PATH)
 cd "$work"
 LEAN_PATH="$lib" elan run "$pin" lean -DwarningAsError=true -o Schedule.olean Schedule.lean
+LEAN_PATH="$work:$lib" elan run "$pin" lean -DwarningAsError=true -o Placement.olean Placement.lean
 for provider in framed stream; do
     mkdir "$provider"
     for role in table north south ada bo; do

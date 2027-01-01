@@ -5,6 +5,39 @@ package custody
 
 import "testing"
 
+func TestTakeAll(t *testing.T) {
+	var a, b Slot[uint32]
+	give := func(s *Slot[uint32], word uint32) Transfer[uint32] {
+		c, ok := s.Acquire(1, word)
+		if !ok {
+			t.Fatal("acquire")
+		}
+		tr, ok := c.Delegate(2)
+		if !ok {
+			t.Fatal("delegate")
+		}
+		return tr
+	}
+	x, y := give(&a, 11), give(&b, 22)
+	in := []Transfer[uint32]{y, x}
+	dst := [2]uint32{3, 4}
+	if !CanTakeAll(2, in) || TakeAll(1, in, dst[:]) || TakeAll(2, in, dst[:1]) ||
+		TakeAll(2, []Transfer[uint32]{x, {}}, dst[:]) ||
+		TakeAll(2, []Transfer[uint32]{x, x}, dst[:]) || dst != [2]uint32{3, 4} {
+		t.Fatal("invalid batch committed", dst)
+	}
+	if !TakeAll(2, in, dst[:]) || dst != [2]uint32{22, 11} || CanTakeAll(2, in) {
+		t.Fatal("wrong order or replay", dst)
+	}
+	z, w := give(&a, 33), give(&b, 44)
+	if TakeAll(2, []Transfer[uint32]{z, y}, dst[:]) || dst != [2]uint32{22, 11} {
+		t.Fatal("stale second ticket consumed a fresh first ticket", dst)
+	}
+	if !TakeAll(2, []Transfer[uint32]{z, w}, dst[:]) || dst != [2]uint32{33, 44} {
+		t.Fatal("fresh generations", dst)
+	}
+}
+
 func TestBorrowTransferReuse(t *testing.T) {
 	var s Slot[int]
 	a, ok := s.Acquire(0, 42)

@@ -7,10 +7,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"code.hybscloud.com/koto/internal/gogen"
 	"code.hybscloud.com/koto/internal/lang"
@@ -19,10 +18,8 @@ import (
 )
 
 func tracePort(ctx context.Context, p *lang.Protocol, input []byte, source, events, updates, out string) error {
-	if out != "" && filepath.Ext(out) != ".lean" {
-		return fmt.Errorf("-proof requires a .lean file")
-	}
-	data, err := os.ReadFile(events)
+	inputs := traceInputs{source}
+	data, err := inputs.read(events)
 	if err != nil {
 		return err
 	}
@@ -36,12 +33,15 @@ func tracePort(ctx context.Context, p *lang.Protocol, input []byte, source, even
 			proof, err = verify.CheckImageSource(ctx, r.Certificate, input, data)
 		}
 	} else {
-		spec, readErr := os.ReadFile(updates)
+		spec, readErr := inputs.read(updates)
 		if readErr != nil {
 			return readErr
 		}
 		digest = verify.Digest(spec)
 		r, err = trace.CheckPortUpdates(p, input, data, spec)
+		if errors.Is(err, trace.ErrUpdateSpec) {
+			return fmt.Errorf("%s: %w", updates, err)
+		}
 		if err == nil {
 			tables, proof, err = verify.RenderUpdates(ctx, r.Certificate, input, data, spec)
 		}
@@ -49,10 +49,8 @@ func tracePort(ctx context.Context, p *lang.Protocol, input []byte, source, even
 	if err != nil {
 		return fmt.Errorf("trace %s: %w", events, err)
 	}
-	if out != "" {
-		if err := writeArtifacts([]artifact{{out, []byte(r.Certificate)}}, events, source, updates); err != nil {
-			return err
-		}
+	if err := inputs.writeProof(out, r.Certificate); err != nil {
+		return err
 	}
 	return writeJSON(struct {
 		Format string `json:"format"`
@@ -66,8 +64,8 @@ func tracePort(ctx context.Context, p *lang.Protocol, input []byte, source, even
 }
 
 func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindingPath string, data []byte, check, jsonReport bool) error {
-	switch cmd {
-	case "ir", "check":
+	switch {
+	case cmd == "ir" || cmd == "check" && out == "":
 		image := p.Image()
 		cert := p.ImageCertificate(image)
 		proof, err := verify.CheckImageSource(ctx, cert, image, []byte(p.Source))
@@ -79,43 +77,23 @@ func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindin
 				return reportPortCheck(path, data, p, proof)
 			}
 			result := p.Code[len(p.Code)-1]
-			fmt.Printf("checked %s: actions=%d, result type %s with ranks [0, %d), no remaining resources\n",
-				path, len(p.Code)-1, result.Type, result.Size)
-			return nil
+			return reportf("checked %s: actions=%d, result type %s with ranks [0, %d), no remaining resources\n%s",
+				path, len(p.Code)-1, result.Type, result.Size, hostNotice(p.GoHost))
 		}
 		files := []artifact{{out, image}, {out + ".proof.lean", []byte(cert)}}
 		if check {
 			return checkArtifacts(files)
 		}
-		if bytes.Equal(data, image) {
-			same, err := matchingInput(out, path)
-			if err != nil {
-				return err
-			}
-			if same != "" {
-				files = files[1:]
-			}
-		}
-		return writeArtifacts(files, path)
-	case "compile", "verify":
-		dir, err := filepath.Abs(host)
-		if err != nil {
-			return err
-		}
-		dst, err := filepath.Abs(out)
-		if err != nil {
-			return err
-		}
-		if filepath.Dir(dst) != dir || filepath.Ext(dst) != ".go" || strings.HasSuffix(dst, "_test.go") {
-			return fmt.Errorf("target must be a non-test Go file directly inside the host package")
-		}
+		_, err = writeImage(files, path)
+		return err
+	case cmd == "compile" || cmd == "check":
 		raw, err := os.ReadFile(bindingPath)
 		if err != nil {
 			return err
 		}
 		binding, err := gogen.ReadPortBinding(bytes.NewReader(raw), p)
 		if err != nil {
-			return err
+			return fmt.Errorf("binding %s: %w", bindingPath, err)
 		}
 		code, err := gogen.GeneratePort(p, binding)
 		if err != nil {
@@ -125,9 +103,13 @@ func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindin
 		if err != nil {
 			return err
 		}
+		code, err = binding.WithHost(code)
+		if err != nil {
+			return err
+		}
 		cert := p.MachineCertificate(code, data, recovered)
-		files := []artifact{{dst, code}, {dst + ".proof.lean", []byte(cert)}}
-		typed, err := gogen.CheckPortHost(ctx, dir, dst, code, binding)
+		files := []artifact{{out, code}, {out + ".proof.lean", []byte(cert)}}
+		typed, err := gogen.CheckPortHost(ctx, host, out, code, binding)
 		if err != nil {
 			return err
 		}
@@ -138,18 +120,27 @@ func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindin
 			r.Guarantees = append(r.Guarantees, "least jointly permitted answers at each use of a local decision")
 		}
 		r.Assumptions = append(r.Assumptions, "source and schema elaboration, normalized encoding and direct Go syntax recognition", "fresh acquisition, exclusive transfers, final loan settlement and in-range committed messages")
+		r.recordGoBlock()
+		if cmd == "check" {
+			if err := compareArtifacts(files); err != nil {
+				return err
+			}
+			if err := r.checkProtocolReport(out+".json", cert); err != nil {
+				return err
+			}
+		}
 		r.Proof, err = verify.CheckImageSource(ctx, cert, code, data)
 		if err != nil {
 			return err
+		}
+		if cmd == "check" {
+			return reportf("verified %s\n", out)
 		}
 		meta, err := r.bytes()
 		if err != nil {
 			return err
 		}
-		files = append(files, artifact{dst + ".json", meta})
-		if cmd == "verify" {
-			return checkArtifacts(files)
-		}
+		files = append(files, artifact{out + ".json", meta})
 		return writeArtifacts(files, path, bindingPath)
 	}
 	return fmt.Errorf("unsupported protocol command %s", cmd)

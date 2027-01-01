@@ -13,8 +13,8 @@ import (
 )
 
 func TestBranchTraceSelectsItsOwnModel(t *testing.T) {
-	p := program(t, "session ?Bool.end; recv Bool as x; return x;")
-	result, err := trace.Check(p, []byte(`{"requests":[],"events":[]}`))
+	p := endpoint(t, "session ?Bool.end; recv Bool as x; return x;")
+	result, err := trace.Check(p, []byte(`{"requests":[],"events":[]}`), trace.Options{})
 	if err != nil || result.Fragment != "F_branch" || !strings.Contains(result.Certificate, "BranchExecution.execute") || result.SourceDone {
 		t.Fatalf("branch prefix: %+v; %v", result, err)
 	}
@@ -26,9 +26,9 @@ const admit = `{"kind":"admit","token":7,"generation":1}`
 const terminal = `{"kind":"cqe","token":7,"generation":1,"more":false}`
 const ok = `{"kind":"poll","progress":0,"control":"ok"}`
 
-func program(t *testing.T, source string) lang.Program {
+func endpoint(t *testing.T, source string) lang.Endpoint {
 	t.Helper()
-	p, err := lang.Parse("test.koto", strings.NewReader(source))
+	p, err := lang.ReadEndpoint("test.koto", []byte(source))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,8 +39,48 @@ func input(events ...string) []byte {
 	return []byte(`{"requests":` + requests + `,"events":[` + strings.Join(events, ",") + `]}`)
 }
 
+// Completion order can differ from admission order. Keep the newest live
+// borrower first both during a release attempt and in the final certificate.
+func TestRequestOrder(t *testing.T) {
+	p := endpoint(t, releaseSource)
+	events := []string{
+		admit,
+		`{"kind":"admit","token":8,"generation":1}`,
+		`{"kind":"admit","token":7,"generation":2}`,
+		`{"kind":"result","token":7,"generation":2}`,
+		`{"kind":"result","token":7,"generation":1}`,
+		`{"kind":"cancel","token":7,"generation":1}`,
+		`{"kind":"cancel","token":7,"generation":2}`,
+		`{"kind":"cqe","token":8,"generation":1,"more":false}`,
+		`{"kind":"cqe","token":7,"generation":2,"more":true}`,
+	}
+	r, err := trace.Check(p, input(events...), trace.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{
+		"issued := [⟨7, 2⟩, ⟨8, 1⟩, ⟨7, 1⟩]",
+		"live := [⟨7, 2⟩, ⟨7, 1⟩]",
+		"results := [⟨7, 1⟩, ⟨7, 2⟩]",
+		"cancellations := [⟨7, 2⟩, ⟨7, 1⟩]",
+	} {
+		if !strings.Contains(r.Certificate, field) {
+			t.Errorf("missing %s", field)
+		}
+	}
+	blocked := func(want string) {
+		t.Helper()
+		if _, err := trace.Check(p, input(append(events, ok)...), trace.Options{}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("want %s blocking release, got %v", want, err)
+		}
+	}
+	blocked("generation=2")
+	events = append(events, `{"kind":"cqe","token":7,"generation":2,"more":false}`)
+	blocked("generation=1")
+}
+
 func TestRetirement(t *testing.T) {
-	p := program(t, releaseSource)
+	p := endpoint(t, releaseSource)
 	for _, tc := range []struct {
 		name   string
 		events []string
@@ -62,7 +102,7 @@ func TestRetirement(t *testing.T) {
 		{"poll after return", []string{ok, ok}, "after source completion"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result, err := trace.Check(p, input(tc.events...))
+			result, err := trace.Check(p, input(tc.events...), trace.Options{})
 			if tc.want != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Fatalf("want %q, got %v", tc.want, err)
@@ -80,9 +120,9 @@ func TestRetirement(t *testing.T) {
 }
 
 func TestFinitePrefixes(t *testing.T) {
-	p := program(t, releaseSource)
+	p := endpoint(t, releaseSource)
 	for _, control := range []string{`"wouldBlock"`, `"errMore"`, `"fail","error":23`} {
-		result, err := trace.Check(p, input(admit, `{"kind":"poll","progress":5,"control":`+control+`}`))
+		result, err := trace.Check(p, input(admit, `{"kind":"poll","progress":5,"control":`+control+`}`), trace.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,30 +133,31 @@ func TestFinitePrefixes(t *testing.T) {
 			t.Fatal("progress was discarded")
 		}
 	}
-	returning := program(t, "resource buffer payload; session !Bool.end; send true; return ();")
-	result, err := trace.Check(returning, input(admit, ok))
+	returning := endpoint(t, "resource buffer payload; session !Bool.end; send true; return ();")
+	result, err := trace.Check(returning, input(admit, ok), trace.Options{})
 	if err != nil || !result.SourceDone || result.RequestsDrained || len(result.Live) != 1 || !result.Residual.HasSession {
 		t.Fatalf("return incorrectly drains host: %+v; %v", result, err)
 	}
-	result, err = trace.Check(returning, input(admit, ok, terminal))
+	result, err = trace.Check(returning, input(admit, ok, terminal), trace.Options{})
 	if err != nil || !result.SourceDone || !result.RequestsDrained || len(result.Residual.Resources) != 1 {
 		t.Fatalf("host completion after return: %+v; %v", result, err)
 	}
-	result, err = trace.Check(p, []byte(`{"requests":[],"events":[]}`))
+	result, err = trace.Check(p, []byte(`{"requests":[],"events":[]}`), trace.Options{})
 	if err != nil || result.SourceDone || !result.RequestsDrained || !strings.Contains(result.Certificate, "fun _ => []") {
 		t.Fatalf("empty prefix: %+v; %v", result, err)
 	}
 }
 
 func TestTraceSchema(t *testing.T) {
-	p := program(t, releaseSource)
+	p := endpoint(t, releaseSource)
 	for _, tc := range []struct{ data, want string }{
 		{`null`, "requires requests"},
 		{`{}`, "requires requests"},
 		{`{"requests":[],"events":[]} {}`, "one JSON object"},
 		{`{"requests":[],"events":[],"extra":0}`, "unknown field"},
-		{`{"requests":[],"events":[],"max_noncommitting":-1}`, "cannot unmarshal"},
-		{`{"requests":[],"events":[],"max_noncommitting":18446744073709551616}`, "cannot unmarshal"},
+		{`{"requests":[],"events":[],"maxnoncommitting":1}`, "unknown field"},
+		{`{"requests":[],"events":[],"max_noncommitting":-1}`, "/max_noncommitting"},
+		{`{"requests":[],"events":[],"max_noncommitting":18446744073709551616}`, "/max_noncommitting"},
 		{`{"requests":[{"token":1,"generation":1}],"events":[]}`, "loans array"},
 		{`{"requests":[{"token":0,"generation":1,"loans":[]}],"events":[]}`, "nonzero"},
 		{`{"requests":[{"token":1,"generation":1,"loans":["unknown"]}],"events":[]}`, "unknown resource"},
@@ -124,6 +165,7 @@ func TestTraceSchema(t *testing.T) {
 		{`{"requests":[{"token":1,"generation":1,"loans":[]},{"token":1,"generation":1,"loans":[]}],"events":[]}`, "duplicate key"},
 		{string(input(`{"kind":"release","token":7,"generation":1}`)), "unknown event kind"},
 		{string(input(`{"kind":"cqe","token":7,"generation":1}`)), "more is required"},
+		{string(input(admit, `{"kind":"cqe","token":7,"generation":1,"more":true,"more":false}`, ok)), "/events/1/more"},
 		{string(input(`{"kind":"admit","token":7,"generation":1,"more":false}`)), "more is required"},
 		{string(input(`{"kind":"admit","token":7}`)), "requires token and generation"},
 		{string(input(`{"kind":"admit","token":7,"generation":1,"control":"ok"}`)), "poll fields"},
@@ -132,10 +174,10 @@ func TestTraceSchema(t *testing.T) {
 		{string(input(`{"kind":"poll","progress":0,"control":"failed"}`)), "unknown control"},
 		{string(input(`{"kind":"poll","progress":0,"control":"fail"}`)), "fail requires error"},
 		{string(input(`{"kind":"poll","progress":0,"control":"ok","error":1}`)), "only allowed with fail"},
-		{string(input(`{"kind":"poll","progress":-1,"control":"ok"}`)), "cannot unmarshal"},
+		{string(input(`{"kind":"poll","progress":-1,"control":"ok"}`)), "/events/0/progress"},
 	} {
 		t.Run(tc.want+tc.data, func(t *testing.T) {
-			_, err := trace.Check(p, []byte(tc.data))
+			_, err := trace.Check(p, []byte(tc.data), trace.Options{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %q, got %v", tc.want, err)
 			}
@@ -169,7 +211,7 @@ func TestPollBudget(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := []byte(fmt.Sprintf(`{"requests":%s,"max_noncommitting":%s,"events":[%s]}`, requests, tc.limit, strings.Join(tc.events, ",")))
-			result, err := trace.Check(program(t, tc.source), data)
+			result, err := trace.Check(endpoint(t, tc.source), data, trace.Options{})
 			if tc.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantError) || result.Certificate != "" {
 					t.Fatalf("want %q and no certificate, got %+v; %v", tc.wantError, result, err)

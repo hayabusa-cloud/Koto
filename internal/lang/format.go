@@ -9,22 +9,36 @@ import (
 	"text/scanner"
 )
 
-// Format normalizes source whitespace while preserving comments and token order.
+// Keep the original braces and any comments after the block. Only the Go
+// printer handles the declarations between them.
+func (p *parser) formatInput(source []byte) ([]byte, error) {
+	var err error
+	switch p.text {
+	case "protocol":
+		_, err = parseProtocolSyntax(p)
+	case "role":
+		_, err = parseRoleSyntax(p)
+	default:
+		_, err = parseSource(p)
+	}
+	if block := p.goHost; block != nil {
+		start := block.open.Offset + 1
+		end := block.open.Offset + len(block.input)
+		source = append(source[:start:start], source[end:]...)
+	}
+	return source, err
+}
+
+// Format normalizes Koto whitespace and uses Go formatting for host declarations.
 // It checks syntax only, so a draft can still have unresolved obligations.
 func Format(name string, source []byte) ([]byte, error) {
 	input := newParser(name, bytes.NewReader(source))
 	role := input.text == "role" || input.text == "protocol"
-	if input.text == "protocol" {
-		if _, err := parseProtocolSyntax(input); err != nil {
-			return nil, err
-		}
-	} else if role {
-		if _, err := parseRoleSyntax(input); err != nil {
-			return nil, err
-		}
-	} else if _, err := parseSource(name, bytes.NewReader(source)); err != nil {
+	source, err := input.formatInput(source)
+	if err != nil {
 		return nil, err
 	}
+	block := input.goHost
 	var s scanner.Scanner
 	s.Init(bytes.NewReader(source))
 	s.Mode &^= scanner.SkipComments
@@ -43,6 +57,7 @@ func Format(name string, source []byte) ([]byte, error) {
 	var previous rune
 	var prevText string
 	var previousInfix bool
+	var resumeName bool
 	endLine := 0
 	statementEnd := false
 	indent := 0
@@ -52,6 +67,10 @@ func Format(name string, source []byte) ([]byte, error) {
 		}
 	}
 	for tok, text := scanToken(&s); tok != scanner.EOF; tok, text = scanToken(&s) {
+		if block != nil && s.Offset == input.hostStart {
+			newline()
+			out.WriteByte('\n')
+		}
 		infix := text == "=" || text == "!=" || text == "&&" || text == "||" || text == "==" || text == "|"
 		if tok == scanner.Comment {
 			if s.Line > endLine {
@@ -79,7 +98,7 @@ func Format(name string, source []byte) ([]byte, error) {
 				space()
 			case (previous == ')' || previous == ']') && text == "using":
 				space()
-			case previous == scanner.Comment || previous == scanner.Ident && (tok == scanner.Ident || tok == '!' || tok == '?' || tok == '(' && (!role || reserved(prevText) || prevText == "invariant")):
+			case previous == scanner.Comment || previous == scanner.Ident && (tok == scanner.Ident || tok == '!' || tok == '?' || tok == '(' && !resumeName && (!role || reserved(prevText) || prevText == "invariant" || prevText == "reduce")):
 				space()
 			}
 			writeIndent()
@@ -87,8 +106,17 @@ func Format(name string, source []byte) ([]byte, error) {
 			statementEnd = tok == ';'
 			if tok == '{' {
 				indent++
+				if block != nil && s.Offset == block.open.Offset {
+					decls, err := formatHost(block.Declarations)
+					if err != nil {
+						return nil, err
+					}
+					newline()
+					out.WriteString(decls)
+				}
 			}
 		}
+		resumeName = !role && prevText == "resume" && tok == scanner.Ident
 		previous = tok
 		prevText = text
 		previousInfix = infix

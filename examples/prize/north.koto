@@ -1,0 +1,12 @@
+role Prize {
+  type Bids = (north: Bool, south: Bool);
+  type Award = (north: Bool, south: Bool);
+  type Turn = (award: Award, rest: Bool);
+  fn decide(rest: Bool, b: Bids): Turn = Turn(Award(!rest && b.north, !rest && b.south && !b.north), !rest && b.north && b.south);
+  serve(false, decide) {
+    law award(rest, b, t) = (t.award.north || t.award.south) == (!rest && (b.north || b.south));
+    law unique(rest, b, t) = !(t.award.north && t.award.south);
+    law eligible(rest, b, t) = (!t.award.north || b.north) && (!t.award.south || b.south);
+    law cooldown(rest, b, t) = t.rest == (!rest && b.north && b.south);
+  }
+}

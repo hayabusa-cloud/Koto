@@ -218,7 +218,7 @@ def pollEvent (o : Observation) : Sequence.Observation := ⟨0, control o.return
     subsequent owner can continue with the same receipt and any suffix of polls. -/
 theorem pending_prefix (issued : Issued l h) (ws suffix : List Heap)
     (shapes : ∀ w ∈ ws, Shaped l w) (waiting : ∀ w ∈ ws, ¬ CanReturn w h) :
-    ∃ os, os.length = ws.length ∧ (∀ o ∈ os, o.reclaim = none) ∧
+    ∃ os, os.length = ws.length ∧ (∀ o ∈ os, o.reclaim = none ∧ o.returned ≠ .success) ∧
       pollReceipts h (ws ++ suffix) = (pollReceipts h suffix).map (os ++ ·) ∧
       ∀ {tail last}, Sequence.MachineRun pending tail last →
         Sequence.MachineRun pending (os.map pollEvent ++ tail) last := by
@@ -239,7 +239,7 @@ theorem pending_prefix (issued : Issued l h) (ws suffix : List Heap)
     refine ⟨o :: os, by simp [size], ?_, ?_, ?_⟩
     · intro a ha
       rcases List.mem_cons.mp ha with rfl | member
-      · simpa [refused] using reclaim
+      · exact ⟨by simpa [refused] using reclaim,refused⟩
       · exact kept a member
     · rw [List.cons_append, pollReceipts, read]
       cases ends : pollReceipts h suffix <;>
@@ -256,7 +256,8 @@ theorem first_return (previous submitted : Handle) (atSend : Shaped l entry)
     (waiting : ∀ w ∈ ws, ¬ CanReturn w submitted)
     (atReturn : Shaped l w) (ready : CanReturn w submitted) (unused : List Heap) :
     let h := receiptAfter previous (some submitted)
-    row.phase = .sealed ∧ ∃ os o, os.length = ws.length ∧ (∀ p ∈ os, p.reclaim = none) ∧
+    row.phase = .sealed ∧ ∃ os o, os.length = ws.length ∧
+      (∀ p ∈ os, p.reclaim = none ∧ p.returned ≠ .success) ∧
       o.returned = .success ∧ o.reclaim = some submitted ∧
       pollReceipts h (ws ++ w :: unused) = .ok (os ++ [o]) ∧
       Sequence.MachineRun initial
@@ -277,6 +278,108 @@ theorem first_return (previous submitted : Handle) (atSend : Shaped l entry)
     rw [show pollEvent o = ⟨0, .ok⟩ by simp [pollEvent, success, control]]
     exact .cons (.commit (f := Certificate.target) (i := 2) (a := .release payload)
       rfl (.release (by decide))) .nil
+
+def releaseEvent (o : Observation) : BranchExecution.Event :=
+  .poll (.release payload) ⟨pollEvent o,false⟩
+
+/-- The numeric endpoint must accept the actual receipt answers even when
+    workers change between polls. A handoff may change the syntax of the
+    remaining program. The host keeps the issued handle. -/
+def Follows (slots : Installed.Slots) (graph : Branch.Code) (pc : Nat)
+    (os : List Observation) (expected : Branch.Program) : Prop :=
+  ∀ plan : LiveRevision.Plan graph (os.map releaseEvent),
+    ∃ dst q, plan.play slots pc = some dst ∧ Branch.Represents dst.code dst.pc q ∧
+      EndpointBehavior.normal q = EndpointBehavior.normal expected ∧
+      plan.erase.run (EndpointTarget.table graph).toArray pc =
+        some ((EndpointTarget.table dst.code).toArray,dst.pc,os.length)
+
+private theorem follows_of_drive (start : Branch.Represents graph pc p)
+    (driver : Installed.drive (EndpointTarget.table graph) slots pc (os.map releaseEvent) = some i)
+    (last : Branch.Represents graph i q) : Follows slots graph pc os q := by
+  intro plan
+  have sim := LiveRevision.simulation (slots := slots) plan (.refl start)
+  rw [driver] at sim
+  generalize play : plan.play slots pc = result at sim
+  cases sim with
+  | some eq =>
+    obtain ⟨_,_,left,right,same⟩ := eq
+    cases EndpointReplacement.unique_residual last left
+    refine ⟨_,_,rfl,right,same.symm,?_⟩
+    have count : ((os.map releaseEvent).flatMap BranchExecution.Event.replies).length = os.length := by
+      clear driver play plan
+      induction os with
+      | nil => rfl
+      | cons o os ih =>
+        simp [releaseEvent,BranchExecution.Event.replies] at ih ⊢
+        exact ih
+    rw [← count]
+    exact LiveRevision.erase_guards plan play
+
+private theorem release_waits {slots : Installed.Slots}
+    (schema : slots payload.name = payload.kind)
+    (row : graph[pc]? = some (Branch.Instruction.action (.release payload) dst))
+    (os : List Observation) (refused : ∀ o ∈ os, o.returned ≠ .success)
+    (tail : List BranchExecution.Event) :
+    Installed.drive (EndpointTarget.table graph) slots pc (os.map releaseEvent ++ tail) =
+      Installed.drive (EndpointTarget.table graph) slots pc tail := by
+  induction os with
+  | nil => rfl
+  | cons o os ih =>
+    have blocked : (pollEvent o).control ≠ .ok := by
+      have no := refused o (by simp)
+      cases e : o.returned <;> simp_all [pollEvent,control]
+    have next : Installed.next (EndpointTarget.table graph) slots pc (releaseEvent o) = some pc := by
+      simp [releaseEvent,Installed.next,Installed.named,schema,EndpointTarget.action_offer row,
+        EndpointTarget.Row.next,blocked,guard]
+    rw [List.map_cons,List.cons_append,Installed.drive,next]
+    exact ih (by intro p hp; exact refused p (by simp [hp]))
+
+/-- No assumption that there will ever be a settlement. Each observed
+    prefix keeps the same release pending under every revision schedule. -/
+theorem moving_pending {slots : Installed.Slots} (schema : slots payload.name = payload.kind)
+    (code : Branch.Represents graph pc (.seq (.release payload) rest))
+    (issued : Issued l h) (ws : List Heap)
+    (shapes : ∀ w ∈ ws, Shaped l w) (waiting : ∀ w ∈ ws, ¬ CanReturn w h) :
+    ∃ os, os.length = ws.length ∧ (∀ o ∈ os, o.reclaim = none) ∧
+      pollReceipts h ws = .ok os ∧ Follows slots graph pc os (.seq (.release payload) rest) := by
+  obtain ⟨os,size,kept,trace,_⟩ := pending_prefix issued ws [] shapes waiting
+  refine ⟨os,size,fun o ho => (kept o ho).1,?_,follows_of_drive code ?_ code⟩
+  · simpa [pollReceipts,Except.map] using trace
+  · cases code with
+    | seq fetch _ =>
+      simpa only [List.append_nil,Installed.drive] using
+        release_waits schema fetch os (fun p hp => (kept p hp).2) []
+
+/-- The first matching terminal receipt determines the successful release
+    across all schedules. The continuation after release is arbitrary. -/
+theorem moving_return {slots : Installed.Slots} (schema : slots payload.name = payload.kind)
+    (code : Branch.Represents graph pc (.seq (.release payload) rest))
+    (previous submitted : Handle) (atSend : Shaped l entry)
+    (read : lookupGo entry submitted = .ok (some row))
+    (eligible : rejectRecord true (row.phase == phaseAtSend) = false)
+    (ws : List Heap) (shapes : ∀ w ∈ ws, Shaped l w)
+    (waiting : ∀ w ∈ ws, ¬ CanReturn w submitted)
+    (atReturn : Shaped l w) (ready : CanReturn w submitted) (unused : List Heap) :
+    ∃ os o, os.length = ws.length ∧ (∀ p ∈ os, p.reclaim = none) ∧
+      o.returned = .success ∧ o.reclaim = some submitted ∧
+      pollReceipts (receiptAfter previous (some submitted)) (ws ++ w :: unused) =
+        .ok (os ++ [o]) ∧
+      Follows slots graph pc os (.seq (.release payload) rest) ∧
+      Follows slots graph pc (os ++ [o]) rest := by
+  obtain ⟨_,os,o,n,kept,success,paid,observed,_⟩ :=
+    first_return previous submitted atSend read eligible ws shapes waiting atReturn ready unused
+  refine ⟨os,o,n,fun p hp => (kept p hp).1,success,paid,observed,?_⟩
+  cases code with
+  | seq fetch tail =>
+    have start := Branch.Represents.seq fetch tail
+    have wait := release_waits schema fetch os (fun p hp => (kept p hp).2)
+    constructor
+    · apply follows_of_drive start _ start
+      simpa only [List.append_nil,Installed.drive] using wait []
+    · apply follows_of_drive start _ tail
+      rw [List.map_append,wait]
+      simp [Installed.drive,releaseEvent,Installed.next,Installed.named,schema,
+        EndpointTarget.action_offer fetch,EndpointTarget.Row.next,pollEvent,success,control,guard]
 
 /-- A successor that must reproduce the next source reply has to distinguish
     a stopped send that still lends its bytes from its settled state. This holds
@@ -304,6 +407,8 @@ theorem handoff_distinguishes_settlement (issued : Issued l h)
 #print axioms handoff_distinguishes_settlement
 #print axioms pending_prefix
 #print axioms first_return
+#print axioms moving_pending
+#print axioms moving_return
 
 #print axioms port_release
 #print axioms release_poll

@@ -2,18 +2,20 @@
 
 Use these procedures to apply the [calculus](../kernel.md) to a concrete question. Each gives its scope, expected result, steps and constraints. State the premises of a semantic claim and the evidence that supports it.
 
+For a new multiplayer rule, [identify what each participant can observe](analyze.md), [design the protocol](design.md) and [check both sides of each exchange](verify/duality.md). If a running program disagrees with the prediction, [compare the traces](debug.md) before changing the endpoint or host.
+
 ## Active Framework Skills
 
 | File | Trigger | Summary |
 |------|---------|---------|
 | [maintenance.md](maintenance.md) | fix Koto, polish Koto, complete Koto | Maintain local specification, proof guidance, product documentation, and navigation |
-| [research.md](research.md) | research, web research, academic papers | Verify sources and route claims into the foundations |
+| [research.md](research.md) | research, web research, academic papers | Check each claim against its sources and record the assumptions it needs |
 | [analyze.md](analyze.md) | new task, understand requirement | Extract goals, constraints, resources, effects, observations, policies, and target obligations |
-| [design.md](design.md) | design protocol/effect/handler | Formalize, typecheck, reduce, map targets, and persist reusable framework guidance |
+| [design.md](design.md) | design protocol/effect/handler | Type-check and reduce the model, map it to the targets and record reusable guidance |
 | [review.md](review.md) | review Koto, review code, full review | Check formal obligations and target correspondence |
-| [debug.md](debug.md) | debug issue | Lift actual and expected behavior, diff them, fix the formal boundary, then map to the target |
-| [lift.md](lift.md) | lift, abstract, formalize existing | Convert target code or documentation into a Koto-shaped framework reading |
-| [coeffects.md](coeffects.md) | coeffects, comonad, cove | Design with `cove` carriers: `Req`, `View`, and `Cmd` |
+| [debug.md](debug.md) | debug issue | Model the observed and expected behavior, locate the first difference and correct its cause |
+| [lift.md](lift.md) | lift, abstract, formalize existing | Recover a Koto model from an implementation or its documentation |
+| [coeffects.md](coeffects.md) | coeffects, comonad, cove | Describe contextual requirements, views and commands with `cove` |
 
 ## Active Verification Skills
 

@@ -5,7 +5,7 @@
   "target_sha256": "3d814dd93e0bcfb4829f1c00aff08a32a0d78acc24eea12f6bc6e9aff9442ceb",
   "proof": {
     "toolchain": "leanprover/lean4:v4.35.0",
-    "inputs_sha256": "db8e46dd1f06a2d4fb3d4501ab406c45635fd3fb0d45b24f9101e50c4cef8a6b",
+    "inputs_sha256": "86912bf88d04f971007a63dc331958ee9cb883de04e6ec581b9794f45286a371",
     "certificate_sha256": "300fb24aada107ec1144202a9533730e63a5adcecad7cc61e9200d5aa175b525"
   },
   "host_typing": {
@@ -16,7 +16,7 @@
       "send.bool": "func(value bool) (uint64, error)"
     },
     "source_sha256": {
-      "host.go": "d2a304415365256c34f674e742e08953c874fd98fa3e6f8350bb5282e1766917"
+      "host.go": "630fbdba71f4bd8e4bb50f9b43141c36ae60de3bfaa48fea959d50245db4aa82"
     },
     "goos": "linux",
     "goarch": "amd64"

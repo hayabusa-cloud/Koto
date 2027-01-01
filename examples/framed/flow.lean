@@ -302,6 +302,69 @@ theorem settlement {h failed xs} (ok : replay h failed xs)
   obtain ⟨_,_,result⟩ := disposition ok seen
   exact paid result
 
+/-- After returning the input or control reservation, the same connection
+    generation may still owe receipt debits. -/
+def settledTail (lane : Lane) (xs : Trace) : Bool :=
+  xs.all fun (k,e) => k.lane != lane || e == .debit
+
+def Released (h : Nat) (xs : Trace) (k : Key) : Prop :=
+  ∃ b, run h .free (actions xs k) = some (.ready b) ∨
+       run h .free (actions xs k) = some (.paid b)
+
+private theorem lastDebit {h b pre post}
+    (complete : run h .free (pre ++ post) = some (.paid b)) :
+    (∀ e ∈ post, e = Event.debit) ↔
+      ∃ v, run h .free pre = some (.ready v) ∨ run h .free pre = some (.paid v) := by
+  rw [run,List.foldlM_append] at complete
+  cases cut : run h .free pre with
+  | none => simp [run] at cut; simp [cut] at complete
+  | some p =>
+    have r : run h p post = some (.paid b) := by
+      unfold run at cut
+      simpa [cut,run] using complete
+    cases post with
+    | nil => simp [run] at r; simp [r]
+    | cons e es =>
+      cases p with
+      | ready v =>
+        cases e <;> simp [run,step] at r
+        cases es <;> simp_all [step]
+      | paid v => simp [run,step] at r
+      | _ =>
+        refine ⟨fun only => ?_, by simp⟩
+        have eq := only e (by simp)
+        subst e
+        simp [run,step] at r
+
+private theorem memActions {xs k e} : e ∈ actions xs k ↔ (k,e) ∈ xs := by
+  simp [actions,List.mem_map,List.mem_filter]
+
+/-- On a completed replay the suffix test is exact. Every observed record
+    of this generation has been released, whether or not it was debited. -/
+theorem settledTail_iff {h failed pre post lane}
+    (ok : replay h failed (pre ++ post)) :
+    settledTail lane post ↔
+      ∀ k e, (k,e) ∈ pre ++ post → k.lane = lane → Released h pre k := by
+  have one : ∀ k e, (k,e) ∈ pre ++ post →
+      ((∀ f ∈ actions post k, f = Event.debit) ↔ Released h pre k) := by
+    intro k e seen
+    obtain ⟨_,_,paid⟩ := disposition ok seen
+    rw [show actions (pre ++ post) k = actions pre k ++ actions post k by
+      simp [actions]] at paid
+    exact lastDebit paid
+  rw [settledTail,List.all_eq_true]
+  constructor
+  · intro all k e seen same
+    apply (one k e seen).mp
+    intro f mem
+    simpa [same] using all (k,f) (memActions.mp mem)
+  · intro released ⟨k,e⟩ mem
+    by_cases same : k.lane = lane
+    · have seen : (k,e) ∈ pre ++ post := List.mem_append_right _ mem
+      have eq := (one k e seen).mpr (released k e seen same) e (memActions.mpr mem)
+      simp [eq]
+    · simp [same]
+
 /-- An interrupted request with an outstanding physical target cannot
     release its ticket. A late positive CQE still contributes bytes. -/
 theorem late :
@@ -316,5 +379,6 @@ theorem late :
 #print axioms noRestart
 #print axioms disposition
 #print axioms settlement
+#print axioms settledTail_iff
 #print axioms late
 end Koto.Framed.Flow

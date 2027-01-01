@@ -43,9 +43,10 @@ func TestHandoffVisibility(t *testing.T) {
 		visible bool
 		pending string
 	}{{true, ""}, {false, ""}, {true, `,"pending":[{"turn":[[0]],"symbol":4294967295}]`}} {
-		port := `{"source":"score.kir","events":"log.json","target":[]`
+		port := `{"source":"images/../score.kir","events":"events/../log.json","target":[]`
 		if tc.visible {
-			port += `,"stored":[]`
+			// An empty grant still reveals a label, including with Go's field spelling.
+			port += `,"Stored":[]`
 		}
 		data := []byte(`{"format":"koto/handoff/1","ports":[` + port + `}],"turns":[[[0]],[[1]]]` + tc.pending + `}`)
 		path := write("handoff.json", data)
@@ -106,6 +107,20 @@ func TestHandoffVisibility(t *testing.T) {
 		} else if r.Feasible || !slices.Equal(r.Collision, []int{0, 1}) || r.Send != nil || r.Receive != nil {
 			t.Fatalf("no access: %s", out)
 		}
+	}
+
+	// A history named "-" in a manifest is a file, even in the current directory.
+	write("handoff.json", []byte(`{"format":"koto/handoff/1","ports":[{"source":"score.kir","events":"-","target":[]}],"turns":[[[0]],[[1]]]}`))
+	if err := os.Rename(filepath.Join(dir, "log.json"), filepath.Join(dir, "history.lean")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("history.lean", filepath.Join(dir, "-")); err != nil {
+		t.Fatal(err)
+	}
+	cmd := proofCommand(t, binary, "handoff", "-proof", "history.lean", "handoff.json")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "would overwrite input") {
+		t.Fatalf("proof aliases history: %v\n%s", err, out)
 	}
 }
 

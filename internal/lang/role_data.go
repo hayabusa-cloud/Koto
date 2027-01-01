@@ -23,7 +23,46 @@ type roleField struct {
 	kind *roleType
 }
 
+// Message types are local to a role. Keep each nominal name and its
+// ordered definition so equal keys agree with MatchesMessage on payloads.
+// The delimiters cannot occur in a source identifier.
+func (t *roleType) messageKey() string {
+	if t == roleBool {
+		return t.name
+	}
+	if len(t.cases) != 0 {
+		return t.name + "{" + strings.Join(t.cases, "|") + "}"
+	}
+	return t.record(func(f roleField, _ int) string {
+		return f.name + ":" + f.kind.messageKey()
+	})
+}
+
+// walkLeaves visits scalar fields in declaration order with their full path
+// and original bit offset. Reduction may reorder the fields after this walk.
+func (t *roleType) walkLeaves(path string, offset int, visit func(roleField, int)) {
+	if len(t.fields) == 0 {
+		visit(roleField{path, t}, offset)
+		return
+	}
+	for _, f := range t.fields {
+		f.kind.walkLeaves(path+"."+f.name, offset, visit)
+		offset += f.kind.width
+	}
+}
+
 var roleBool = &roleType{name: "Bool", width: 1, cases: []string{"false", "true"}}
+
+func caseIndex(data []bool) int {
+	index := 0
+	for _, bit := range data {
+		index <<= 1
+		if bit {
+			index++
+		}
+	}
+	return index
+}
 
 // Describe a failed invariant in the vocabulary of the state declaration.
 func describeFields(fields []roleField, data []bool) string {
@@ -36,16 +75,28 @@ func describeFields(fields []roleField, data []bool) string {
 			parts = append(parts, f.name+"="+kind.name+"("+describeFields(kind.fields, field)+")")
 			continue
 		}
-		index := 0
-		for _, b := range field {
-			index <<= 1
-			if b {
-				index++
-			}
-		}
-		parts = append(parts, f.name+"="+kind.cases[index])
+		parts = append(parts, f.name+"="+kind.value(field))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// describeWire names the fields covered by a slice of one message.
+// A partial enum identifies a range of bits, never a particular case.
+func (t *roleType) describeWire(start int, bits []bool) string {
+	var fields []string
+	t.walkLeaves(t.name, 0, func(f roleField, offset int) {
+		lo, hi := max(start, offset), min(start+len(bits), offset+f.kind.width)
+		if lo >= hi {
+			return
+		}
+		part := bits[lo-start : hi-start]
+		if len(part) == f.kind.width {
+			fields = append(fields, f.name+"="+f.kind.value(part))
+		} else {
+			fields = append(fields, fmt.Sprintf("%s[%d:%d]=%v", f.name, lo-offset, hi-offset, part))
+		}
+	})
+	return strings.Join(fields, ", ")
 }
 
 // The Boolean core uses slots in binding order. Function expansion is
@@ -55,6 +106,7 @@ type bitExpr struct {
 	index         int
 	test, yes, no *bitExpr
 	size          int
+	origin        *reductionOrigin
 }
 
 func literal(v bool) *bitExpr {
@@ -64,21 +116,114 @@ func literal(v bool) *bitExpr {
 	return &bitExpr{op: "false", size: 1}
 }
 
-func (p *roleChecker) ite(test, yes, no *bitExpr) *bitExpr {
-	size := 1 + test.size + yes.size + no.size
-	if size > MaxBranchNodes {
-		p.fail("expanded expression exceeds %d nodes", MaxBranchNodes)
-		return literal(false)
-	}
-	return &bitExpr{op: "ite", test: test, yes: yes, no: no, size: size}
+func bitChoice(test, yes, no *bitExpr) *bitExpr {
+	return &bitExpr{op: "ite", test: test, yes: yes, no: no, size: 1 + test.size + yes.size + no.size}
 }
 
-func (p *roleChecker) subst(e *bitExpr, args []*bitExpr) *bitExpr {
+// Match the normalized expression that Lean sees. Separate calls can
+// produce the same tree with different storage and reduction origins.
+func (e *bitExpr) sameTree(other *bitExpr) bool {
+	if e == other {
+		return true
+	}
+	if e.size != other.size || e.op != other.op || e.index != other.index {
+		return false
+	}
+	return e.op != "ite" || e.test.sameTree(other.test) && e.yes.sameTree(other.yes) && e.no.sameTree(other.no)
+}
+
+func (e *bitExpr) negated() *bitExpr {
+	if e.op == "ite" && e.yes.op == "false" && e.no.op == "true" {
+		return e.test
+	}
+	return nil
+}
+
+// Equality lowers to if x then y else !y.
+func equalBits(x, y *bitExpr) *bitExpr {
+	return bitChoice(x, y, bitChoice(y, literal(false), literal(true)))
+}
+
+// Keep the larger operand in the test, where it occurs only once.
+// Revisit inner comparisons first so their actual sizes guide the choice.
+func (e *bitExpr) balanceComparisons(joinBalanced bool) *bitExpr {
+	if e.op != "ite" {
+		return e
+	}
+	x := e.test.balanceComparisons(joinBalanced)
+	y := e.yes.balanceComparisons(joinBalanced)
+	var out *bitExpr
+	if z := e.no.negated(); z != nil && e.yes.sameTree(z) {
+		if x.size < y.size {
+			x, y = y, x
+		}
+		out = equalBits(x, y)
+	} else {
+		no := e.no.balanceComparisons(joinBalanced)
+		// In select(t, r, !r), the negation alone can force r to
+		// balance. Compare both resulting operands before sharing.
+		if joinBalanced && z != nil && x.size < y.size && y.sameTree(no.test) {
+			out = equalBits(y, x)
+		} else {
+			out = bitChoice(x, y, no)
+		}
+	}
+	out.origin = e.origin
+	return out
+}
+
+type roleExpansion struct {
+	error
+	tree   *bitExpr
+	expr   *roleExpr
+	shrank bool
+}
+
+func (e *roleExpansion) canJoin() bool {
+	// Every swap strictly shrinks its tree. Without one, comparing
+	// the operands again would see exactly the same expressions.
+	return e.shrank && e.tree.balanceComparisons(true).size <= MaxBranchNodes
+}
+
+func (p *roleChecker) bounded(e *bitExpr) *bitExpr {
+	// Keep the original certificate and parameter use counts whenever
+	// they fit. Substitution can change which operand is larger.
+	if e.size <= MaxBranchNodes {
+		return e
+	}
+	balanced := e.balanceComparisons(p.joinBalanced)
+	if balanced.size <= MaxBranchNodes {
+		return balanced
+	}
+	if p.err == nil {
+		p.err = &roleExpansion{
+			error:  fmt.Errorf("%s: expanded expression exceeds %d nodes", p.pos, MaxBranchNodes),
+			tree:   e,
+			shrank: balanced.size < e.size,
+		}
+	}
+	return literal(false)
+}
+
+func (p *roleChecker) ite(test, yes, no *bitExpr) *bitExpr {
+	return p.bounded(bitChoice(test, yes, no))
+}
+
+func (p *roleChecker) subst(e *bitExpr, args []*bitExpr, origins map[*reductionOrigin]*reductionOrigin) *bitExpr {
 	switch e.op {
 	case "slot":
 		return args[e.index]
 	case "ite":
-		return p.ite(p.subst(e.test, args), p.subst(e.yes, args), p.subst(e.no, args))
+		x, y := p.subst(e.test, args, origins), p.subst(e.yes, args, origins)
+		var out *bitExpr
+		// Reuse shared operands. Keep distinct origins until balancing.
+		if e.no.negated() == e.yes {
+			out = equalBits(x, y)
+		} else {
+			out = bitChoice(x, y, p.subst(e.no, args, origins))
+		}
+		out.origin = e.origin.atCall(args, origins)
+		return p.bounded(out)
 	default:
 		return e
 	}
@@ -270,9 +415,10 @@ func (p *roleChecker) call(name string, args []roleValue) roleValue {
 		return bad
 	}
 	slots := flatten(args)
+	origins := make(map[*reductionOrigin]*reductionOrigin)
 	v := roleValue{kind: f.result.kind}
 	for _, b := range f.result.bits {
-		v.bits = append(v.bits, p.subst(b, slots))
+		v.bits = append(v.bits, p.subst(b, slots, origins))
 	}
 	return v
 }
@@ -286,6 +432,15 @@ func (p *roleChecker) asBool(v roleValue) *bitExpr {
 }
 
 func (p *roleChecker) expr(env roleEnv, e *roleExpr) roleValue {
+	v := p.evalExpr(env, e)
+	// Record the innermost call or operator that exceeded the limit.
+	if limit, ok := p.err.(*roleExpansion); ok && limit.expr == nil {
+		limit.expr = e
+	}
+	return v
+}
+
+func (p *roleChecker) evalExpr(env roleEnv, e *roleExpr) roleValue {
 	bad := boolean(literal(false))
 	if p.err != nil {
 		return bad
@@ -338,8 +493,7 @@ func (p *roleChecker) expr(env roleEnv, e *roleExpr) roleValue {
 	}
 	eq := literal(true)
 	for i, x := range v.bits {
-		y := w.bits[i]
-		same := p.ite(x, y, p.ite(y, literal(false), literal(true)))
+		same := p.bounded(equalBits(x, w.bits[i]))
 		eq = p.ite(same, eq, literal(false))
 	}
 	if e.op == "!=" {

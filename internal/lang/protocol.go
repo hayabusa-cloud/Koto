@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"text/scanner"
@@ -23,7 +22,10 @@ type Protocol struct {
 	Types   []Data
 	Inputs  []Slot
 	Code    []Port
-	Source  string `json:"-"`
+	Source  string   `json:"-"`
+	GoHost  *GoBlock `json:"-"`
+	schemas map[string]string
+	slotIDs map[Slot]int
 	choices []portChoice
 	terms   []*Word // normalized outputs before substituting decision trees
 }
@@ -39,11 +41,12 @@ type Data struct {
 type Member struct{ Name, Type string }
 
 type Port struct {
-	Op    string
-	Type  string `json:",omitempty"`
-	Size  uint32 `json:",omitempty"`
-	Slot  Slot   `json:",omitzero"`
-	Value *Word  `json:",omitempty"`
+	Op       string
+	Type     string           `json:",omitempty"`
+	Size     uint32           `json:",omitempty"`
+	Slot     Slot             `json:",omitzero"`
+	Value    *Word            `json:",omitempty"`
+	Position scanner.Position `json:"-"`
 }
 
 // Word is a closed arithmetic expression over earlier receives. For "case"
@@ -75,37 +78,27 @@ func (p *Protocol) RequiredBindings() map[string]bool {
 	return keys
 }
 
-// FormatRank names Boolean and enumeration values in replay diagnostics.
-// For products and sums with payloads a rank is not a constructor index.
-func (p *Protocol) FormatRank(typ string, rank uint32) string {
-	if typ == "Bool" && rank < 2 {
-		return fmt.Sprintf("rank %d (%t)", rank, rank == 1)
-	}
-	for _, d := range p.Types {
-		if d.Name != typ {
-			continue
-		}
-		if tags := d.tags(); rank < uint32(len(tags)) {
-			return fmt.Sprintf("rank %d (%s)", rank, tags[rank].Name)
-		}
-		break
-	}
-	return fmt.Sprintf("rank %d", rank)
-}
-
 // Schema includes only the transitive dependencies of the named message.
 // An unused local declaration cannot prevent composition.
 func (p *Protocol) Schema(name string) string {
-	ids := map[string]string{"Bool": "Bool", "Unit": "Unit"}
-	for _, d := range p.Types {
-		h := sha256.New()
-		fmt.Fprintf(h, "%s %t", d.Name, d.Product)
-		for _, m := range d.Members {
-			fmt.Fprintf(h, " %s:%s", m.Name, ids[m.Type])
-		}
-		ids[d.Name] = fmt.Sprintf("%x", h.Sum(nil))
+	if name == "Bool" || name == "Unit" {
+		return name
 	}
-	return ids[name]
+	return p.schemas[name]
+}
+
+// Members refer only to earlier declarations, so each schema is final here.
+func (p *Protocol) addType(d Data) {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s %t", d.Name, d.Product)
+	for _, m := range d.Members {
+		fmt.Fprintf(h, " %s:%s", m.Name, p.Schema(m.Type))
+	}
+	if p.schemas == nil {
+		p.schemas = make(map[string]string)
+	}
+	p.schemas[d.Name] = fmt.Sprintf("%x", h.Sum(nil))
+	p.Types = append(p.Types, d)
 }
 
 const protocolFormat = "koto/protocol/1"
@@ -118,26 +111,29 @@ func (p *Protocol) Image() []byte {
 	return append(data, '\n')
 }
 
-// ReadProtocol returns nil for the existing finite and recurring fragments.
+// ReadProtocol returns nil for other program forms.
 func ReadProtocol(path string, data []byte) (*Protocol, error) {
-	image := filepath.Ext(path) == ".kir" || path == "-" && bytes.HasPrefix(bytes.TrimSpace(data), []byte("["))
-	source := string(data)
+	var input *parser
+	var source string
+	image := isImage(path, data)
 	if image {
-		var parts []json.RawMessage
-		var format string
-		if json.Unmarshal(data, &parts) != nil || len(parts) == 0 || json.Unmarshal(parts[0], &format) != nil || format != protocolFormat {
+		tag, d := imageHeader(data)
+		if tag != protocolFormat {
 			return nil, nil
 		}
-		if len(parts) != 3 || json.Unmarshal(parts[1], &source) != nil {
-			return nil, fmt.Errorf("%s: bad protocol image", path)
+		if d.Decode(&source) != nil {
+			return nil, fmt.Errorf("%s: expected source text in %s image", path, tag)
 		}
-	}
-	input := newParser(path, strings.NewReader(source))
-	if input.text != "protocol" && !image {
-		return nil, nil
+		input = newParser(path, strings.NewReader(source))
+	} else {
+		input = newParser(path, bytes.NewReader(data))
+		if input.text != "protocol" {
+			return nil, nil
+		}
+		source = string(data)
 	}
 	if !utf8.Valid(data) {
-		return nil, fmt.Errorf("%s: invalid UTF-8", path)
+		return nil, fmt.Errorf("%s: invalid UTF-8 in protocol", path)
 	}
 	s, err := parseProtocolSyntax(input)
 	if err != nil {
@@ -148,6 +144,7 @@ func ReadProtocol(path string, data []byte) (*Protocol, error) {
 		return nil, err
 	}
 	p.Source = source
+	p.GoHost = input.goHost
 	if image && !bytes.Equal(data, p.Image()) {
 		return nil, fmt.Errorf("%s: protocol image differs from its canonical source lowering", path)
 	}
@@ -182,12 +179,20 @@ func (p *protocolChecker) fail(format string, args ...any) {
 	}
 }
 
+func protocolTypes() map[string]Data {
+	return map[string]Data{
+		"Bool": {Name: "Bool", Size: 2, Members: []Member{{"false", "Unit"}, {"true", "Unit"}}},
+		"Unit": {Name: "Unit", Size: 1},
+	}
+}
+
+func (s *portStmt) emitsInstruction() bool {
+	return s.op != "let" && s.op != "resource"
+}
+
 func (s *protocolSyntax) elaborate() (*Protocol, error) {
 	p := protocolChecker{
-		types: map[string]Data{
-			"Bool": {Name: "Bool", Size: 2, Members: []Member{{"false", "Unit"}, {"true", "Unit"}}},
-			"Unit": {Name: "Unit", Size: 1},
-		},
+		types: protocolTypes(),
 		ctors: make(map[string]portConstructor),
 		vars:  make(map[string]typedWord),
 		slots: make(map[string]Slot),
@@ -196,11 +201,21 @@ func (s *protocolSyntax) elaborate() (*Protocol, error) {
 	out := &Protocol{Name: s.name}
 	for _, d := range s.types {
 		p.pos = d.pos
-		out.Types = append(out.Types, p.data(d.Data))
+		decl := p.data(d.Data)
 		if p.err != nil {
 			return nil, p.err
 		}
+		out.addType(decl)
 	}
+	// Each executable statement lowers to one instruction, including return.
+	// Reserve the table once without reserving rows for erased bindings.
+	n := 0
+	for i := range s.body {
+		if s.body[i].emitsInstruction() {
+			n++
+		}
+	}
+	out.Code = make([]Port, 0, min(n, MaxBranchNodes))
 	var regs uint32
 	closed := false
 	for _, stmt := range s.body {
@@ -209,12 +224,17 @@ func (s *protocolSyntax) elaborate() (*Protocol, error) {
 			p.fail("only release and return may follow close")
 			return nil, p.err
 		}
-		a := Port{Op: stmt.op}
+		a := Port{Op: stmt.op, Position: stmt.pos}
 		switch stmt.op {
 		case "resource", "acquire", "accept":
 			a.Slot = stmt.slot
 			p.freshName(a.Slot.Name)
 			p.slots[a.Slot.Name] = a.Slot
+			// The proof still names a slot after release or delegation.
+			if out.slotIDs == nil {
+				out.slotIDs = make(map[Slot]int)
+			}
+			out.slotIDs[a.Slot] = len(out.slotIDs)
 			if stmt.op == "resource" {
 				out.Inputs = append(out.Inputs, a.Slot)
 			}
@@ -253,7 +273,7 @@ func (s *protocolSyntax) elaborate() (*Protocol, error) {
 		if p.err != nil {
 			return nil, p.err
 		}
-		if stmt.op != "let" && stmt.op != "resource" {
+		if stmt.emitsInstruction() {
 			out.Code = append(out.Code, a)
 			if len(out.Code) > MaxBranchNodes {
 				p.fail("protocol exceeds %d instructions", MaxBranchNodes)

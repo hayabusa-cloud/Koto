@@ -20,7 +20,7 @@ private theorem poly_form (d : Code ctx t) (ok : Valid κ d) (eq : d.term = .tab
   cases d <;> cases eq
   case tabs body => exact ⟨_,body,rfl,rfl,ok.2.2.2⟩
 
-private noncomputable def Code.instantiate (d : Code (shift ctx) b) (a : Ty) :
+noncomputable def Code.instantiate (d : Code (shift ctx) b) (a : Ty) :
     Image ctx (Ty.inst b a) d.term (fun κ => Valid (extend (kind a κ) κ) d) := by
   have h := d.types (Ty.head a)
   have cancel : Ty.sub (Ty.head a) ∘ Ty.rename Nat.succ = id := funext (fun t => Ty.inst_shift t a)

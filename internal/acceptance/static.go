@@ -27,11 +27,12 @@ type Inventory struct {
 // heading anchors, and document reachability. It does not check external URLs.
 func Static(root string) (Inventory, error) {
 	var count Inventory
-	root, err := filepath.Abs(root)
+	root, err := distributionRoot(root)
 	if err != nil {
 		return count, err
 	}
 	contents := make(map[string]string)
+	anchorsByPath := make(map[string]map[string]bool)
 	selected := make(map[string]bool)
 	var documents []string
 	err = walkDistribution(root, func(path string, entry fs.DirEntry) error {
@@ -67,6 +68,7 @@ func Static(root string) (Inventory, error) {
 			count.KotoFiles++
 		} else {
 			contents[path] = string(data)
+			anchorsByPath[path] = anchors(contents[path])
 			documents = append(documents, path)
 			count.Documents++
 		}
@@ -86,8 +88,8 @@ func Static(root string) (Inventory, error) {
 			if fenced(line, &fence) {
 				continue
 			}
-			for _, match := range markdownLink.FindAllStringSubmatch(inlineCode.ReplaceAllString(line, ""), -1) {
-				u, err := url.Parse(strings.Trim(match[1], "<>"))
+			for _, link := range inlineLinks(line) {
+				u, err := url.Parse(strings.Trim(link, "<>"))
 				if err != nil {
 					return count, fmt.Errorf("%s:%d: %w", path, number+1, err)
 				}
@@ -98,19 +100,19 @@ func Static(root string) (Inventory, error) {
 				target := path
 				if u.Path != "" {
 					if filepath.IsAbs(filepath.FromSlash(u.Path)) {
-						return count, fmt.Errorf("%s:%d: absolute documentation link %s", path, number+1, match[1])
+						return count, fmt.Errorf("%s:%d: absolute documentation link %s", path, number+1, link)
 					}
 					target = filepath.Join(filepath.Dir(path), filepath.FromSlash(u.Path))
 				}
 				relative, err := filepath.Rel(root, target)
 				if err != nil || !filepath.IsLocal(relative) {
-					return count, fmt.Errorf("%s:%d: link escapes distribution: %s", path, number+1, match[1])
+					return count, fmt.Errorf("%s:%d: link escapes distribution: %s", path, number+1, link)
 				}
 				if !selected[target] {
-					return count, fmt.Errorf("%s:%d: broken link %s: target is not part of the distribution", path, number+1, match[1])
+					return count, fmt.Errorf("%s:%d: broken link %s: target is not part of the distribution", path, number+1, link)
 				}
-				if u.Fragment != "" && filepath.Ext(target) == ".md" && !anchors(contents[target])[u.Fragment] {
-					return count, fmt.Errorf("%s:%d: missing anchor %s", path, number+1, match[1])
+				if u.Fragment != "" && filepath.Ext(target) == ".md" && !anchorsByPath[target][u.Fragment] {
+					return count, fmt.Errorf("%s:%d: missing anchor %s", path, number+1, link)
 				}
 				edges[path] = append(edges[path], target)
 			}
@@ -139,10 +141,30 @@ func Static(root string) (Inventory, error) {
 	return count, nil
 }
 
-var markdownLink = regexp.MustCompile(`\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)`)
+var linkToken = regexp.MustCompile(`\[|\](?:\(([^\s)]+)(?:\s+"[^"]*")?\))?`)
 var inlineCode = regexp.MustCompile("`+[^`]*`+")
 var heading = regexp.MustCompile(`^#{1,6}\s+(.+?)\s*#*\s*$`)
 var explicitAnchor = regexp.MustCompile(`(?:id|name)="([^"]+)"`)
+
+// In [![label](image)](page), both the image and the page are destinations.
+func inlineLinks(line string) []string {
+	if !strings.Contains(line, "](") {
+		return nil
+	}
+	var links []string
+	depth := 0
+	for _, token := range linkToken.FindAllStringSubmatch(inlineCode.ReplaceAllString(line, " "), -1) {
+		if token[0] == "[" {
+			depth++
+		} else if depth > 0 {
+			depth--
+			if token[1] != "" {
+				links = append(links, token[1])
+			}
+		}
+	}
+	return links
+}
 
 func fenced(line string, fence *string) bool {
 	trimmed := strings.TrimSpace(line)

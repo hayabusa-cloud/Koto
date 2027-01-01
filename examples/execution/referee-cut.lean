@@ -66,7 +66,7 @@ theorem positions (left : Bool) :
 -- Replay checks both the local source revision and every row in the shipped image.
 def source : String := include_str "../lobby/referee/role.koto"
 def file : String := include_str "../lobby/testdata/revision/referee.kir"
-def replay : Bool := (Lean.Json.parse file).toOption.any fun json =>
+def replay : Bool := (EndpointImage.parse file).toOption.any fun json =>
   let text := (source.replace "left && right" "left").replace "recv Bool as right;" "recv Bool;"
   EndpointImage.matchesImage text.toUTF8 installed json
 

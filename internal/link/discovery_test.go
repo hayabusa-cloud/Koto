@@ -158,4 +158,17 @@ func TestDiscoveryRetirement(t *testing.T) {
 	if err != nil || !slices.Equal(book, []Offer{{"Bo", 2, "guide", false}}) {
 		t.Fatalf("reused name: %+v, %v", book, err)
 	}
+
+	p.Events = append(p.Events,
+		discoveryEvent{"join", "Jo", 1, "guide"},
+		discoveryEvent{"join", "Mo", 1, "guide"},
+		discoveryEvent{"leave", "Jo", 1, ""},
+		discoveryEvent{"leave", "Bo", 2, ""},
+		discoveryEvent{"retire", "Jo", 1, ""},
+	)
+	book, err = p.replay(kinds)
+	want := []Offer{{"Jo", 1, "", false}, {"Bo", 2, "guide", true}, {"Mo", 1, "guide", false}}
+	if err != nil || !slices.Equal(book, want) {
+		t.Fatalf("latest update first: got %+v, %v, want %+v", book, err, want)
+	}
 }

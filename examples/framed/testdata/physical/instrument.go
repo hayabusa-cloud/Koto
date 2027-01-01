@@ -49,6 +49,15 @@ func (f *Framed) releaseBlocks`},
 	if fn := f.options.OnReceipt; fn != nil {`},
 		},
 		"runtime.go": {
+			{"r.routes.Store(tok, route)", `r.routes.Store(tok, route)
+	r.kotoIssue(tok)`},
+			{"r.routes.Store(cancelTok, runtimeCompletionRoute{kind: runtimeRouteCancel, fd: target.fd, cancelPeer: tok})", `r.routes.Store(cancelTok, runtimeCompletionRoute{kind: runtimeRouteCancel, fd: target.fd, cancelPeer: tok})
+	r.kotoIssue(cancelTok)`},
+			{"r.routes.Delete(tok)", `if view.HasMore() {
+			panic("expected one terminal completion for a dialed connection")
+		}
+		r.kotoRoute(".finish", tok, route)
+		r.routes.Delete(tok)`},
 			{"r.onSend(ctx, view, route.fd)", `c := &r.opts.Framed.conns[r.sends[Conn(route.fd)].endpoint.slot]
 		observe(c, c.head, ".target %d (%d)", tokenID(uint64(tok)), view.Res)
 		r.onSend(ctx, view, route.fd)`},

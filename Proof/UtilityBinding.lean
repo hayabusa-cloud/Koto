@@ -1,3 +1,4 @@
+import Proof.Artifact
 import Proof.UtilityBytes
 
 /-! Static bindings for a WebAssembly utility whose call instructions are fixed. -/
@@ -193,7 +194,7 @@ def replay (expected : ByteArray) (table : Table) (checkSource : String → IO U
   checkSource source
   unless (← IO.FS.readBinFile wasm) == expected do
     throw <| IO.userError "module bytes differ from the certificate"
-  IO.FS.writeFile output ((Lean.toJson table).compress ++ "\n")
+  Koto.Artifact.writeText output ((Lean.toJson table).compress ++ "\n")
   return 0
 
 end Koto.UtilityBinding

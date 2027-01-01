@@ -21,8 +21,8 @@ const ts = {}, wasm = {};
 for (const [choice, player] of [["sun", "left"], ["moon", "right"]]) {
   copyFileSync(join(import.meta.dirname, player + ".koto"), join(work, choice + ".koto"));
   koto("ir", "-o", choice + ".kir", choice + ".koto");
-  koto("target", "-o", choice + ".ts", choice + ".kir");
-  koto("target", "-o", choice + ".wasm", choice + ".kir");
+  koto("compile", "-o", choice + ".ts", choice + ".kir");
+  koto("compile", "-o", choice + ".wasm", choice + ".kir");
   ts[choice] = await import(pathToFileURL(join(work, choice + ".ts")));
   const {instance} = await WebAssembly.instantiate(readFileSync(join(work, choice + ".wasm")));
   wasm[choice] = instance.exports;
@@ -68,7 +68,7 @@ for (const room of ["first", "second"]) {
     assert.deepEqual(report.participants.map(p => p.value.Bool), [expected, expected, expected], file);
   }
 
-  koto("target", "-o", `${room}/endpoint/gate.go`, `${room}/gate.kir`);
+  koto("compile", "-o", `${room}/endpoint/gate.go`, `${room}/gate.kir`);
   copyFileSync(join(import.meta.dirname, "testdata/gate/main.go"), join(dir, "main.go"));
   writeFileSync(join(dir, "go.mod"), "module example.com/room\n\ngo 1.27\n");
   // The generated module is independent of the caller's Go workspace.

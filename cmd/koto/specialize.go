@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"time"
 
 	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/verify"
@@ -21,7 +20,7 @@ func specializePure(args []string) error {
 	flags := flag.NewFlagSet("specialize", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	output := flags.String("o", "", "output expression or report (.json)")
-	fuel := flags.Uint64("fuel", 64, "maximum source reduction steps for the symbolic run")
+	fuel := flags.Uint64("fuel", 64, "source step limit, or worker ticks with -budget (unused with -growth)")
 	check := flags.Bool("check", false, "compare the saved result and proof with a fresh replay")
 	prefixOnly := flags.Bool("prefix", false, "report the role calls reached within the step allowance")
 	cycle := flags.Bool("cycle", false, "derive a recurring role schedule within the step allowance")
@@ -30,14 +29,15 @@ func specializePure(args []string) error {
 	previous := flags.String("from-routes", "", "with -growth -routes, check a switch from this previous policy")
 	routes := flags.String("routes", "", "with -growth, derive the report needed at each site across future moves")
 	profile := flags.Bool("profile", false, "report setup and per-call costs of a closed pure utility")
-	timeout := flags.Duration("timeout", 2*time.Minute, "proof and rendering timeout")
+	budget := flags.Bool("budget", false, "check every input to a pure utility, counting one tick per reduction and one to return")
+	timeout := flags.Duration("timeout", defaultProofTimeout, "proof and rendering timeout")
 	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Println("Usage: koto specialize [-check] [-prefix|-cycle|-growth [-from old.kir|-routes policy.json [-from-routes old.json]]|-profile] [-fuel steps] -o result.json program.kir | -")
-			fmt.Println("Use '-' to read a utility from standard input.")
-			flags.SetOutput(os.Stdout)
-			flags.PrintDefaults()
-			return nil
+			return printHelp(flags,
+				"Usage: "+specializeUsage+"\n       "+growthUsage,
+				"Use '-' to read a utility from standard input.",
+				"With -budget, both 'fits' and 'exceeded' are successful checks. Read the JSON status on stdout.",
+			)
 		}
 		return err
 	}
@@ -46,9 +46,9 @@ func specializePure(args []string) error {
 		return fmt.Errorf("specialize requires a .kir utility or '-', -o result.json and a positive timeout")
 	}
 	selected := false
-	for _, enabled := range []bool{*prefixOnly, *cycle, *growth, *profile} {
+	for _, enabled := range []bool{*prefixOnly, *cycle, *growth, *profile, *budget} {
 		if selected && enabled {
-			return fmt.Errorf("select only one of -prefix, -cycle, -growth or -profile")
+			return fmt.Errorf("select only one of -prefix, -cycle, -growth, -profile or -budget")
 		}
 		selected = selected || enabled
 	}
@@ -89,6 +89,8 @@ func specializePure(args []string) error {
 		cert, err = lang.CycleCertificate(image, *fuel)
 	case *profile:
 		cert, err = lang.ProfileCertificate(image, *fuel)
+	case *budget:
+		cert, err = lang.BudgetCertificate(image, *fuel)
 	default:
 		cert, err = lang.SpecializationCertificate(image, *fuel, *prefixOnly)
 	}
@@ -111,15 +113,24 @@ func specializePure(args []string) error {
 		if *growth {
 			return fmt.Errorf("deriving growing rounds: %w", err)
 		}
-		return fmt.Errorf("specializing the typed utility with %d source steps: %w", *fuel, err)
+		return fmt.Errorf("specializing the utility with -fuel %d: %w", *fuel, err)
 	}
 	files := []artifact{{*output, data}, {*output + ".proof.lean", []byte(cert)}}
 	if *check {
-		return checkArtifacts(files)
+		if !*budget {
+			return checkArtifacts(files)
+		}
+		err = compareArtifacts(files)
+	} else {
+		err = writeArtifacts(files, path, *from, *routes, *previous)
 	}
-	if err := writeArtifacts(files, path, *from, *routes, *previous); err != nil {
+	if err != nil {
 		return err
 	}
-	fmt.Printf("verified the pure utility and wrote %s\n", *output)
-	return nil
+	if *budget {
+		// Pass through Lean's verdict only after both artifacts are saved or matched.
+		_, err = os.Stdout.Write(data)
+		return err
+	}
+	return reportf("verified the result and wrote %s\n", *output)
 }

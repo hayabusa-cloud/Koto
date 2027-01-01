@@ -132,4 +132,4 @@ The restrictions on implementations are collected under `SH-NEG`.
 | `SH-NO-CROSS-ROLE` | Apply each handler at its own endpoint. Crossing a role boundary requires session communication. |
 | `SH-NO-MIDDLEWARE-DEEP` | Composing `AffineMiddleware` gives the shallow correspondence in `MW-NOT-DEEP`. `HostOnlyMiddleware` has no implicit source interpretation. A compiler must preserve these semantics without inserting `handle`. |
 
-These conditions also govern refinements of `takt.AdvanceSuspension`, `cove.SuspensionView.Resume`, and the `iox` policies.
+These conditions also govern refinements of `takt.AdvanceSuspension`, `step.View.Resume` in `code.hybscloud.com/cove/step`, and the `iox` policies.

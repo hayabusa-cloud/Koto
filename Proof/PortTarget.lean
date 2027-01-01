@@ -1,4 +1,6 @@
+import Proof.Artifact
 import Proof.PortNative
+import Proof.PortExchange
 import Proof.WasmBinary
 
 /-! Callers inspect one offer and commit it once. The static program is
@@ -172,6 +174,24 @@ theorem position_guard (pc position : Nat) (expected supplied : Option Nat) (m :
       if (position,supplied) = (pc,expected) then invoke m r else some m := by
   by_cases eq : position = pc <;> simp [checkedAt,specialize,eq]
 
+/-- Local instructions cannot be committed by a network completion.
+    The reserved value is also the fallback on a poisoned endpoint. -/
+def checkedExchange (tag : Option Nat) (received expected supplied : Nat) (m : Direct) (r : Reply) :=
+  if received ≠ invalid ∧ received = tag.getD invalid then checked expected supplied m r else some m
+
+theorem exchange_guard (tag : Option Nat) (received : Nat) (expected supplied : Option Nat)
+    (m : Direct) (r : Reply) (fits : ∀ n ∈ tag, n < invalid) :
+    checkedExchange tag received (peerCode expected) (peerCode supplied) m r =
+      if tag = some received ∧ supplied = expected then invoke m r else some m := by
+  cases tag with
+  | none => simp [checkedExchange]
+  | some n =>
+    have ne := Nat.ne_of_lt (fits n rfl)
+    by_cases eq : received = n
+    · subst received
+      simp [checkedExchange,ne,specialize]
+    · simp [checkedExchange,eq,Ne.symm eq]
+
 namespace Text
 
 def pc (t : String) := if t == "go" then "s.pc" else if t == "ts" then "this.pc" else "pc"
@@ -228,7 +248,8 @@ def commit (t : String) (p : Interface) (l : Layout) (a : Address) :=
     | _ => ""
   if calls op == 0 then "return 0;" else store ++ pc t ++ " = " ++ toString (i+1) ++ "; return 1;"
 
-def render (t : String) (p : Interface) (l : Layout) (routes : Option (List Nat) := none) : String :=
+def render (t : String) (p : Interface) (l : Layout) (routes : Option (List Nat) := none)
+    (tags : List (Option Nat) := []) (pkg := "koto") : String :=
   let count := l.width
   let bank := if count == 0 then "" else
     match t with
@@ -238,7 +259,7 @@ def render (t : String) (p : Interface) (l : Layout) (routes : Option (List Nat)
     | _ => s!"    std::array<std::uint32_t, {count}> data\{};\n"
   -- Each translation unit can contain a different definition of Endpoint.
   let (first,last) := match t with
-    | "go" => ("package koto\n\ntype Endpoint struct {\n    pc uint32\n" ++ bank ++ "}\n\n","")
+    | "go" => ("package " ++ pkg ++ "\n\ntype Endpoint struct {\n    pc uint32\n" ++ bank ++ "}\n\n","")
     | "ts" => ("export class Endpoint {\nprivate pc = 0;\n" ++ bank,"}\n")
     | "cs" => ("public sealed class Endpoint {\nprivate uint pc;\n" ++ bank,"}\n")
     | _ => ("#pragma once\n#include <array>\n#include <cstdint>\nnamespace koto {\nnamespace {\nclass Endpoint {\n    std::uint32_t pc{};\n" ++ bank ++ "public:\n","};\n}\n}\n")
@@ -257,17 +278,22 @@ def render (t : String) (p : Interface) (l : Layout) (routes : Option (List Nat)
       let ne := if t == "ts" then " !== " else " != "
       (get, ["peer",reply], fun a =>
         "if (peer" ++ ne ++ id a ++ ") { return 0; }; " ++ commit t p l a)
-  let atPosition := if routes.isSome then
-    let receiver := if t == "go" then "s." else if t == "ts" then "this." else ""
-    let ne := if t == "ts" then " !== " else " != "
-    fn t "KotoCommitAt" ["position","peer","reply"]
-      ("    if (position" ++ ne ++ pc t ++ ") { return 0; };\n    return " ++ receiver ++
+  let receiver := if t == "go" then "s." else if t == "ts" then "this." else ""
+  let ne := if t == "ts" then " !== " else " != "
+  let guarded := fun method arg test => fn t method [arg,"peer","reply"]
+      ("    if (" ++ test ++ ") { return 0; };\n    return " ++ receiver ++
        "KotoCommit(peer, reply);\n")
-    else ""
+  let atPosition := if routes.isSome then
+    guarded "KotoCommitAt" "position" ("position" ++ ne ++ pc t) else ""
+  let tagged := if tags.isEmpty then "" else
+    fn t "KotoExchange" [] (dispatch t p (fun a =>
+      "return " ++ lit t (tags[a.2]?.join.getD invalid) ++ ";") invalid) ++
+    guarded "KotoCommitExchange" "exchange"
+      ("exchange == " ++ lit t invalid ++ " || exchange" ++ ne ++ receiver ++ "KotoExchange()")
   first ++ helpers ++ fn t "KotoPosition" [] ("    return " ++ pc t ++ ";\n") ++
     String.join (names.zipIdx.map fun (name,k) => fn t name []
       (dispatch t p (fun (op,_) => "return " ++ word t (l.field op k) ++ ";") invalid)) ++
-    peer ++ fn t "KotoCommit" params (dispatch t p branch 0) ++ atPosition ++ last
+    peer ++ fn t "KotoCommit" params (dispatch t p branch 0) ++ atPosition ++ tagged ++ last
 
 end Text
 
@@ -306,20 +332,28 @@ def commit (p : Interface) (l : Layout) (reply : UInt8) (a : Address) : List UIn
     | _ => []
   if calls op == 0 then const32 0 else store ++ const32 (i+1) ++ [0x24,0,0x41,1]
 
-def render (p : Interface) (l : Layout) (routes : Option (List Nat) := none) : ByteArray :=
+def render (p : Interface) (l : Layout) (routes : Option (List Nat) := none)
+    (tags : List (Option Nat) := []) : ByteArray :=
   let (extra,peer,branch) := match routes with
     | none => ([], [], commit p l 0)
     | some rs =>
       let id := fun (a : Address) => const32 (rs[a.2]?.getD invalid)
       (["KotoPeer"], dispatch p id invalid, fun a =>
         [0x20,0] ++ id a ++ [0x47,0x04,0x40,0x41,0,0x0f,0x0b] ++ commit p l 1 a)
-  let gettersNames := ["KotoPosition"] ++ names ++ extra
-  let methods := gettersNames ++ ["KotoCommit"] ++ if routes.isSome then ["KotoCommitAt"] else []
+  let base := ["KotoPosition"] ++ names ++ extra
+  let gettersNames := base ++ if tags.isEmpty then [] else ["KotoExchange"]
+  let guards := (if routes.isSome then ["KotoCommitAt"] else []) ++
+    if tags.isEmpty then [] else ["KotoCommitExchange"]
+  let methods := gettersNames ++ ["KotoCommit"] ++ guards
   let guardType := if routes.isSome then [0x60,3,0x7f,0x7f,0x7f,1,0x7f] else []
-  let guardBody := if routes.isSome then
-    body ([0x20,0,0x23,0,0x47,0x04,0x40,0x41,0,0x0f,0x0b,
-           0x20,1,0x20,2,0x10] ++ uleb gettersNames.length)
-    else []
+  let guarded := fun test => body (test ++ [0x04,0x40,0x41,0,0x0f,0x0b,
+                                            0x20,1,0x20,2,0x10] ++ uleb gettersNames.length)
+  let positionGuard := if routes.isSome then guarded [0x20,0,0x23,0,0x47] else []
+  let tagGetter := if tags.isEmpty then [] else
+    dispatch p (fun a => const32 (tags[a.2]?.join.getD invalid)) invalid
+  -- Reject the sentinel or a mismatch with the KotoExchange getter.
+  let tagGuard := if tags.isEmpty then [] else
+    guarded ([0x20,0] ++ const32 invalid ++ [0x46,0x20,0,0x10] ++ uleb base.length ++ [0x47,0x72])
   let arity := if routes.isSome then 2 else 1
   let n := uleb methods.length
   let entries := methods.zipIdx.flatMap fun (n,i) => name n ++ [0] ++ uleb i
@@ -330,25 +364,31 @@ def render (p : Interface) (l : Layout) (routes : Option (List Nat) := none) : B
   let binary : List UInt8 := [0,97,115,109,1,0,0,0] ++
     sectionBytes 1 ([if routes.isSome then 3 else 2,0x60,0,1,0x7f,0x60] ++
       uleb arity ++ List.replicate arity 0x7f ++ [1,0x7f] ++ guardType) ++
-    sectionBytes 3 (n ++ List.replicate gettersNames.length 0 ++ if routes.isSome then [1,2] else [1]) ++
+    sectionBytes 3 (n ++ List.replicate gettersNames.length 0 ++ [1] ++ List.replicate guards.length 2) ++
     sectionBytes 6 (uleb count ++ globals) ++
     sectionBytes 7 (n ++ entries) ++
-    sectionBytes 10 (n ++ body [0x23,0] ++ getters ++ peer ++ dispatch p branch 0 ++ guardBody)
+    sectionBytes 10 (n ++ body [0x23,0] ++ getters ++ peer ++ tagGetter ++
+      dispatch p branch 0 ++ positionGuard ++ tagGuard)
   ⟨binary.toArray⟩
 end Wasm
 
 def write (p : Interface) (l : Layout) (out : System.FilePath)
-    (routes : Option (List Nat) := none) : IO Unit := do
+    (routes : Option (List Nat) := none) (tags : List (Option Nat) := []) (pkg := "koto") : IO Unit := do
   unless p.valid do throw <| IO.userError "invalid protocol"
   unless l.valid p.code do throw <| IO.userError "invalid protocol storage"
   if let some rs := routes then
     unless rs.length == p.code.length && rs.all (· < invalid) do
       throw <| IO.userError "invalid protocol routing"
+  unless tags.isEmpty do
+    let some rs := routes | throw <| IO.userError "missing protocol routing"
+    unless tags.length == rs.length && (tags.zip rs).all (fun (tag,peer) =>
+        tag.isSome == (peer != 0) && tag.all (· < invalid)) do
+      throw <| IO.userError "invalid protocol exchanges"
   match out.extension with
-  | some "wasm" => IO.FS.writeBinFile out (Wasm.render p l routes)
+  | some "wasm" => Koto.Artifact.writeBytes out (Wasm.render p l routes tags)
   | some t =>
     unless ["go","hpp","cs","ts"].contains t do throw <| IO.userError "unknown target"
-    IO.FS.writeFile out (Text.render t p l routes)
+    Koto.Artifact.writeText out (Text.render t p l routes tags pkg)
   | none => throw <| IO.userError "missing target extension"
 
 end Koto.Port.Target

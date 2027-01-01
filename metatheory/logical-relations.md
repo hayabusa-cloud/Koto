@@ -8,6 +8,14 @@ The proof must establish the fundamental theorem and carry its result through CI
 
 For the unrestricted recursive System F judgment, the fundamental theorem relates every typed term under two related value substitutions. Closed Unit clients give an independently defined finite-return observation in both the source and the erased evaluator. The proof counts ordinary and recursive calls. Effects, sessions, owned state and endpoint observations still require the corresponding worlds and adequacy arguments below. [Pure relation](../Proof/PureRelation.lean) · [Pure client observations](../Proof/CallbackClients.lean)
 
+For the executable administrative kernel, [joint typing](../correspondence.md#comparing-implementations-at-each-type) relates two terms at each type while sharing a single resource and session transition. Projecting either side yields ordinary typing. Comparing a term with itself at equality recovers ordinary typing exactly. The [fundamental theorem](../Proof/KernelFundamental.lean) preserves this relation under closing substitution, surrounding frames and finite execution.
+
+The [client experiment](../Proof/KernelClients.lean) uses ordinary typing and the evaluator alone. A caller can suspend, change method tables and continue from the same state. Checking each edited method against its original body suffices for every such caller when public sorts use equality and saved code stays available. This experiment observes the interpreter after each input, including internal steps. It covers the [method changes described here](../correspondence.md#changing-a-method-during-a-call). The full source CIU obligation below also quantifies over the remaining source types, evaluation contexts and observations.
+
+For the administrative kernel, [`Joint.Cut.bounded`](../Proof/KernelReplacement.lean) places a typed pair in the greatest relation used by [sequencing](../Proof/KernelBind.lean) at every observation budget. Each related script has a common price. The proof of recursive method replacement proceeds by induction on script length, since a silent call leaves the price unchanged. It compares the two bodies inside the caller's stack under the original definitions. A handler can answer an operation even when the external gate would refuse it.
+
+[`Replacement.fundamental`](../Proof/KernelExperiments.lean) carries an open comparison through closing substitutions, enclosing frames and two independently changing deployments. Each projected gate must be valid, and the two implementations must agree on observable requests and results. The [local criterion](../correspondence.md#which-method-changes-preserve-every-caller) justifies each family's changes. For arbitrary safe states in these families, `trials_iff` also reflects the observations back to the indexed relation. Consequently `Replacement.bind_iff` tests the suffix at precisely the paired returns reachable within budget once the first computations agree.
+
 ## IX  KEY IDENTITIES
 
 ```
@@ -382,16 +390,24 @@ Two polymorphic values are related when their instantiations are related for eve
 
 For the F-bounded type `∀α<:F[α].τ`, consider only instantiations that satisfy `F` and relations that preserve its operations.
 
-At index `n+1`, the guarded recursive occurrence tests its relation at `n`. Define `laterRel_K(R)` when `∃u,σ. relAdmissible(u,σ,R)`. In the equations below, `w[n]=(n,R,Θ,Σ,Μ,Φ)` changes only the index of the world. At index zero the guarded recursive clause is total.
+#### Recursive value types
+
+Type conversion changes the judgment without taking a step. Suppose `x : μX.Bool`. By [unfolding](../typing.md#ii1--core) we can type `pure x : Eff[Bool]`. Even at index zero, the two values supplied for `x` must agree. Otherwise the same term returns `true` on one side and `false` on the other. The same issue arises at `μX.Bool × (Unit → SuspensionView[Unit,X;ε])`. The first field is visible even if the function in the second field loops whenever called. [Return examples](../Proof/RecursiveReturn.lean)
+
+Interpret a recursive type by the greatest admissible relation preserved by its body. The inclusion and union below are pointwise over worlds.
 
 ```text
-laterRel_K(R)(w) =
-  {(v₁,v₂) | Later_K(λw'.(v₁,v₂)∈R(w'))(w)}
 σ_μ = (μα.τ)[relationTypeSubst(ζ)]
-use_{Ξ_ζ,·}(μα.τ)=u ⇒
-  ⟦μα.τ⟧ᵛ_{ζ,w[n+1]} =
-    ⟦τ⟧ᵛ_{ζ[α↦(u,σ_μ,laterRel_K(⟦μα.τ⟧ᵛ_ζ))],w[n+1]}
+u = use_{Ξ_ζ,·}(μα.τ)
+F(R)(w) = ⟦τ⟧ᵛ_{ζ[α↦(u,σ_μ,R)],w}
+⟦μα.τ⟧ᵛ_ζ = ⋃{R | relAdmissible(u,σ_μ,R) ∧ R ⊆ F(R)}
 ```
+
+For each strictly positive body, prove that `F` preserves inclusion and admissibility, and that the displayed union preserves admissibility, including usage and ownership support. Write `S` for the union. Monotonicity gives `S ⊆ F(S)` and then `F(S) ⊆ F(F(S))`. Thus `F(S)` itself belongs to the union and `S = F(S)`. Substitution gives the same interpretation in both directions of `T-CONV-μ`, including inside another binder. [Fixed point](../Proof/RecursiveRelation.lean) · [Substitution and conversion](../Proof/RecursiveBodies.lean)
+
+A pending operation exposes its current view immediately. A matched resume compares the successor at the smaller index specified by [the suspension rule](#suspensions). Unfolding the result type costs no further credit. The pointwise lifting `laterRel_K(R)(w) = {(v₁,v₂) | Later_K(λw'.(v₁,v₂)∈R(w'))(w)}` remains available for a relation admitted at a specified usage and type. Restrict the pairs to that carrier.
+
+#### Computation types
 
 The three computation types have the following interpretations. `LR-COMP` defines the relation for an effectful computation.
 
@@ -416,7 +432,7 @@ ContTestRel_K(ζ,w,𝔈₁,𝔈₂;R,A) iff
 
 A context derivation is a typing derivation with one computation premise left as its hole; it does not place a computation variable in `Γ`. Every plug above must be closed and well typed at the corresponding `ζ` instance, with the full compatible carriers required by `LR-CIU` and supported by its world. The test relation preserves those premises; it introduces no source function application or new runtime carrier. Compatibility and adequacy remain the `LR-FUND` and `LR-ADEQ` obligations.
 
-These clauses are mutually well founded by the step index and the declared guardedness and usage premises.
+A recursive interpretation needs the closure obligations above. A proof by induction on the index also needs to justify every dependency at the current index.
 
 ```text
 allFormedValueTypes = {τ | ∃Ξ,Γ. Ξ;Γ ⊢ τ valtype}
@@ -665,14 +681,14 @@ The computation relation is closed under the following rules.
 
 ```text
 postWorlds_w^σ(m₁,m₂) =
-  {w' | ∃w₀⪰w,v₁,v₂.
-    ⟨m₁,m₂,w₀⟩ ↦*_{LR-CSTEP} ⟨pure v₁,pure v₂,w'⟩
-    ∧ (v₁,v₂)∈⟦σ⟧_{w'} }
+  {w' | ∃j≤worldIndex(w), w₀⪰w[j], v₁,v₂.
+    ⟨m₁,m₂,w₀⟩ reaches ⟨pure v₁,pure v₂,w'⟩ by a finite return path}
 
 Bind:
   (m₁,m₂) ∈ ⟦Eff[σ]⟧ᶜ_w
-  ∀w'∈postWorlds_w^σ(m₁,m₂).∀(v₁,v₂)∈⟦σ⟧_{w'}.
-    (k₁ v₁,k₂ v₂)∈⟦Eff[τ]⟧ᶜ_{w'}
+  Each return path yields (v₁,v₂)∈⟦σ⟧_{w'} at its own w'∈postWorlds_w^σ(m₁,m₂).
+  At each such return, (e₁[v₁/x₁],e₂[v₂/x₂])∈⟦Eff[τ]⟧ᶜ_{w'}.
+  kᵢ = λxᵢ.eᵢ     installing the frames preserves suspension and exit checks
   ──────────────────────────────────────────────────────────────── (LR-BIND)
   (bind m₁ k₁, bind m₂ k₂) ∈ ⟦Eff[τ]⟧ᶜ_w
 
@@ -687,14 +703,24 @@ Future:
   (m₁,m₂) ∈ ⟦Eff[τ]⟧ᶜ_{w'}
 
 Step:
-  a∈MatchedVisibleStep_K       WorldStep_K(a,w,w')
-  leftStep(a) : m₁ ↦ m₁'        rightStep(a) : m₂ ↦ m₂'
-  (m₁',m₂') ∈ ⟦Eff[τ]⟧ᶜ_{w'}
+  For each j≤worldIndex(w) and u⪰w[j], check both current observations,
+  returns and pending obligations under LR-COMP after internal evaluation.
+  For j>0, test every permitted visible step on either side at u.
+  Each test needs a match a with WorldStep_K(a,u,w') and
+  (m₁',m₂') ∈ ⟦Eff[τ]⟧ᶜ_{w'} for the two actual successors.
   ──────────────────────────────────────                           (LR-CSTEP)
   (m₁,m₂) ∈ ⟦Eff[τ]⟧ᶜ_w
 ```
 
-Under `LR-CWB`, two computations that both reach a `wouldBlock` frontier at `w` are related at `⟦Eff[τ]⟧ᶜ_w`. Record the obligation to make progress in `Φ` and retain it until there is evidence of a successor step. The current observation stays `wouldBlock`.
+A **return path** follows the operational rules up to the point where the continuation can receive the value. Allow finite internal reductions on either side that preserve the runtime world. They use no visible credit. Match each visible step by `WorldStep_K` and keep its actual output world. Include permitted resumptions and owner events before the return. A saved frame must still satisfy its capture and exit rules even if the computation never returns.
+
+For example, `bind (pure true) (λx. pure x)` returns `true` without I/O. A surrounding bind must check its two bodies at that value. Comparing the bodies only after a visible transition would miss the return. [Exact criterion for the evaluator](../Proof/KernelBind.lean)
+
+Choose each permitted step before choosing its match in `LR-CSTEP`. Include the input and policy tests required by its interface. The peer may match after finite internal work that preserves the runtime world. Keep the observation, divergence and disposition conditions of `LR-COMP` even when no visible action is possible.
+
+For example, one saved frame echoes a Boolean answer. Another always returns `true`. After the caller answers `true`, their successors agree at every remaining depth. The caller can also answer `false`, which distinguishes the two frames in one visible step. [Checked frames and executions](../examples/indices.lean) · [One-step criterion for the evaluator](../Proof/KernelBind.lean)
+
+At a **blocked frontier** (`LR-CWB`), compare progress as well as control, keep the pending obligation in `Φ` and check the residual computations at every permitted successor under `LR-COMP`. For example, two endpoints can both see `wouldBlock` while closing a session, then return opposite Booleans when the retry succeeds. The first observation stays `wouldBlock` in both histories. [Return and retry examples](../Proof/KernelReturns.lean)
 
 `LR-COMPAT` has one case for each typing-rule shape. The table identifies the argument each case needs.
 
@@ -702,6 +728,7 @@ Under `LR-CWB`, two computations that both reach a `wouldBlock` frontier at `w` 
 |---|---|
 | `COMPAT-VAR`, `COMPAT-LAM` | Look up `x : τ` in the related environments. For `λx.e : τ → σ`, apply the induction hypothesis of `LR-FUND` to the body. |
 | `COMPAT-IF` | Relate the evaluations of the conditions. At a matched return their Boolean literals agree, so use the hypothesis for the selected branch. For example, `if b then inl () else inr ()` at `Unit + Unit` distinguishes the two literals using the sum's own tags. |
+| `COMPAT-CONV-μ` | Use the same-index equation for the recursive body, substitution and constructor congruence. Carry the related returns through the unchanged computation. |
 | `COMPAT-APP`, `COMPAT-BIND` | Apply `LR-BIND` to `e₁ e₂ : σ` or to `bind e k : Eff[τ]`. |
 | `COMPAT-OP`, `COMPAT-HANDLE` | For an operation in `Δ`, use §III.3. For a deep or shallow handler, use `RA-HLIN` and `LR-CFRAME`. |
 | `COMPAT-POLICY` | Relate a named policy to its `Expr` image using `P-PRES-POLICY-STAGE`, `P-PRES-POLICY-SESSION`, and `P-PRES-POLICY-FRONTIER`. |
@@ -825,7 +852,7 @@ C-SESS := P-COMP-SESS over SessPair_K and ⊗_Σ / ⊗_Obs^Π
 C-RUN  := P-COMP-RUN ∧ P-COMP-RUN-CTRL over ⊗_Μ / ⊗_Φ / ⊗_run / ⊗_R
 ```
 
-The defining premises and full conclusions live in `properties.md`; these aliases do not introduce prose-level parallel, runner, temporal, or observation operators.
+The [formal properties](properties.md) give the defining premises and full conclusions. These aliases introduce no prose-level parallel, runner, temporal or observation operators.
 
 Handler and middleware composition are admissible only when their operation footprints and frontier ownership respect §III.3, §III.4, §V.3, and §XII: deep handlers rewrap continuations; shallow handlers expose one frontier; generic handlers exclude `SessionOps` and `ioxControlOp`; only indexed session rules or dedicated policy rules may discharge those operation families.
 
@@ -893,6 +920,6 @@ Finite-fragment full abstraction:
   ⟹ (⟦x⟧ = ⟦y⟧ ⇔ x ≈ctx y).                              (ADEQ-FA-FIN)
 ```
 
-Here `F_fin` is exactly the fragment predicate declared by `../kernel.md` §4 and restated by `properties.md` §3. This checkpoint does not define a weakened or alternate fragment.
+Here `F_fin` is exactly the fragment predicate declared by the [kernel in §4](../kernel.md#4--metatheoretic-contract) and restated in [§3 of the formal properties](properties.md#3--completeness-boundary). This checkpoint does not define a weakened or alternate fragment.
 
 Outside `F_fin`, the canonical target is not one global symmetric theorem. Asynchronous protocols use equivalence modulo valid reordering; guarded infinite services use bisimulation-up-to and liveness-sensitive preorders; replication or dynamic participation use may/must/fair testing or refinement.

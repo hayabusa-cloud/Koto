@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 
 	"code.hybscloud.com/koto/internal/lang"
 )
@@ -22,10 +21,7 @@ func formatSource(args []string) error {
 	check := flags.Bool("check", false, "fail if formatting would change the source; write nothing")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Println("Usage: koto fmt [-w | -check] source.koto\n       koto fmt [-check] -\n\nFormat source with comments preserved; '-' reads standard input.\nWithout -w or -check, write formatted source to standard output.\nFormatting checks syntax, not typing or Lean proofs.\n\nFlags:")
-			flags.SetOutput(os.Stdout)
-			flags.PrintDefaults()
-			return nil
+			return printHelp(flags, "Usage: koto fmt [-w | -check] source.koto\n       koto fmt [-check] -\n\nFormat source with comments preserved; '-' reads standard input.\nWithout -w or -check, write formatted source to standard output.\nFormatting checks syntax, not typing or Lean proofs.\n\nFlags:")
 		}
 		return fmt.Errorf("fmt: %w; run 'koto fmt -h' for usage", err)
 	}
@@ -69,7 +65,7 @@ func formatSource(args []string) error {
 	if !changed {
 		return nil
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".koto-format-*")
+	tmp, err := os.CreateTemp(parentDir(path), ".koto-format-*")
 	if err != nil {
 		return err
 	}

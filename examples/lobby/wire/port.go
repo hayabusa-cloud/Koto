@@ -7,7 +7,6 @@ package wire
 import (
 	"fmt"
 	"io"
-	"net"
 
 	"code.hybscloud.com/cove"
 	"code.hybscloud.com/iox"
@@ -61,12 +60,6 @@ var (
 	mayRelease = cove.All[observation](ownsBallot, func(s observation) bool { return s.Left.closed })
 )
 
-type Peer struct {
-	Name    string
-	Conn    net.Conn
-	Receipt bool
-}
-
 // StreamPeer can use any duplex byte stream, including a bounded session endpoint.
 // Both peers must agree whether each ballot needs a receipt.
 type StreamPeer struct {
@@ -95,7 +88,6 @@ const (
 // if the previous poll transferred zero bytes.
 type Port struct {
 	log     *CallLog
-	route   []Peer
 	streams []StreamPeer
 	history tempo.Product[frontier, ballot, event, frontier, bool]
 	buffer  *[2]byte // The retained ballot and a separate receipt octet.
@@ -105,32 +97,20 @@ type Port struct {
 	Frames  []Frame
 }
 
-func New(route []Peer) *Port {
-	p := newPort(len(route))
-	p.route = route
-	return p
-}
-
 func NewStreams(route []StreamPeer) *Port {
-	p := newPort(len(route))
-	p.streams = route
-	return p
-}
-
-func newPort(slots int) *Port {
-	return &Port{history: tempo.Both(frontier{remaining: slots}, ballot(true)), buffer: new([2]byte)}
+	return &Port{
+		streams: route,
+		history: tempo.Both(frontier{remaining: len(route)}, ballot(true)),
+		buffer:  new([2]byte),
+	}
 }
 
 func (p *Port) next() (StreamPeer, error) {
 	state := p.history.Observe()
-	if !cove.Need(state, mayExchange) {
+	if !mayExchange(state) {
 		return StreamPeer{}, fmt.Errorf("wire action outside open session")
 	}
-	if p.streams != nil {
-		return p.streams[len(p.streams)-state.Left.remaining], nil
-	}
-	peer := p.route[len(p.route)-state.Left.remaining]
-	return StreamPeer{peer.Name, peer.Conn, peer.Receipt}, nil
+	return p.streams[len(p.streams)-state.Left.remaining], nil
 }
 
 // SendBool reports the payload bytes written in this poll.
@@ -258,7 +238,7 @@ func (p *Port) Close() (uint64, error) {
 
 func (p *Port) ReleaseBallot() (uint64, error) {
 	s := p.history.Observe()
-	if !cove.Need(s, mayRelease) {
+	if !mayRelease(s) {
 		return 0, fmt.Errorf("ballot release requires session close and live ownership")
 	}
 	if log := p.log; log != nil {
@@ -277,7 +257,7 @@ func (p *Port) Finished() bool {
 // Committed counts successful messages, session close, and ballot release.
 func (p *Port) Committed() int {
 	s := p.history.Observe()
-	count := len(p.route) + len(p.streams) - s.Left.remaining
+	count := len(p.streams) - s.Left.remaining
 	if s.Left.closed {
 		count++
 	}

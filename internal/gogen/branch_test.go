@@ -18,7 +18,7 @@ func TestGoUsesSuppliedLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := gogen.ReadBinding(strings.NewReader(`{"package":"host","machine":"Machine","host":"Host","methods":{"recv.bool":"Receive","close":"Close"}}`), e.Program)
+	b, err := gogen.ReadBinding(strings.NewReader(`{"package":"host","machine":"Machine","host":"Host","methods":{"recv.bool":"Receive","close":"Close"}}`), e.Program, e.Image)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,16 +39,22 @@ func TestGoUsesSuppliedLayout(t *testing.T) {
 }
 
 func TestBranchGraphRecognition(t *testing.T) {
-	p := program(t, "session ?Bool.!Bool.end; recv Bool as x; send x; return x;")
-	b, err := gogen.ReadBinding(strings.NewReader(`{"package":"host","machine":"Machine","host":"Host","methods":{"recv.bool":"ReceiveBool","send.bool":"SendBool"}}`), p)
+	e := endpoint(t, "session ?Bool.!Bool.end; recv Bool as x; send x; return x;")
+	tree, out, err := e.Elaborate()
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := gogen.Generate(p, b)
+	want := tree.Compact()
+	p := e.Program
+	b, err := gogen.ReadBinding(strings.NewReader(`{"package":"host","machine":"Machine","host":"Host","methods":{"recv.bool":"ReceiveBool","send.bool":"SendBool"}}`), p, want)
 	if err != nil {
 		t.Fatal(err)
 	}
-	graph, err := gogen.RecognizeBranch(code, p, b)
+	code, err := gogen.GenerateGraph(p, b, out.Type, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph, err := gogen.RecognizeGraph(code, p, b, out.Type, len(want))
 	if err != nil || len(graph) != 5 || graph[0].Kind != "receive" || !graph[1].Action.Value.Bool || graph[3].Action.Value.Bool || !graph[2].Value.Bool || graph[4].Value.Bool {
 		t.Fatalf("wrong actual graph: %v; %+v\n%s", err, graph, code)
 	}
@@ -60,20 +66,21 @@ func TestBranchGraphRecognition(t *testing.T) {
 		{"s.position = 1", "s.position = 999"},
 		{"host.SendBool(true)", "host.SendBool(true, false)"},
 		{"return progress, true, true, nil", "return progress, false, true, nil"},
+		{"return 0, false, true, nil", "return 0, true, true, nil"},
 		{"case 0:", "default:"},
 	} {
 		modified := strings.Replace(string(code), change[0], change[1], 1)
 		if modified == string(code) {
 			t.Fatalf("mutation did not apply: %v", change)
 		}
-		if _, err := gogen.RecognizeBranch([]byte(modified), p, b); err == nil {
+		if _, err := gogen.RecognizeGraph([]byte(modified), p, b, out.Type, len(want)); err == nil {
 			t.Fatalf("accepted corrupted control: %v", change)
 		}
 	}
 	// An in-range edge is recovered from the artifact; source correspondence
 	// belongs to the independent Lean graph check, not this syntax recognizer.
 	modified := strings.Replace(string(code), "s.position = 1", "s.position = 3", 1)
-	wrong, err := gogen.RecognizeBranch([]byte(modified), p, b)
+	wrong, err := gogen.RecognizeGraph([]byte(modified), p, b, out.Type, len(want))
 	if err != nil || wrong[0].Next != 3 {
 		t.Fatalf("actual changed edge was not recovered: %v", err)
 	}
@@ -86,16 +93,22 @@ func TestBranchUnitAndImmediateReturn(t *testing.T) {
 		{"session ?Bool.end; recv Bool; if true { return (); } else { return (); }", `"recv.bool":"ReceiveBool"`},
 		{"session none; if true { return true; } else { return false; }", ""},
 	} {
-		p := program(t, source.text)
-		b, err := gogen.ReadBinding(strings.NewReader(`{"package":"host","machine":"Machine","host":"Host","methods":{`+source.methods+`}}`), p)
+		e := endpoint(t, source.text)
+		tree, out, err := e.Elaborate()
 		if err != nil {
 			t.Fatal(err)
 		}
-		code, err := gogen.Generate(p, b)
+		want := tree.Compact()
+		p := e.Program
+		b, err := gogen.ReadBinding(strings.NewReader(`{"package":"host","machine":"Machine","host":"Host","methods":{`+source.methods+`}}`), p, want)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := gogen.RecognizeBranch(code, p, b); err != nil {
+		code, err := gogen.GenerateGraph(p, b, out.Type, want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := gogen.RecognizeGraph(code, p, b, out.Type, len(want)); err != nil || !lang.SameGraph(got, want) {
 			t.Fatalf("%s: %v\n%s", source.text, err, code)
 		}
 	}

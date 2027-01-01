@@ -110,7 +110,7 @@ func testRoundBindings(t *testing.T, root, dir string) {
 		}
 		write(t, dir, "Round.lean", cert)
 		write(t, dir, "round.kir", tc.src)
-		table := filepath.Join(dir, "table.json")
+		table := filepath.Join(t.TempDir(), "table.json")
 		args := []string{"env", "lean", "-DwarningAsError=true", "--run", filepath.Join(dir, "Round.lean"),
 			filepath.Join(dir, "round.kir"), module, table}
 		if tc.want == "" {

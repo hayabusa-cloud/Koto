@@ -81,7 +81,7 @@ emit_Ω(⟦⟦g⟧⁻¹⟧_C^{D_g}) ≅_Go g
 
 ## XI  ABSTRACTION  ⟦·⟧⁻¹  (Target → Koto; Go Realization Instance)
 
-This is the §VI inverse for the canonical Go/runtime instance selected through `../rules/target/mapping.md`. Reason in Koto and persist only reusable lifted terms.
+This is the §VI inverse for the canonical Go/runtime instance selected by the [target mapping](../rules/target/mapping.md). Reason in Koto and persist only reusable lifted terms.
 
 ```text
 ∀𝓗:HostManifest_K.
@@ -90,6 +90,8 @@ This is the §VI inverse for the canonical Go/runtime instance selected through 
 ```
 
 ### XI.1  Type Abstraction  ⟦·⟧⁻¹_T
+
+For the contextual types below, an origin records the checked source constructor before erasure. This evidence also distinguishes a requirement from a function of the same Go type, including a Boolean command over a view. If two origins fit and the artifact supplies no discriminator, abstraction is undefined.
 
 ```
 ⟦struct{}⟧⁻¹_T                  = Unit                    (AT-UNIT)
@@ -130,31 +132,41 @@ This is the §VI inverse for the canonical Go/runtime instance selected through 
 ⟦kont.Expr[A]⟧⁻¹_T            = Expr[⟦A⟧⁻¹_T]            (AT-EXPR)
 ⟦cove.Report⟧⁻¹_T             = Report                   (AT-REPORT)
 ⟦cove.Req[C]⟧⁻¹_T             = Req[⟦C⟧⁻¹_T]             (AT-REQ)
-⟦cove.ReqExpr[C]⟧⁻¹_T         = ReqExpr[⟦C⟧⁻¹_T]         (AT-REQ-EXPR)
+⟦expr.Req[C]⟧⁻¹_T                 = ReqExpr[⟦C⟧⁻¹_T]         (AT-REQ-EXPR)
 ⟦kont.StepIndex⟧⁻¹_T          = StepIndex                 (AT-STEP-INDEX)
-⟦C : cove.World⟧⁻¹_T          = World[⟦C⟧⁻¹_T]           (AT-WORLD)
-⟦cove.Preorder[C]⟧⁻¹_T        = Preorder[⟦C⟧⁻¹_T]        (AT-PREORDER)
-⟦cove.Transition[C]⟧⁻¹_T      = Transition[⟦C⟧⁻¹_T]      (AT-TRANSITION)
-⟦cove.Forcing[C]⟧⁻¹_T         = Forcing[⟦C⟧⁻¹_T]         (AT-FORCING)
-⟦cove.ForcingExpr[C]⟧⁻¹_T     = ForcingExpr[⟦C⟧⁻¹_T]     (AT-FORCING-EXPR)
-⟦cove.Relation[C,A]⟧⁻¹_T      = Relation[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T] (AT-REL)
-⟦cove.IndexedView[C,A]⟧⁻¹_T   = IndexedView[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T]
+⟦C with world evidence in χ⟧⁻¹_T  = World[⟦C⟧⁻¹_T]           (AT-WORLD)
+⟦world.Preorder[C]⟧⁻¹_T           = Preorder[⟦C⟧⁻¹_T]        (AT-PREORDER)
+⟦struct{Fst C; Snd C} with Transition origin⟧⁻¹_T
+                                  = Transition[⟦C⟧⁻¹_T]      (AT-TRANSITION)
+⟦world.Forcing[C] with Forcing origin⟧⁻¹_T
+                                = Forcing[⟦C⟧⁻¹_T]         (AT-FORCING)
+⟦world.Forcing[C] with ForcingExpr origin⟧⁻¹_T
+                                = ForcingExpr[⟦C⟧⁻¹_T]     (AT-FORCING-EXPR)
+⟦world.Relation[C,A]⟧⁻¹_T         = Relation[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T] (AT-REL)
+⟦cove.View[world.Point[C],A] with IndexedView origin⟧⁻¹_T
+                                  = IndexedView[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T]
                                                            (AT-IVIEW)
-⟦cove.Rule[C]⟧⁻¹_T            = Rule[⟦C⟧⁻¹_T]            (AT-RULE)
-⟦cove.RuleExpr[C]⟧⁻¹_T        = RuleExpr[⟦C⟧⁻¹_T]        (AT-RULE-EXPR)
+⟦cove.Rule[C] with Rule origin⟧⁻¹_T
+                                = Rule[⟦C⟧⁻¹_T]            (AT-RULE)
+⟦cove.Rule[C] with RuleExpr origin⟧⁻¹_T
+                                = RuleExpr[⟦C⟧⁻¹_T]        (AT-RULE-EXPR)
 ⟦cove.View[C,A]⟧⁻¹_T          = View[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T]  (AT-VIEW)
-⟦cove.Checked[C,A]⟧⁻¹_T       = Checked[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T]
+⟦cove.Checked[C,A] with Checked origin⟧⁻¹_T
+                                = Checked[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T]
                                                            (AT-CHECKED)
-⟦cove.CheckedExpr[C,A]⟧⁻¹_T   = CheckedExpr[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T]
+⟦cove.Checked[C,A] with CheckedExpr origin⟧⁻¹_T
+                                = CheckedExpr[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T]
                                                            (AT-CHECKED-EXPR)
-⟦cove.Guarded[C,A]⟧⁻¹_T       = Guarded[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T]
+⟦cove.Guarded[C,A] with Guarded origin⟧⁻¹_T
+                                = Guarded[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T]
                                                            (AT-GUARDED)
-⟦cove.GuardedExpr[C,A]⟧⁻¹_T   = GuardedExpr[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T]
+⟦cove.Guarded[C,A] with GuardedExpr origin⟧⁻¹_T
+                                = GuardedExpr[⟦C⟧⁻¹_T, ⟦A⟧⁻¹_T]
                                                            (AT-GUARDED-EXPR)
-⟦cove.SuspensionView[C,A] with provenance row Δ⟧⁻¹_T
+⟦step.View[C,A] with provenance row Δ⟧⁻¹_T
                                   = SuspensionView[⟦C⟧⁻¹_T,⟦A⟧⁻¹_T;Δ]
                                                            (AT-SVIEW)
-⟦cove.IndexedSuspensionView[C,A] with provenance row Δ⟧⁻¹_T
+⟦world.Frontier[C,A] with provenance row Δ⟧⁻¹_T
                                   = IndexedSuspensionView[⟦C⟧⁻¹_T,⟦A⟧⁻¹_T;Δ]
                                                            (AT-ISVIEW)
 ⟦KOutcome[E]⟧⁻¹_T             = Outcome[⟦E⟧⁻¹_T]         (AT-OUTCOME-IR)
@@ -177,8 +189,8 @@ This is the §VI inverse for the canonical Go/runtime instance selected through 
 ⟦[H kont.Handler[H,R]]⟧⁻¹_K = HandlerF[⟦H⟧⁻¹_T,⟦R⟧⁻¹_T] (AK-HANDLER)
 ⟦[D takt.Dispatcher[D]]⟧⁻¹_K = DispatcherF[⟦D⟧⁻¹_T] (AK-DISP)
 ⟦[B takt.Backend[B]]⟧⁻¹_K = BackendF[⟦B⟧⁻¹_T] (AK-BACK)
-⟦cove.Ambient⟧⁻¹_K = Ambient (AK-AMBIENT)
-⟦cove.Focus⟧⁻¹_K = Focus (AK-FOCUS)
+⟦any with Ambient evidence⟧⁻¹_K   = Ambient (AK-AMBIENT)
+⟦any with Focus evidence⟧⁻¹_K     = Focus   (AK-FOCUS)
 ⟦Empty_Ω⟧⁻¹_T = ⊥ iff emptyWitness_Ω (AT-BOTTOM)
 ```
 
@@ -214,28 +226,29 @@ This is the §VI inverse for the canonical Go/runtime instance selected through 
 ⟦KOutcome.WouldBlock⟧⁻¹        = wouldBlock                 (AE-OUTCOME-WB)
 ⟦KOutcome.More⟧⁻¹              = errMore                    (AE-OUTCOME-MORE)
 ⟦KOutcome.Failure(e)⟧⁻¹        = fail ⟦e⟧⁻¹                (AE-OUTCOME-FAIL)
-⟦decodePair_Ω(cove.StepExprWith(c,ξ))⟧⁻¹
+⟦decodePair_Ω(step.StartExpr(c,ξ))⟧⁻¹
                                   = stepObserve(⟦c⟧⁻¹,⟦ξ⟧⁻¹)
                                                            (AE-COVE-STEP-OBSERVE)
-⟦decodeIndexed_Ω(cove.StepExprWithIndex(c,n,ξ))⟧⁻¹
+⟦let (a,h) = kont.StepExpr(ξ) in
+  decodeIndexed_Ω(a, world.Observe(order_Ω, world.Point[C]{World: c, Index: n}, h))⟧⁻¹
                                   = stepObserveIndexed(⟦c⟧⁻¹,⟦n⟧⁻¹,⟦ξ⟧⁻¹)
                                                            (AE-COVE-STEP-OBSERVE-I)
 ⟦cove.Observe(c, v)⟧⁻¹         = observe(⟦c⟧⁻¹, ⟦v⟧⁻¹)    (AE-COVE-OBSERVE)
 ⟦v.Extract()⟧⁻¹                = extract ⟦v⟧⁻¹            (AE-COVE-EXTRACT)
 ⟦cove.Duplicate(v)⟧⁻¹          = duplicate ⟦v⟧⁻¹          (AE-COVE-DUPLICATE)
 ⟦cove.Extend(v, f)⟧⁻¹          = extend ⟦v⟧⁻¹ ⟦f⟧⁻¹      (AE-COVE-EXTEND)
-⟦cove.Need(c, r)⟧⁻¹            = need(⟦c⟧⁻¹, ⟦r⟧⁻¹)       (AE-COVE-NEED)
-⟦cove.NeedExpr(c, χ)⟧⁻¹        = needExpr(⟦c⟧⁻¹, ⟦χ⟧⁻¹)   (AE-COVE-NEED-EXPR)
-⟦cove.ExprTrue[C]()⟧⁻¹         = reqTrue[⟦C⟧⁻¹_T]          (AE-COVE-REQ-TRUE)
-⟦cove.ExprFalse[C]()⟧⁻¹        = reqFalse[⟦C⟧⁻¹_T]         (AE-COVE-REQ-FALSE)
-⟦cove.ExprAtom[C](p)⟧⁻¹        = reqAtom[⟦C⟧⁻¹_T](⟦p⟧⁻¹)
+⟦r(c)⟧⁻¹                       = need(⟦c⟧⁻¹, ⟦r⟧⁻¹)        (AE-COVE-NEED)
+⟦χ.Eval(c)⟧⁻¹                  = needExpr(⟦c⟧⁻¹, ⟦χ⟧⁻¹)    (AE-COVE-NEED-EXPR)
+⟦expr.True[C]()⟧⁻¹             = reqTrue[⟦C⟧⁻¹_T]          (AE-COVE-REQ-TRUE)
+⟦expr.False[C]()⟧⁻¹            = reqFalse[⟦C⟧⁻¹_T]         (AE-COVE-REQ-FALSE)
+⟦expr.Atom[C](p)⟧⁻¹            = reqAtom[⟦C⟧⁻¹_T](⟦p⟧⁻¹)
   when total(⟦p⟧⁻¹)                                       (AE-COVE-REQ-ATOM)
-⟦cove.ExprAll(χ₁,…,χₙ)⟧⁻¹     = reqAll(⟦χ₁⟧⁻¹,…,⟦χₙ⟧⁻¹)     (AE-COVE-REQ-ALL)
-⟦cove.ExprAny(χ₁,…,χₙ)⟧⁻¹     = reqAny(⟦χ₁⟧⁻¹,…,⟦χₙ⟧⁻¹)     (AE-COVE-REQ-ANY)
-⟦cove.ExprNot(χ)⟧⁻¹           = reqNot ⟦χ⟧⁻¹               (AE-COVE-REQ-NOT)
+⟦expr.All[C](χ₁,…,χₙ)⟧⁻¹       = reqAll(⟦χ₁⟧⁻¹,…,⟦χₙ⟧⁻¹)   (AE-COVE-REQ-ALL)
+⟦expr.Any[C](χ₁,…,χₙ)⟧⁻¹       = reqAny(⟦χ₁⟧⁻¹,…,⟦χₙ⟧⁻¹)   (AE-COVE-REQ-ANY)
+⟦expr.Not(χ)⟧⁻¹                = reqNot ⟦χ⟧⁻¹              (AE-COVE-REQ-NOT)
 ⟦cove.Pullback(r, f)⟧⁻¹        = pullback(⟦f⟧⁻¹, ⟦r⟧⁻¹)
   when total(⟦f⟧⁻¹)                                       (AE-COVE-PULLBACK)
-⟦cove.ExprPullback(χ, f)⟧⁻¹    = exprPullback(⟦f⟧⁻¹, ⟦χ⟧⁻¹)
+⟦expr.Pullback(χ, f)⟧⁻¹        = exprPullback(⟦f⟧⁻¹, ⟦χ⟧⁻¹)
   when total(⟦f⟧⁻¹)                                       (AE-COVE-PULLBACK-E)
 ⟦cove.Report{Checked:n}⟧⁻¹     = reportOK ⟦n⟧⁻¹            (AE-COVE-REPORT-OK)
 ⟦cove.Report{Failed:cove.RuleError(ℓ), Checked:n}⟧⁻¹
@@ -243,55 +256,57 @@ This is the §VI inverse for the canonical Go/runtime instance selected through 
 ⟦report.OK()⟧⁻¹                 = reportPass(⟦report⟧⁻¹)     (AE-COVE-REPORT-PASS)
 ⟦cove.Require(ℓ, r)⟧⁻¹         = require(ℓ, ⟦r⟧⁻¹) when ℓ∈RuleLabel_K
                                                            (AE-COVE-REQUIRE)
-⟦cove.RequireExpr(ℓ, χ)⟧⁻¹     = requireExpr(ℓ, ⟦χ⟧⁻¹) when ℓ∈RuleLabel_K
+⟦cove.Require(ℓ, χ.Predicate())⟧⁻¹ = requireExpr(ℓ, ⟦χ⟧⁻¹) when ℓ∈RuleLabel_K
                                                            (AE-COVE-REQUIRE-EXPR)
 ⟦cove.CheckRule(c, rule)⟧⁻¹    = checkRule(⟦c⟧⁻¹, ⟦rule⟧⁻¹)
                                                            (AE-COVE-CHECK-RULE)
-⟦cove.CheckRuleExpr(c, rule)⟧⁻¹ = checkRuleExpr(⟦c⟧⁻¹, ⟦rule⟧⁻¹)
+⟦cove.CheckRule(c, rule)⟧⁻¹    = checkRuleExpr(⟦c⟧⁻¹, ⟦rule⟧⁻¹)
                                                            (AE-COVE-CHECK-RULE-E)
 ⟦cove.Guard(r, v)⟧⁻¹           = guardReq(⟦r⟧⁻¹, ⟦v⟧⁻¹)    (AE-COVE-GUARD-REQ)
-⟦cove.GuardExpr(χ, v)⟧⁻¹       = guardReqExpr(⟦χ⟧⁻¹, ⟦v⟧⁻¹)
+⟦cove.Guard(χ.Predicate(), v)⟧⁻¹ = guardReqExpr(⟦χ⟧⁻¹, ⟦v⟧⁻¹)
                                                            (AE-COVE-GUARD-REQ-E)
 ⟦cove.GuardRule(rule, v)⟧⁻¹    = guardRule(⟦rule⟧⁻¹, ⟦v⟧⁻¹)
                                                            (AE-COVE-GUARD-RULE)
-⟦cove.GuardRuleExpr(rule, v)⟧⁻¹ = guardRuleExpr(⟦rule⟧⁻¹, ⟦v⟧⁻¹)
+⟦cove.GuardRule(rule, v)⟧⁻¹    = guardRuleExpr(⟦rule⟧⁻¹, ⟦v⟧⁻¹)
                                                            (AE-COVE-GUARD-RULE-E)
 ⟦x.Check(c)⟧⁻¹                 = check(⟦x⟧⁻¹, ⟦c⟧⁻¹)       (AE-COVE-CHECK)
 d∈{decodeCheckedView_Ω,decodeGuardedView_Ω}
   ⇒ ⟦d(x,x.IntoView(c))⟧⁻¹ = intoView(⟦x⟧⁻¹,⟦c⟧⁻¹) (AE-COVE-INTO-VIEW)
 ⟦cove.MapChecked(x, f)⟧⁻¹      = mapChecked(⟦x⟧⁻¹, ⟦f⟧⁻¹)  (AE-COVE-MAP-CHECKED)
-⟦cove.MapCheckedExpr(x, f)⟧⁻¹  = mapCheckedExpr(⟦x⟧⁻¹, ⟦f⟧⁻¹)
+⟦cove.MapChecked(x, f)⟧⁻¹      = mapCheckedExpr(⟦x⟧⁻¹, ⟦f⟧⁻¹)
                                                            (AE-COVE-MAP-CHECKED-E)
 ⟦cove.MapGuarded(x, f)⟧⁻¹      = mapGuarded(⟦x⟧⁻¹, ⟦f⟧⁻¹)  (AE-COVE-MAP-GUARDED)
-⟦cove.MapGuardedExpr(x, f)⟧⁻¹  = mapGuardedExpr(⟦x⟧⁻¹, ⟦f⟧⁻¹)
+⟦cove.MapGuarded(x, f)⟧⁻¹      = mapGuardedExpr(⟦x⟧⁻¹, ⟦f⟧⁻¹)
                                                            (AE-COVE-MAP-GUARDED-E)
-⟦cove.ReflectReq(χ)⟧⁻¹         = reflectReq ⟦χ⟧⁻¹          (AE-COVE-REFLECT-REQ)
-⟦cove.ReifyReq(r)⟧⁻¹           = quoteReq ⟦r⟧⁻¹
+⟦χ.Predicate()⟧⁻¹              = reflectReq ⟦χ⟧⁻¹          (AE-COVE-REFLECT-REQ)
+⟦expr.Atom[C](r)⟧⁻¹            = quoteReq ⟦r⟧⁻¹
   when r is non-nil and total                              (AE-COVE-QUOTE-REQ)
-⟦cove.Force(leq,r)⟧⁻¹          = force(⟦leq⟧⁻¹, ⟦r⟧⁻¹)
+⟦world.Force(leq,r)⟧⁻¹         = force(⟦leq⟧⁻¹, ⟦r⟧⁻¹)
   when χ⊢monotone(⟦leq⟧⁻¹,⟦r⟧⁻¹)                         (AE-COVE-FORCE)
-⟦cove.ForceExpr(leq,χ)⟧⁻¹      = forceExpr(⟦leq⟧⁻¹, ⟦χ⟧⁻¹)
+⟦world.Force(leq,χ.Predicate())⟧⁻¹ = forceExpr(⟦leq⟧⁻¹, ⟦χ⟧⁻¹)
   when χ⊢monotone(⟦leq⟧⁻¹,⟦χ⟧⁻¹)                         (AE-COVE-FORCE-EXPR)
-⟦cove.Transition[C]{Before:b, After:a}⟧⁻¹
+⟦⟨b,a⟩ with Transition origin⟧⁻¹
                                   = transition(⟦b⟧⁻¹, ⟦a⟧⁻¹)
                                                            (AE-COVE-TRANSITION)
-⟦cove.Relate(leq,p)⟧⁻¹         = relate(⟦leq⟧⁻¹, ⟦p⟧⁻¹)
+⟦world.Relate(leq,indexed_Ω(p))⟧⁻¹ = relate(⟦leq⟧⁻¹, ⟦p⟧⁻¹)
   when total(⟦p⟧⁻¹) ∧ χ⊢kripkeStepLaw(⟦leq⟧⁻¹,⟦p⟧⁻¹)
                                                            (AE-COVE-RELATE)
-⟦cove.Later(rel)⟧⁻¹            = later ⟦rel⟧⁻¹             (AE-COVE-LATER)
-⟦cove.ObserveIndexed(c,n,v)⟧⁻¹ = observeIndexed(⟦c⟧⁻¹, ⟦n⟧⁻¹, ⟦v⟧⁻¹)
+⟦world.Later(rel)⟧⁻¹           = later ⟦rel⟧⁻¹             (AE-COVE-LATER)
+⟦cove.Observe(world.Point[C]{World: c, Index: n},v)⟧⁻¹ = observeIndexed(⟦c⟧⁻¹, ⟦n⟧⁻¹, ⟦v⟧⁻¹)
                                                            (AE-COVE-OBSERVE-INDEXED)
-⟦s.ResumeTo(leq,x,c')⟧⁻¹       = resumeTo(⟦leq⟧⁻¹, ⟦s⟧⁻¹, ⟦x⟧⁻¹, ⟦c'⟧⁻¹)
+⟦decodeIndexed_Ω(s.ResumeTo(resumePayload_R(x),c'))⟧⁻¹
+  = resumeTo(⟦leq⟧⁻¹, ⟦s⟧⁻¹, ⟦x⟧⁻¹, ⟦c'⟧⁻¹)
+    when witness_Ω(leq realizes the order bound to s)↓
                                                            (AE-COVE-RESUME-TO)
-⟦cove.CheckTransition(leq,t)⟧⁻¹
+⟦leq(t.Fst,t.Snd)⟧⁻¹
                                   = checkTransition(⟦leq⟧⁻¹, ⟦t⟧⁻¹)
                                                            (AE-COVE-CHECK-TRANSITION)
-⟦cove.CheckInvariantTransition(leq,r,t)⟧⁻¹
+⟦world.Force(leq,r).HoldsAcross(t.Fst,t.Snd)⟧⁻¹
                                   = checkInvariantTransition(⟦leq⟧⁻¹, ⟦r⟧⁻¹, ⟦t⟧⁻¹)
                                                            (AE-COVE-CHECK-INVARIANT-TRANSITION)
-⟦cove.Extends(leq,c,c')⟧⁻¹ = ⟦leq.Extends(c,c')⟧⁻¹
+⟦leq(c,c')⟧⁻¹
   = preorderHolds(⟦leq⟧⁻¹,⟦c⟧⁻¹,⟦c'⟧⁻¹)       (AE-COVE-PREORDER-HOLDS)
-⟦cove.CheckCompletedRelation(s,v,rel)⟧⁻¹
+⟦rel.CheckCompleted(s,v)⟧⁻¹
                                   = checkCompletedRelation(⟦s⟧⁻¹, ⟦v⟧⁻¹, ⟦rel⟧⁻¹)
                                                            (AE-COVE-CHECK-COMPLETED-REL)
 ⟦kont.Shift(f)⟧⁻¹              = shift ⟦f⟧⁻¹              (AE-SHIFT)
@@ -300,9 +315,11 @@ d∈{decodeCheckedView_Ω,decodeGuardedView_Ω}
                                   = stepObserve((),⟦m⟧⁻¹)   (AE-STEP)
 ```
 
-`Check` and `IntoView` abstraction is receiver-typed. The receiver selects the checked or guarded decoder; a raw host pair has no source inverse because its unavailable zero placeholder must first be erased into the source sum.
+The contextual clauses invert [VI.11](compilation.md#vi11--contextual-compilation) with checked typing and origin evidence. Use the recorded operands in source order. The origin distinguishes predicate application from other calls, a transition from a product, an indexed view from an ordinary view, and the expression forms from their predicate projections. In particular, `expr.Atom` may implement `reqAtom` or `quoteReq`. A bare closure or an ambiguous representation has no inverse.
 
-Host observations of `Report`, `Preorder`, `Forcing`, `ForcingExpr`, or `Relation` lift only to `Meta_K` helpers, not source application or callable coercion.
+The receiver selects the checked or guarded decoder. The decoder drops the unavailable zero placeholder and transfers the focus on exactly one branch. For indexed observation, require a constructed frontier and the checked trace binding. Recover `leq` from that binding at resumption and recover `x` through its reply witness. A raw pair, a changed order or an untyped reply does not justify the inverse.
+
+Host observations of `Report`, `Preorder`, `Forcing`, `ForcingExpr` or `Relation` alone lift only to `Meta_K` helpers. The explicit source checks above require their corresponding typed derivations.
 
 `decodeStep_Ω` is a checked done/suspended discriminator and Unit-context wrapper; the raw host pair is not a source `Frontier`.
 

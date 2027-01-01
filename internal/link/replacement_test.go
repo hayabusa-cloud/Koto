@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/link"
 	"code.hybscloud.com/koto/internal/verify"
 )
@@ -33,7 +32,7 @@ func TestRoleChangeAtSecondReceive(t *testing.T) {
 	write("new.koto", "session ?Bool.?Bool.end; recv Bool as a; recv Bool; close; return true;")
 	room := write("room.json", `{"format":"koto/link/1","roles":[{"name":"send","source":"sender.koto","peers":["read","read","witness","witness"]},{"name":"read","source":"old.koto","peers":["send","send"]},{"name":"witness","source":"witness.koto","peers":["send","send"]}]}`)
 	cut := `{"format":"koto/fifo-cut/1","default_slots":1,"positions":{"send":3,"read":1,"witness":2}}`
-	req := `{"format":"koto/role-change/1","role":"read","source":"new.koto","cut":"cut.json","reports":{"send":1}}`
+	req := `{"format":"koto/role-change/1","role":"read","source":"revisions/../new.koto","cut":"cuts/../cut.json","reports":{"send":1}}`
 	write("cut.json", cut)
 	request := write("change.json", req)
 	cert, err := link.PrepareRoleChange(room, request)
@@ -43,7 +42,10 @@ func TestRoleChangeAtSecondReceive(t *testing.T) {
 	for _, tc := range []struct{ request, cut, diagnostic string }{
 		{strings.Replace(req, `"send":1`, `"send":2`, 1), cut, "only 1"},
 		{strings.Replace(req, `"send":1`, `"send":-1`, 1), cut, "invalid report"},
+		{strings.Replace(req, `"send":1`, `"send":null`, 1), cut, "/reports/send"},
+		{strings.Replace(req, `"reports":`, `"derive":null,"reports":`, 1), cut, "/derive"},
 		{strings.Replace(req, `"send":1`, `"who":1`, 1), cut, "invalid report"},
+		{req, strings.Replace(cut, `"read":1`, `"read":null`, 1), "/positions/read"},
 		{req, strings.Replace(cut, `"send":3`, `"send":0`, 1), "unreachable cut"},
 	} {
 		write("cut.json", tc.cut)
@@ -82,9 +84,9 @@ func TestRoleChangeAtSecondReceive(t *testing.T) {
 	if err := json.Unmarshal(raw, &d); err != nil {
 		t.Fatal(err)
 	}
-	// These source addresses follow the false branch of ordinary Go
-	// compilation. Its old compact portable image would resume at 2.
-	if !d.Accepted || d.OldPC != 6 || d.ResumePC == nil || *d.ResumePC != 4 || string(d.Counterexample) != "null" ||
+	// The false arm reaches the old second receive at 2. Both arms of
+	// the revision share its second receive at 1.
+	if !d.Accepted || d.OldPC != 2 || d.ResumePC == nil || *d.ResumePC != 1 || string(d.Counterexample) != "null" ||
 		len(d.Reports) != 1 || d.Reports[0].Sender != "send" || d.Reports[0].RequiredPosition != 2 ||
 		len(d.Reports[0].Values) != 1 || !d.Reports[0].Values[0] {
 		t.Fatalf("unexpected decision at the second receive: %s", raw)
@@ -96,16 +98,14 @@ func TestRoleChangeAtSecondReceive(t *testing.T) {
 		d.Requirements[0][1].Role != "witness" || d.Requirements[0][1].Position != 2 {
 		t.Fatalf("expected either the sender or the witness to confirm the vote: %s", raw)
 	}
-	t.Run("portable original", func(t *testing.T) {
-		input, err := lang.ReadEndpoint("old.koto", []byte(old))
-		if err != nil {
-			t.Fatal(err)
-		}
-		tree, _, err := input.Elaborate()
-		if err != nil {
-			t.Fatal(err)
-		}
-		write("old.kir", string(lang.EncodeImage(old, tree.Compact())))
+	t.Run("installed layout", func(t *testing.T) {
+		// This worker has separate copies of the true continuation. Its
+		// second receive on the false arm is still at 6, not the source's 2.
+		write("old.kir", `["koto/ir/1","`+old+`",[
+			["branch",1,6],
+			["branch",2,4],["close",3],["return",true],["close",5],["return",true],
+			["branch",7,9],["close",8],["return",true],["close",10],["return",false]
+		]]`)
 		manifest, err := os.ReadFile(room)
 		if err != nil {
 			t.Fatal(err)
@@ -127,8 +127,8 @@ func TestRoleChangeAtSecondReceive(t *testing.T) {
 		if err := json.Unmarshal(decision, &at); err != nil {
 			t.Fatal(err)
 		}
-		if !at.Accepted || at.OldPC != 2 || at.ResumePC == nil || *at.ResumePC != 4 {
-			t.Fatalf("expected the portable original at 2 and the ordinary candidate at 4: %s", decision)
+		if !at.Accepted || at.OldPC != 6 || at.ResumePC == nil || *at.ResumePC != *d.ResumePC {
+			t.Fatalf("expected installed address 6 to resume at the same destination: %s", decision)
 		}
 	})
 	// A different sender changes the evidence even with identical focus files.

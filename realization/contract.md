@@ -1,6 +1,6 @@
 # Systems Realization Interface
 
-Design target. This document defines the interfaces needed to connect systems contracts, execution and live changes. They are obligations over the existing [kernel](../kernel.md), not new source constructors, implemented APIs or additional checked theorems. [Current coverage](#current-coverage) identifies the available fragments.
+A host can change while a message is in flight. To justify that change, identify what the application can observe, who still owns each resource and which obligations pass to the next host. This document specifies the evidence required for such a realization over the existing [kernel](../kernel.md). It introduces no source constructors, implemented APIs or additional checked theorems. See [current coverage](#current-coverage) for the fragments with checked results.
 
 ## Contract
 
@@ -84,6 +84,7 @@ Two separately valid families sharing state compose when their operations preser
 | Interface part | Available evidence and boundary |
 |----------------|---------------------------------|
 | Source contract and composition | `F_seq` and `F_branch` checking, finite composition and disjoint resource framing in [correspondence](../correspondence.md) |
+| [Staged execution](../correspondence.md#from-a-source-argument-to-a-running-endpoint) | A checked argument and body yield a graph. The driver and host independently replay the same events. A new address must represent the same residual and retain the original host ledger. |
 | Synchronous networks | [Finite linking](linking.md) infers forced peers, checks joint execution, and binds [recorded role calls](linking.md#checking-observed-calls) to source occurrences under a shared order of entry and return marks. |
 | Recurring roles | [Role checking](roles.md#checking-a-cycle) covers every finite poll prefix of the normalized program. [Recurring composition](roles.md#recurring-composition) checks a repeatable schedule for a fixed set of participants and routes. The host supplies committed transfers and disjoint resources. |
 | Received-value decisions | [Finite branching](branching.md), all-arm source admission, checked specialization, graph/source correspondence and returned-value proofs |

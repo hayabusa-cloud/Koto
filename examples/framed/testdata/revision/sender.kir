@@ -1,0 +1,10 @@
+[
+  "koto/ir/1",
+  "resource buffer payload;\nsession !Bool.end;\nsend true;\nclose;\nrelease payload;\nreturn true;\n",
+  [
+    ["send",true,3],
+    ["release",0,2],
+    ["return",true],
+    ["close",1]
+  ]
+]

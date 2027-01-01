@@ -1,9 +1,9 @@
 import TableBridge
 import Flow
 
-/-! Physical custody of the original and retransmission banks. Only the
-    slots are stored by the owner. The two counts are history variables.
-    A successful publication must supply a fresh incarnation. -/
+/-! Physical custody of the original and retransmission banks. The owner
+    retains publication bits and issued record identities after returning
+    receipts. The two counts are history variables. -/
 namespace Koto.Framed.Table
 open Urex.Receipt
 
@@ -11,13 +11,20 @@ abbrev Address := Flow.Address
 
 structure Stock where
   slots : Address → Option Handle
+  sent : Address → Bool
+  issued : Handle → Bool
   accepted : Handle → Nat
   returned : Handle → Nat
 
-def Stock.empty : Stock := ⟨fun _ => none,fun _ => 0,fun _ => 0⟩
+def Stock.empty : Stock := ⟨fun _ => none,fun _ => false,fun _ => false,fun _ => 0,fun _ => 0⟩
+
+def Stock.allow (s : Stock) (a : Address) (h : Handle) : Bool :=
+  !s.sent a && !s.issued h
 
 def Stock.admit (s : Stock) (a : Address) (h : Handle) : Stock :=
   {s with slots := fun b => if b = a then some h else s.slots b,
+          sent := fun b => if b = a then true else s.sent b,
+          issued := fun k => if k = h then true else s.issued k,
           accepted := fun k => if k = h then s.accepted k + 1 else s.accepted k}
 
 def Stock.retire (s : Stock) (a : Address) (h : Handle) : Stock :=
@@ -34,12 +41,50 @@ def Stock.poll (s : Stock) (a : Address) (h : Handle) (w : Heap) : Stock :=
 inductive Reached (l : Layout) : Stock → Prop where
   | start : Reached l .empty
   | send {s a h w row} (past : Reached l s)
-      (empty : s.slots a = none) (fresh : s.accepted h = 0)
+      (guard : s.allow a h = true)
       (shape : Shaped l w) (read : lookupGo w h = .ok (some row))
       (eligible : rejectRecord true (row.phase == phaseAtSend) = false) :
       Reached l (s.admit a h)
   | poll {s a h w} (past : Reached l s)
       (held : s.slots a = some h) (shape : Shaped l w) : Reached l (s.poll a h w)
+
+structure Recorded (s : Stock) : Prop where
+  vacant : ∀ a, s.sent a = false → s.slots a = none
+  fresh : ∀ h, s.issued h = false ↔ s.accepted h = 0
+
+theorem recorded (r : Reached l s) : Recorded s := by
+  induction r with
+  | start => constructor <;> simp [Stock.empty]
+  | @send s a h _ _ _ _ _ _ _ ih =>
+    constructor
+    · intro b absent
+      by_cases eq : b = a
+      · simp [Stock.admit,eq] at absent
+      · simpa [Stock.admit,eq] using ih.vacant b (by simpa [Stock.admit,eq] using absent)
+    · intro k
+      by_cases eq : k = h
+      · simp [Stock.admit,eq]
+      · simpa [Stock.admit,eq] using ih.fresh k
+  | @poll s a h _ _ _ _ ih =>
+    dsimp only [Stock.poll]
+    split
+    · refine ⟨?_,ih.fresh⟩
+      intro b absent
+      simp [Stock.retire,ih.vacant b absent]
+    · exact ih
+
+/-- Derive the premises of physical conservation from tests on the
+    live owner. The caller supplies neither vacancy nor freshness. -/
+theorem admission (r : Reached l s) :
+    s.allow a h = true ↔ s.sent a = false ∧ s.slots a = none ∧ s.accepted h = 0 := by
+  have history := recorded r
+  simp only [Stock.allow,Bool.and_eq_true,Bool.not_eq_true',history.fresh]
+  exact ⟨fun ⟨free,fresh⟩ => ⟨free,history.vacant _ free,fresh⟩,fun p => ⟨p.1,p.2.2⟩⟩
+
+theorem poll_history (s : Stock) (a : Address) (h : Handle) (w : Heap) :
+    (s.poll a h w).sent = s.sent ∧ (s.poll a h w).issued = s.issued := by
+  dsimp only [Stock.poll]
+  split <;> exact ⟨rfl,rfl⟩
 
 structure Balanced (l : Layout) (s : Stock) : Prop where
   once : ∀ h, s.accepted h ≤ 1
@@ -116,7 +161,8 @@ private theorem Balanced.retire (inv : Balanced l s) (held : s.slots a = some h)
 theorem conservation (r : Reached l s) : Balanced l s := by
   induction r with
   | start => constructor <;> simp [Stock.empty]
-  | send _ empty fresh shape read _ ih =>
+  | send past guard shape read _ ih =>
+    obtain ⟨_,empty,fresh⟩ := (admission past).mp guard
     exact ih.admit empty fresh (issued_of_read shape read)
   | poll _ held _ ih =>
     dsimp only [Stock.poll]
@@ -368,6 +414,46 @@ theorem replacement {x y : Port.Native.Drive.Window} (left : Reached l s) (right
         rw [← equal a w shape] at step
         exact e.symm.trans ((reclaim_iff left shape).mp step).1
 
+/-- Compare both admission checks independently. Together with the
+    poll and reclamation observations they determine even the two
+    history counts, which are absent from the generated owner. -/
+theorem owner_iff {x y : Port.Native.Drive.Window} (left : Reached l s) (right : Reached l t)
+    (possible : ∀ a h, s.slots a = some h ∨ t.slots a = some h →
+      ∃ w, Shaped l w ∧ CanReturn w h) :
+    (x = y ∧ s = t) ↔
+      (∀ n, Port.Native.Drive.decidePoll x n = Port.Native.Drive.decidePoll y n) ∧
+      (∀ a w, Shaped l w → reclaimAt s a w = reclaimAt t a w) ∧
+      (∀ a, s.sent a = t.sent a) ∧ (∀ h, s.issued h = t.issued h) := by
+  constructor
+  · rintro ⟨rfl,rfl⟩
+    exact ⟨fun _ => rfl,fun _ _ _ => rfl,fun _ => rfl,fun _ => rfl⟩
+  · rintro ⟨reports,reclaim,addresses,handles⟩
+    obtain ⟨window,slots⟩ := (replacement left right possible).mpr ⟨reports,reclaim⟩
+    have a := conservation left
+    have b := conservation right
+    have count : s.accepted = t.accepted := by
+      funext h
+      have iff : s.accepted h = 0 ↔ t.accepted h = 0 := by
+        rw [← (recorded left).fresh,← (recorded right).fresh,handles]
+      have := a.once h
+      have := b.once h
+      omega
+    have paid : s.returned = t.returned := by
+      funext h
+      by_cases live : ∃ i, s.slots i = some h
+      · obtain ⟨i,held⟩ := live
+        rw [(a.live i h held).2.2.1,(b.live i h (by rwa [← slots])).2.2.1]
+      · have absent : ∀ i, s.slots i ≠ some h := fun i e => live ⟨i,e⟩
+        rw [a.absent h absent,b.absent h (by rwa [← slots]),count]
+    refine ⟨window,?_⟩
+    have banks := funext addresses
+    have records := funext handles
+    cases s; cases t
+    simp_all only
+
+#print axioms admission
+#print axioms poll_history
+#print axioms owner_iff
 #print axioms reclaim_iff
 #print axioms replacement
 #print axioms payment

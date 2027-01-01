@@ -40,6 +40,7 @@ func TestResizeBetweenSends(t *testing.T) {
 		{"Full", `{"format":"koto/fifo-cut/1","default_slots":1,"routes":[{"sender":"s","recipient":"r","slots":2}]}`, 2, false, 0},
 		{"Last", `{"format":"koto/fifo-cut/1","default_slots":2,"positions":{"s":3,"r":1}}`, 1, false, 1},
 		{"Stopped", `{"format":"koto/fifo-cut/1"}`, 0, true, 0},
+		{"Zero", `{"format":"koto/fifo-cut/1","default_slots":0,"positions":{"s":0,"r":0}}`, 0, true, 0},
 	} {
 		report, proof, err := link.PrepareResize(t.Context(), path, write("cut.json", c.cut))
 		if err != nil {
@@ -59,6 +60,21 @@ func TestResizeBetweenSends(t *testing.T) {
 			proof = strings.TrimPrefix(proof, "import Proof\n")
 		}
 		certificates.WriteString(strings.ReplaceAll(proof, "Koto.ResizeCertificate", "Koto."+c.name))
+	}
+	// The reader's position determines whether the first vote is still queued.
+	// A null count cannot establish that it has consumed zero votes.
+	for _, tc := range []struct{ fields, pointer string }{
+		{`"default_slots":2,"positions":{"s":3,"r":null}`, "/positions/r"},
+		{`"default_slots":null`, "/default_slots"},
+		{`"default_slots":2,"proposed":{"default_slots":null}`, "/proposed/default_slots"},
+		{`"proposed":null`, "/proposed"},
+		{`"routes":[{"sender":"s","recipient":"r","slots":null}]`, "/routes/0/slots"},
+	} {
+		data := `{"format":"koto/fifo-cut/1",` + tc.fields + `}`
+		_, _, err := link.PrepareResize(t.Context(), path, write("cut.json", data))
+		if err == nil || !strings.Contains(err.Error(), tc.pointer) {
+			t.Errorf("expected error at %s for %s, got %v", tc.pointer, data, err)
+		}
 	}
 	for _, positions := range []map[string]int{{"r": 1}, {"s": 9}, {"unknown": 0}, {"r": -1}} {
 		data, err := json.Marshal(map[string]any{"format": "koto/fifo-cut/1", "default_slots": 2, "positions": positions})

@@ -4,10 +4,7 @@
 package lang
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -33,53 +30,50 @@ func (r *Role) WireActions() int {
 	return n
 }
 
-// ReadRole recognizes the role form in source and in the source field of
-// an endpoint image. Other inputs stay with their existing readers.
+// ReadRole recognizes a recurring role in source or an endpoint image.
 func ReadRole(path string, data []byte) (*Role, error) {
-	src := data
-	image := filepath.Ext(path) == ".kir" || path == "-" && bytes.HasPrefix(bytes.TrimSpace(data), []byte("["))
-	if image {
-		d := json.NewDecoder(bytes.NewReader(data))
-		tok, err := d.Token()
-		var version, source string
-		if err != nil || tok != json.Delim('[') || d.Decode(&version) != nil || version != imageFormat || d.Decode(&source) != nil {
+	if isImage(path, data) {
+		if tag, _ := imageHeader(data); tag != imageFormat {
 			return nil, nil
 		}
-		src = []byte(source)
 	}
-	input := newParser(path, bytes.NewReader(src))
-	if input.text != "role" {
-		return nil, nil
+	s, err := openEndpoint(path, data)
+	if err != nil || s.input.text != "role" {
+		return nil, err
 	}
-	if !utf8.Valid(data) {
-		return nil, fmt.Errorf("%s: invalid UTF-8 in role", path)
+	return s.role()
+}
+
+func (s endpointSource) role() (*Role, error) {
+	if s.rows == nil && !utf8.ValidString(s.source) {
+		return nil, fmt.Errorf("%s: invalid UTF-8 in role", s.path)
 	}
-	syntax, err := parseRoleSyntax(input)
+	syntax, err := parseRoleSyntax(s.input)
 	if err != nil {
 		return nil, err
 	}
-	r, err := syntax.elaborate(src)
+	r, err := syntax.elaborate(s.source)
 	if err != nil {
 		return nil, err
 	}
 	if err = r.lower(); err != nil {
 		return nil, err
 	}
-	if image {
-		// The role layout is canonical. Compare decoded rows, so whitespace
-		// and the JSON escaping of source bytes are immaterial.
-		_, rows, err := imageParts(path, data)
-		if err != nil {
-			return nil, err
+	r.Program.GoHost = s.input.goHost
+	if rows := s.rows; rows != nil {
+		// A smaller image must reproduce the entire compact layout.
+		// Neither layout takes addresses or transitions on trust.
+		if len(rows) < len(r.Code) {
+			r = r.Compact()
 		}
 		if len(rows) != len(r.Code) {
-			return nil, fmt.Errorf("%s: expected %d reachable role instructions", path, len(r.Code))
+			return nil, fmt.Errorf("%s: expected %d reachable role instructions", s.path, len(r.Code))
 		}
 		for pc, row := range rows {
 			args, _ := row.([]any)
 			i, err := decodeInstruction(args, r.Program.Resources, len(rows))
-			if err != nil || i != r.Code[pc] {
-				return nil, fmt.Errorf("%s: IR instruction %d differs from the recurring role", path, pc)
+			if err != nil || !sameInstruction(i, r.Code[pc]) {
+				return nil, fmt.Errorf("%s: IR instruction %d differs from the recurring role", s.path, pc)
 			}
 		}
 		r.Image = true
@@ -99,6 +93,7 @@ func (r *Role) lower() error {
 			return 0, fmt.Errorf("role exceeds the %d-instruction specialization budget", MaxBranchNodes)
 		}
 		r.Code = append(r.Code, Instruction{})
+		r.positions = append(r.positions, nil)
 		return pc, nil
 	}
 	entry := func(c *roleCall, env []bool) (int, error) {
@@ -156,6 +151,7 @@ func (r *Role) lower() error {
 				return 0, err
 			}
 		}
+		r.positions[pc] = &b.pos
 		if b.op == "finish" {
 			pos := pc
 			action := Action{Kind: "close"}
@@ -169,6 +165,7 @@ func (r *Role) lower() error {
 				if i == len(r.Program.Resources) {
 					break
 				}
+				r.positions[pos] = &b.releases[i].pos
 				action = Action{Kind: "release", Resource: i}
 			}
 			r.Code[pos] = Instruction{Kind: "return", Value: Value{Type: Unit}}
@@ -199,10 +196,99 @@ func (r *Role) lower() error {
 			return err
 		}
 	}
+	// Lean independently derives the minimum from the first source turn.
+	starts := make([]bool, len(r.Code))
+	for _, e := range r.entries {
+		starts[e.pc] = true
+	}
+	r.MaxSilent = 1 // initial call
 	for _, row := range r.Code {
-		if row.Kind != "return" {
-			r.Program.Actions = append(r.Program.Actions, row.Action)
+		if row.Kind == "return" {
+			continue
 		}
+		restarts := starts[row.Next] || row.Kind == "receive" && starts[row.No]
+		r.MaxSilent = max(r.MaxSilent, row.silentSteps(restarts))
 	}
 	return nil
+}
+
+func (i Instruction) silentSteps(restarts bool) int {
+	n := 1 // Substitute the committed result.
+	if i.Kind == "receive" {
+		n++ // Test the bit.
+	}
+	if restarts {
+		n++ // Call the next state.
+	}
+	return n
+}
+
+// SilentExample explains a rejected limit. The fixed wire word makes the
+// first turn sufficient (Proof/RoleMinimum.lean). Follow individual edges
+// since only one answer to a receive may start another turn.
+func (r *Role) SilentExample() string {
+	if r.layout != nil {
+		return r.layout.full.SilentExample()
+	}
+	if r.MaxSilent == 1 {
+		return fmt.Sprintf("Starting %s takes one reduction before the first poll.", r.start.name)
+	}
+	entry := make(map[int]string, len(r.entries))
+	for _, e := range r.entries {
+		entry[e.pc] = r.states[e.label].name
+	}
+	last := r.WireActions()
+	var walk func(int, int, []bool) string
+	walk = func(pc, action int, inputs []bool) string {
+		row := r.Code[pc]
+		for _, bit := range []bool{true, false} {
+			bits := inputs
+			if row.Kind == "receive" {
+				bits = append(bits, bit)
+			} else if !bit {
+				break
+			}
+			next := row.successor(bit)
+			state, restarts := entry[next]
+			if row.silentSteps(restarts) == r.MaxSilent {
+				if row.Kind != "receive" {
+					return fmt.Sprintf("Wire action %d of the first turn binds the send result and enters %s.", action, state)
+				}
+				return r.receiveExample(action, bits, state)
+			}
+			if action < last {
+				if example := walk(next, action+1, bits); example != "" {
+					return example
+				}
+			}
+		}
+		return ""
+	}
+	return walk(0, 1, nil)
+}
+
+func (r *Role) receiveExample(action int, bits []bool, state string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "With received bits %v, wire action %d of the first turn binds the bit", bits, action)
+	if state == "" {
+		b.WriteString(" and tests it.")
+	} else {
+		fmt.Fprintf(&b, ", tests it and enters %s.", state)
+	}
+
+	// Sends count toward the message number but consume no input bits.
+	for i, msg := range r.word {
+		if len(bits) == 0 {
+			break
+		}
+		if msg.send {
+			continue
+		}
+		n := min(msg.kind.width, len(bits))
+		if msg.kind != roleBool {
+			fmt.Fprintf(&b, "\n  Message %d includes %s.", i+1, msg.kind.describeWire(0, bits[:n]))
+		}
+		bits = bits[n:]
+	}
+	return b.String()
 }

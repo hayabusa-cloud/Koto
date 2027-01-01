@@ -6,7 +6,8 @@ CDPATH= cd -- "$(dirname -- "$0")"
 export GOWORK=off
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp go.mod go.sum testdata/award/*.koto testdata/award/*.json testdata/award/clients.mjs testdata/award/link-clients.sh testdata/native/* "$work/"
+cp go.mod go.sum testdata/award/*.koto testdata/award/*.json testdata/award/clients.mjs \
+    testdata/award/seats.mjs testdata/award/link-clients.sh testdata/native/* "$work/"
 if [ -d vendor ]; then cp -R vendor "$work/"; fi
 cd "$work"
 

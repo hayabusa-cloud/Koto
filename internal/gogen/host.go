@@ -12,29 +12,36 @@ import (
 	"go/ast"
 	"go/importer"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"io"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
+	"code.hybscloud.com/koto/internal/paths"
 	"code.hybscloud.com/koto/internal/process"
 )
 
 type packageInfo struct {
-	ImportPath string
-	Name       string
-	Export     string
-	GoFiles    []string
-	EmbedFiles []string
-	CgoFiles   []string
-	DepOnly    bool
-	ImportMap  map[string]string
-	Module     *struct{ GoVersion string }
-	Error      *struct{ Err string }
+	ImportPath     string
+	Name           string
+	Export         string
+	GoFiles        []string
+	IgnoredGoFiles []string
+	TestGoFiles    []string
+	XTestGoFiles   []string
+	EmbedFiles     []string
+	CgoFiles       []string
+	DepOnly        bool
+	ImportMap      map[string]string
+	Module         *struct{ GoVersion string }
+	Error          *struct{ Err string }
 }
 
 // HostEvidence records structural typing, not a behavioral host refinement.
@@ -42,62 +49,181 @@ type HostEvidence struct {
 	Package         string            `json:"package"`
 	Methods         map[string]string `json:"methods"`
 	Sources         map[string]string `json:"source_sha256"`
+	GoBlock         string            `json:"go_block_sha256,omitempty"`
 	Embedded        map[string]string `json:"embedded_sha256,omitempty"`
 	EmbeddedOutputs map[string]string `json:"embedded_outputs,omitempty"`
 	GOOS            string            `json:"goos"`
 	GOARCH          string            `json:"goarch"`
 }
 
-func goEnvironment() []string {
-	var env []string
-	for _, value := range os.Environ() {
-		key, _, _ := strings.Cut(value, "=")
-		if key != "GOTOOLCHAIN" && key != "GOPROXY" && key != "GOSUMDB" {
-			env = append(env, value)
-		}
-	}
-	return append(env, "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off")
-}
-
 // CheckHost checks the selected package and exact concrete method signatures.
 // Dependencies must already be available; it neither installs nor downloads.
 func CheckHost(ctx context.Context, dir, output string, code []byte, binding Binding) (HostEvidence, error) {
-	return checkHost(ctx, dir, output, code, binding, false)
+	return checkHost(ctx, dir, output, code, binding, EndpointABI)
 }
 
 // CheckPortHost checks ordinal arguments even for a user type named bool or unit.
 func CheckPortHost(ctx context.Context, dir, output string, code []byte, binding Binding) (HostEvidence, error) {
-	return checkHost(ctx, dir, output, code, binding, true)
+	return checkHost(ctx, dir, output, code, binding, ProtocolABI)
 }
 
-func checkHost(ctx context.Context, dir, output string, code []byte, binding Binding, port bool) (HostEvidence, error) {
-	var evidence HostEvidence
-	dir, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return evidence, err
+// Line directives can map several tokens to one location or drop columns
+// entirely. For diagnostics only, disable them without moving any tokens.
+func diagnosticSource(code []byte) []byte {
+	file := token.NewFileSet().AddFile("", -1, len(code))
+	var lex scanner.Scanner
+	lex.Init(file, code, nil, scanner.ScanComments)
+	var source []byte
+	for {
+		at, tok, lit := lex.Scan()
+		if tok == token.EOF {
+			return source
+		}
+		if tok != token.COMMENT {
+			continue
+		}
+		pos := file.PositionFor(at, false)
+		if strings.HasPrefix(lit, "/*line ") || pos.Column == 1 && strings.HasPrefix(lit, "//line ") {
+			if source == nil {
+				source = bytes.Clone(code)
+			}
+			source[pos.Offset+2] = ' '
+		}
 	}
-	dir, err = filepath.Abs(dir)
+}
+
+// The Go command reports the physical file behind an overlay. That file
+// disappears after validation. Give the author the original token when
+// possible and label diagnostics in the generated machine separately.
+func (b Binding) buildDiagnostic(message, candidate, output string, code []byte, abi HostABI) string {
+	if !strings.Contains(message, filepath.Base(candidate)+":") {
+		return message
+	}
+	// Go may shorten the overlay path relative to the host package.
+	names := []string{candidate}
+	if rel, err := filepath.Rel(filepath.Dir(output), candidate); err == nil {
+		names = append(names, "."+string(filepath.Separator)+rel, rel)
+	}
+	var positions map[[2]int]token.Position
+	if b.goHost != nil {
+		positions = b.goHost.SourcePositions()
+	}
+	header := strings.Count(b.header(), "\n")
+	// A diagnostic may cite another declaration on the same line. Translate
+	// each location in the original text, including parenthesized references.
+	var out strings.Builder
+	var generated []token.Position
+	start := 0
+	coordinates := regexp.MustCompile(`:[0-9]+(:[0-9]+)?`)
+	for _, span := range coordinates.FindAllStringIndex(message, -1) {
+		prefix, ok := diagnosticPrefix(message[start:span[0]], names)
+		if !ok {
+			continue
+		}
+		out.WriteString(prefix)
+		location := message[span[0]:span[1]]
+		row, col, _ := strings.Cut(location[1:], ":")
+		r, _ := strconv.Atoi(row)
+		c, _ := strconv.Atoi(col)
+		if src, found := positions[[2]int{r - header, c}]; found {
+			out.WriteString(src.String())
+		} else {
+			out.WriteString("generated " + filepath.Base(output) + location)
+			generated = append(generated, token.Position{Line: r, Column: c})
+		}
+		start = span[1]
+	}
+	out.WriteString(message[start:])
+	if len(generated) == 0 {
+		return out.String()
+	}
+	// Go may flag each use of a result rather than the call that produced it.
+	// Add the required type once per affected method, keeping Go's details.
+	for _, key := range b.failedActions(code, generated) {
+		fmt.Fprintf(&out, "\n%s requires host.%s with signature %s", key, b.Methods[key], abi.signature(key))
+	}
+	return out.String()
+}
+
+// Match a whole path even when it contains spaces. A real package file
+// named candidate.go must keep its own location.
+func diagnosticPrefix(text string, names []string) (string, bool) {
+	for _, name := range names {
+		prefix, ok := strings.CutSuffix(text, name)
+		if ok && (prefix == "" || strings.ContainsAny(prefix[len(prefix)-1:], " \t\n")) {
+			return prefix, true
+		}
+	}
+	return "", false
+}
+
+// Each action in Step occupies one switch case. Restrict the lookup to
+// those cases, since authored helpers can also call a variable named host.
+func (b Binding) failedActions(code []byte, locations []token.Position) []string {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "", code, parser.SkipObjectResolution)
+	if err != nil {
+		return nil
+	}
+	step, err := generatedStep(file)
+	if err != nil {
+		return nil
+	}
+	source := fset.File(step.Pos())
+	var positions []token.Pos
+	for _, loc := range locations {
+		if loc.Line > 0 && loc.Line <= source.LineCount() && loc.Column > 0 {
+			positions = append(positions, source.LineStart(loc.Line)+token.Pos(loc.Column-1))
+		}
+	}
+	methods := make(map[string]bool)
+	for node := range ast.Preorder(step) {
+		clause, ok := node.(*ast.CaseClause)
+		if !ok || !slices.ContainsFunc(positions, func(p token.Pos) bool { return clause.Pos() <= p && p < clause.End() }) {
+			continue
+		}
+		for expr := range ast.Preorder(clause) {
+			if method := hostMethod(expr); method != nil {
+				methods[method.Sel.Name] = true
+			}
+		}
+	}
+	var keys []string
+	for key, name := range b.Methods {
+		if methods[name] {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func checkHost(ctx context.Context, dir, output string, code []byte, binding Binding, abi HostABI) (HostEvidence, error) {
+	var evidence HostEvidence
+	dir, err := paths.Resolve(dir)
 	if err != nil {
 		return evidence, err
 	}
 	output = filepath.Join(dir, filepath.Base(output))
-	env := goEnvironment()
 	command := func(args ...string) ([]byte, error) {
 		cmd := process.Command(ctx, "go", args...)
-		cmd.Dir, cmd.Env = dir, env
+		// Derive PWD from the resolved directory so Go sees the overlay
+		// even when the caller entered the host through a symlink.
+		cmd.Dir = dir
+		cmd.Env = append(cmd.Environ(), "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off")
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		data, err := cmd.Output()
 		if err != nil {
-			return nil, fmt.Errorf("go %s: %w: %s", args[0], err, stderr.String())
+			return nil, fmt.Errorf("go %s: %w: %s", args[0], process.WithContextError(ctx, err), stderr.String())
 		}
 		return data, nil
 	}
-	data, err := command("env", "-json", "GOOS", "GOARCH", "GOFLAGS")
+	data, err := command("env", "-json", "GOOS", "GOARCH", "GOFLAGS", "GOMODCACHE")
 	if err != nil {
 		return evidence, err
 	}
-	var target struct{ GOOS, GOARCH, GOFLAGS string }
+	var target struct{ GOOS, GOARCH, GOFLAGS, GOMODCACHE string }
 	if err := json.Unmarshal(data, &target); err != nil {
 		return evidence, err
 	}
@@ -108,24 +234,40 @@ func checkHost(ctx context.Context, dir, output string, code []byte, binding Bin
 	if _, replaced := view.overlay[output]; replaced {
 		return evidence, fmt.Errorf("output path is replaced by the caller's Go overlay: %s", output)
 	}
-	stage, err := os.MkdirTemp("", "koto-host-")
+	stage, err := paths.MkdirTemp("koto-host-")
 	if err != nil {
 		return evidence, err
 	}
 	defer os.RemoveAll(stage)
 	candidate := filepath.Join(stage, "candidate.go")
+	dataFile := filepath.Join(stage, "data")
+	outputs := hostOutputs{
+		output:                 {"target", candidate},
+		output + ".proof.lean": {"certificate", dataFile},
+		output + ".json":       {"report", dataFile},
+	}
+	if view.overlayFile != "" {
+		if err := outputs.checkInput(view.overlayFile); err != nil {
+			return evidence, fmt.Errorf("host overlay: %w", err)
+		}
+	}
 	if err := os.WriteFile(candidate, code, 0600); err != nil {
 		return evidence, err
 	}
-	// Let Go resolve embed patterns against the files that compile publishes.
-	// The two companions are opaque data to Go's type checker. Their contents
-	// are checked separately, and the caller's explicit overlays still apply.
-	buildView := maps.Clone(view.overlay)
-	buildView[output] = candidate
-	for _, suffix := range []string{".json", ".proof.lean"} {
-		if _, supplied := view.overlay[output+suffix]; !supplied {
-			buildView[output+suffix] = candidate
+	// Go checks the number and kind of embedded files. The report and proof
+	// are checked separately. Their stand-in must never compile as Go.
+	if err := os.WriteFile(dataFile, []byte("{}\n"), 0600); err != nil {
+		return evidence, err
+	}
+	buildView := outputs.overlay(dir, view)
+	// TMPDIR may be inside a directory selected by //go:embed. Go forbids
+	// overlays in its module cache, where a module boundary stops the walk.
+	if rel, err := filepath.Rel(target.GOMODCACHE, stage); err == nil && filepath.IsLocal(rel) {
+		if err := os.WriteFile(filepath.Join(stage, "go.mod"), nil, 0600); err != nil {
+			return evidence, err
 		}
+	} else {
+		buildView[stage] = ""
 	}
 	overlay, err := json.Marshal(struct{ Replace map[string]string }{buildView})
 	if err != nil {
@@ -135,14 +277,31 @@ func checkHost(ctx context.Context, dir, output string, code []byte, binding Bin
 	if err := os.WriteFile(overlayPath, overlay, 0600); err != nil {
 		return evidence, err
 	}
-	args := make([]string, 0, 9)
-	args = append(args, "list", "-e", "-deps", "-export", "-json", "-overlay", overlayPath)
+	args := []string{"list", "-e", "-export", "-json", "-overlay", overlayPath}
 	// Go selects vendor or readonly by default. Preserve that source view,
 	// but keep an explicit request for module updates readonly.
 	if view.Mod == "mod" {
 		args = append(args, "-mod=readonly")
 	}
-	data, err = command(append(args, ".")...)
+	// Only the original build decides acceptance. If the host fails and a
+	// directive could hide its locations, ask Go for physical positions on
+	// the same overlay. Keep the original error if the replay fails.
+	buildError := func(info *packageInfo) string {
+		if info.DepOnly || binding.goHost == nil {
+			return info.Error.Err
+		}
+		src := diagnosticSource(code)
+		if src == nil || os.WriteFile(candidate, src, 0600) != nil {
+			return info.Error.Err
+		}
+		data, err := command(append(args, ".")...)
+		var host packageInfo
+		if err != nil || json.Unmarshal(data, &host) != nil || host.ImportPath != info.ImportPath || host.Error == nil {
+			return info.Error.Err
+		}
+		return host.Error.Err
+	}
+	data, err = command(append(args, "-deps", ".")...)
 	if err != nil {
 		return evidence, err
 	}
@@ -157,7 +316,8 @@ func checkHost(ctx context.Context, dir, output string, code []byte, binding Bin
 			return evidence, err
 		}
 		if info.Error != nil {
-			return evidence, fmt.Errorf("host build %s: %s", info.ImportPath, info.Error.Err)
+			message := binding.buildDiagnostic(buildError(&info), candidate, output, code, abi)
+			return evidence, fmt.Errorf("host build %s: %s", info.ImportPath, message)
 		}
 		if info.Export != "" {
 			archives[info.ImportPath] = info.Export
@@ -166,7 +326,7 @@ func checkHost(ctx context.Context, dir, output string, code []byte, binding Bin
 			root = info
 		}
 	}
-	if root.Name != binding.Package || len(root.GoFiles) < 2 {
+	if root.Name != binding.Package || len(root.GoFiles) < 2 && binding.goHost == nil {
 		return evidence, fmt.Errorf("host must be an existing Go package named %q", binding.Package)
 	}
 	if len(root.CgoFiles) != 0 {
@@ -175,15 +335,28 @@ func checkHost(ctx context.Context, dir, output string, code []byte, binding Bin
 	if !slices.Contains(root.GoFiles, filepath.Base(output)) {
 		return evidence, fmt.Errorf("output filename is excluded by the active Go build environment: %s", output)
 	}
+	// Publishing the target or its companions must also preserve tests and
+	// ignored sources. Go can exclude a file by name without opening it.
+	for _, names := range [][]string{root.IgnoredGoFiles, root.TestGoFiles, root.XTestGoFiles} {
+		for _, name := range names {
+			if err := outputs.checkInput(view.Source(filepath.Join(dir, name))); err != nil && !os.IsNotExist(err) {
+				return evidence, fmt.Errorf("host source %s: %w", name, err)
+			}
+		}
+	}
 	fset := token.NewFileSet()
 	var files []*ast.File
 	sources := make(map[string]string)
 	for _, name := range root.GoFiles {
 		path := filepath.Join(dir, name)
-		if filepath.Clean(path) == filepath.Clean(output) {
+		if path == output {
 			continue
 		}
-		data, err := os.ReadFile(view.Source(path))
+		backing := view.Source(path)
+		if err := outputs.checkInput(backing); err != nil {
+			return evidence, fmt.Errorf("host source %s: %w", name, err)
+		}
+		data, err := os.ReadFile(backing)
 		if err != nil {
 			return evidence, err
 		}
@@ -218,6 +391,7 @@ func checkHost(ctx context.Context, dir, output string, code []byte, binding Bin
 	info := types.Info{
 		Types:      make(map[ast.Expr]types.TypeAndValue),
 		Selections: make(map[*ast.SelectorExpr]*types.Selection),
+		Scopes:     make(map[ast.Node]*types.Scope),
 	}
 	pkg, err := config.Check(root.ImportPath, fset, files, &info)
 	if err != nil {
@@ -225,7 +399,7 @@ func checkHost(ctx context.Context, dir, output string, code []byte, binding Bin
 	}
 	// The target recognizer assigns these names their predeclared meanings.
 	for _, name := range []string{"bool", "error", "uint32", "uint64", "true", "false", "nil"} {
-		if pkg.Scope().Lookup(name) != nil {
+		if pkg.Scope().Lookup(name) != nil || info.Scopes[generated].Lookup(name) != nil {
 			return evidence, fmt.Errorf("host package shadows required predeclared identifier %q", name)
 		}
 	}
@@ -240,50 +414,65 @@ func checkHost(ctx context.Context, dir, output string, code []byte, binding Bin
 	if _, isInterface := named.Underlying().(*types.Interface); isInterface {
 		return evidence, fmt.Errorf("host interfaces are not admitted")
 	}
-	signatures, err := hostCallSignatures(generated, types.NewPointer(named), &info)
+	step, err := generatedStep(generated)
+	if err != nil {
+		return evidence, err
+	}
+	signatures, err := hostCallSignatures(step, types.NewPointer(named), &info)
 	if err != nil {
 		return evidence, err
 	}
 	evidence = HostEvidence{Package: root.ImportPath, Methods: make(map[string]string), Sources: sources, GOOS: target.GOOS, GOARCH: target.GOARCH}
-	for key, method := range binding.Methods {
+	if binding.goHost != nil {
+		evidence.GoBlock = fmt.Sprintf("%x", sha256.Sum256([]byte(binding.goHost.Declarations)))
+	}
+	for _, key := range slices.Sorted(maps.Keys(binding.Methods)) {
+		method := binding.Methods[key]
 		sig := signatures[method]
 		if sig == nil {
 			return evidence, fmt.Errorf("generated endpoint has no call to host method %s", method)
 		}
-		var parameters []types.Type
-		if !port && key == "send.bool" {
-			parameters = []types.Type{types.Typ[types.Bool]}
-		} else if port && strings.HasPrefix(key, "send.") {
-			parameters = []types.Type{types.Typ[types.Uint32]}
-		}
-		results := []types.Type{types.Typ[types.Uint64], types.Universe.Lookup("error").Type()}
-		if !port && key == "recv.bool" {
-			results = append([]types.Type{types.Typ[types.Bool]}, results...)
-		} else if port && strings.HasPrefix(key, "recv.") {
-			results = append([]types.Type{types.Typ[types.Uint32]}, results...)
-		}
-		if sig.Variadic() || !tupleMatches(sig.Params(), parameters) || !tupleMatches(sig.Results(), results) {
-			return evidence, fmt.Errorf("method %s has incompatible signature %s for %s", method, sig, key)
+		if want := abi.signature(key); !types.Identical(sig, want) {
+			return evidence, fmt.Errorf("method %s has incompatible signature %s for %s, want %s", method, sig, key, want)
 		}
 		evidence.Methods[key] = types.TypeString(sig, nil)
 	}
-	if err := evidence.recordEmbeds(dir, output, root.EmbedFiles, view); err != nil {
+	if err := evidence.recordEmbeds(dir, outputs, root.EmbedFiles, view); err != nil {
 		return evidence, err
 	}
 	return evidence, nil
 }
 
+func generatedStep(generated *ast.File) (*ast.FuncDecl, error) {
+	if len(generated.Decls) < 2 {
+		return nil, fmt.Errorf("expected generated machine and Step method")
+	}
+	step, ok := generated.Decls[len(generated.Decls)-1].(*ast.FuncDecl)
+	if !ok || step.Recv == nil || step.Name.Name != "Step" {
+		return nil, fmt.Errorf("expected generated Step method")
+	}
+	return step, nil
+}
+
+func hostMethod(node ast.Node) *ast.SelectorExpr {
+	call, ok := node.(*ast.CallExpr)
+	if !ok {
+		return nil
+	}
+	method, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || !ident(method.X, "host") {
+		return nil
+	}
+	return method
+}
+
 // A generic method can have different instances in the host's own code.
 // Only calls in the generated endpoint supply evidence for its bindings.
-func hostCallSignatures(target *ast.File, receiver types.Type, info *types.Info) (map[string]*types.Signature, error) {
+func hostCallSignatures(target *ast.FuncDecl, receiver types.Type, info *types.Info) (map[string]*types.Signature, error) {
 	signatures := make(map[string]*types.Signature)
 	for node := range ast.Preorder(target) {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			continue
-		}
-		method, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || !ident(method.X, "host") {
+		method := hostMethod(node)
+		if method == nil {
 			continue
 		}
 		name := method.Sel.Name
@@ -300,32 +489,93 @@ func hostCallSignatures(target *ast.File, receiver types.Type, info *types.Info)
 	return signatures, nil
 }
 
+type hostOutputs map[string]struct{ role, staged string }
+
+// Go reads overlay backing files from disk without applying the overlay
+// again. Give aliases of an output the same staged file as the output.
+func (outputs hostOutputs) overlay(dir string, view BuildView) map[string]string {
+	build := maps.Clone(view.overlay)
+	for name, file := range outputs {
+		if _, supplied := view.overlay[name]; !supplied {
+			build[name] = file.staged
+		}
+	}
+	for name, backing := range view.overlay {
+		if backing == "" || !strings.HasPrefix(name, dir+string(filepath.Separator)) {
+			continue
+		}
+		// Keep host sources intact for Go's selection and checkInput below.
+		if filepath.Dir(name) == dir && strings.HasSuffix(name, ".go") {
+			continue
+		}
+		entry, err := outputs.resolve(backing)
+		if file, ok := outputs[entry]; err == nil && ok {
+			build[name] = file.staged
+		}
+	}
+	return build
+}
+
+// Resolve links only up to the first output entry. Publication replaces that
+// entry even if it is a symlink. A separate hard link keeps its old contents.
+func (outputs hostOutputs) resolve(path string) (string, error) {
+	var links []string
+	for {
+		entry, err := paths.Entry(path)
+		if err != nil {
+			return "", err
+		}
+		if _, ok := outputs[entry]; ok {
+			return entry, nil
+		}
+		info, err := os.Lstat(entry)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			return entry, err
+		}
+		if slices.Contains(links, entry) {
+			return "", fmt.Errorf("symbolic link cycle at %s", entry)
+		}
+		links = append(links, entry)
+		path, err = os.Readlink(entry)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(path) {
+			dir, _ := filepath.Split(entry)
+			path = dir + path
+		}
+	}
+}
+
+func (outputs hostOutputs) checkInput(path string) error {
+	entry, err := outputs.resolve(path)
+	if err != nil {
+		return err
+	}
+	if _, ok := outputs[entry]; ok {
+		return fmt.Errorf("output %q would overwrite input %q", entry, path)
+	}
+	return nil
+}
+
 // Keep Go's package-relative names even when several names select one file.
-func (e *HostEvidence) recordEmbeds(dir, output string, names []string, view BuildView) error {
+func (e *HostEvidence) recordEmbeds(dir string, outputs hostOutputs, names []string, view BuildView) error {
 	if len(names) == 0 {
 		return nil
 	}
 	e.Embedded = make(map[string]string, len(names))
 	e.EmbeddedOutputs = make(map[string]string)
-	outputs := map[string]string{output: "target", output + ".proof.lean": "certificate", output + ".json": "report"}
 	for _, name := range names {
-		logical := filepath.Join(dir, name)
-		backing := view.Source(logical)
-		if _, generated := outputs[backing]; !generated && backing != logical {
-			// Go follows symlinks in the backing path of an explicit overlay.
-			resolved, err := filepath.EvalSymlinks(backing)
-			if err != nil {
-				return fmt.Errorf("embedded host file %s: %w", name, err)
-			}
-			backing = resolved
+		backing, err := outputs.resolve(view.Source(filepath.Join(dir, name)))
+		if err != nil {
+			return fmt.Errorf("embedded host file %s: %w", name, err)
 		}
-		if role, ok := outputs[backing]; ok {
-			e.EmbeddedOutputs[name] = role
+		if file, ok := outputs[backing]; ok {
+			e.EmbeddedOutputs[name] = file.role
 			continue
 		}
 		digest, ok := e.Sources[name]
 		if !ok {
-			var err error
 			digest, err = fileDigest(backing)
 			if err != nil {
 				return fmt.Errorf("embedded host file %s: %w", name, err)
@@ -347,16 +597,4 @@ func fileDigest(path string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
-}
-
-func tupleMatches(tuple *types.Tuple, want []types.Type) bool {
-	if tuple.Len() != len(want) {
-		return false
-	}
-	for i, t := range want {
-		if !types.Identical(tuple.At(i).Type(), t) {
-			return false
-		}
-	}
-	return true
 }

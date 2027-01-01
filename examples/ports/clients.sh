@@ -14,7 +14,7 @@ work=$root/court
 relay=$root/relay
 mkdir "$work" "$relay"
 koto link -timeout 15m -protocol -max-noncommitting 2 -emit-lean pair.json > "$work/Pair.lean"
-koto target -timeout 15m -o "$work/score.ts" testdata/score.koto
+koto compile -timeout 15m -o "$work/score.ts" testdata/score.koto
 cp "$work/score.ts.proof.lean" "$work/Score.lean"
 cp testdata/score.koto testdata/score-events.json testdata/score-updates.json "$work/"
 koto trace -timeout 15m -events testdata/score-events.json -updates testdata/score-updates.json \
@@ -32,7 +32,7 @@ koto handoff -proof "$work/Joint.lean" testdata/handoff.json > "$work/handoff-re
   koto handoff -proof Pending.lean -monitor "$root/transport/handoff/monitor.go" live.json > live-result.json
 )
 for ext in go ts wasm hpp cs; do
-  koto target -timeout 15m -o "$relay/client.$ext" relay.koto
+  koto compile -timeout 15m -o "$relay/client.$ext" relay.koto
 done
 cp "$relay/client.go.proof.lean" "$work/Relay.lean"
 cp testdata/Boundary.lean testdata/Reports.lean testdata/Lanes.lean \
@@ -96,11 +96,11 @@ cp testdata/Boundary.lean testdata/Reports.lean testdata/Lanes.lean \
 )
 koto ir -timeout 15m -o "$work/court.kir" court.koto
 for ext in go ts wasm hpp cs; do
-  koto target -timeout 15m -o "$work/client.$ext" "$work/court.kir"
+  koto compile -timeout 15m -o "$work/client.$ext" "$work/court.kir"
 done
-koto target -timeout 15m -o "$work/player.hpp" player.koto
+koto compile -timeout 15m -o "$work/player.hpp" player.koto
 for ext in hpp ts; do
-  koto target -timeout 15m -o "$work/verdict.$ext" ../framed/testdata/port/verdict.koto
+  koto compile -timeout 15m -o "$work/verdict.$ext" ../framed/testdata/port/verdict.koto
 done
 cp testdata/compact/* testdata/clients/Check.csproj "$relay/"
 mkdir -p "$root/transport/score"
@@ -108,7 +108,7 @@ cp -R ../lobby/vendor "$root/transport/"
 cp ../lobby/go.mod ../lobby/go.sum ../lobby/transport.go ../lobby/session.go \
   testdata/updates_test.go testdata/handoff_test.go "$root/transport/"
 cp testdata/score/host.go "$root/transport/score/"
-koto target -timeout 15m -o "$root/transport/score/score.go" testdata/score.koto
+koto compile -timeout 15m -o "$root/transport/score/score.go" testdata/score.koto
 cd "$work"
 node updates.mjs --fixtures
 for name in detail silent conflict agree uncertain before discarded overlap0 overlap1 flight0 flight1 flight2 forced sparse clash \

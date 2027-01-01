@@ -1,0 +1,11 @@
+{
+  "package": "framed",
+  "machine": "Round",
+  "host": "RoundHost",
+  "methods": {
+    "send.bool": "SendBool",
+    "recv.bool": "ReceiveBool",
+    "close": "CloseOutput",
+    "release.banner": "ReleaseBanner"
+  }
+}

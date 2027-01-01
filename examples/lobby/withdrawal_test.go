@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"code.hybscloud.com/cove"
+	"code.hybscloud.com/cove/step"
 	"code.hybscloud.com/iox"
 	"code.hybscloud.com/kont"
 	"code.hybscloud.com/koto/examples/lobby/wire"
@@ -31,7 +31,7 @@ type withdrawalRun struct {
 type withdrawalTable struct {
 	program
 	ballot  kont.Cont[kont.Resumed, bool]
-	pending cove.SuspensionView[struct{}, bool]
+	pending step.View[struct{}, bool]
 	run     *withdrawalRun
 }
 
@@ -53,7 +53,7 @@ func (r *withdrawalRun) source(revised bool) kont.Cont[kont.Resumed, bool] {
 }
 
 func (r *withdrawalTable) issue() error {
-	_, view := cove.StepWith(struct{}{}, r.ballot)
+	_, view := step.Start(struct{}{}, r.ballot)
 	if view.Suspension == nil {
 		return fmt.Errorf("expected a pending ballot")
 	}
@@ -81,7 +81,7 @@ func (r *withdrawalTable) install(vote bool) error {
 	var outcome string
 	switch next.Op().(type) {
 	case kont.Throw[withdrawal]:
-		next.Extract().Discard()
+		next.Suspension.Discard()
 		outcome = "withdrawn"
 	case kont.Ask[bool]:
 		value, done, err := takt.AdvanceSuspension(ballotAnswer{true, reply}, next)
@@ -95,14 +95,14 @@ func (r *withdrawalTable) install(vote bool) error {
 	default:
 		return fmt.Errorf("unexpected ballot request %T", next.Op())
 	}
-	if _, _, again := next.Extract().TryResume(reply); again {
+	if _, _, again := next.Suspension.TryResume(reply); again {
 		return fmt.Errorf("spent ballot request resumed twice")
 	}
 	index := 2*group + int(ordinal%2)
 	if want := r.run.reference[index]; outcome != want {
 		return fmt.Errorf("vote %t, review %t produced %s, want %s", vote, reply, outcome, want)
 	}
-	r.pending = cove.SuspensionView[struct{}, bool]{}
+	r.pending = step.View[struct{}, bool]{}
 	return nil
 }
 

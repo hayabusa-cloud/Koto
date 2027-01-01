@@ -15,6 +15,8 @@ These are the labels compiled from the three referee images. With postponement a
 
 The [progress test](role-branches.md) reasons about different cuts of one linked execution whose participant words are fixed. Here even the values of the committed messages vary. Two rooms can have identical progress at every participant and require opposite installation decisions.
 
+[When silence is enough](#when-is-silence-enough) · [Repeated changes](#repeated-changes) · [Queue changes](#which-queue-changes-depend-on-the-votes) · [Report contract](#the-report-contract) · [Changing partners](#generating-code-and-changing-partners) · [Installing the decision](#installing-the-decision)
+
 ## Which votes can reach the referee?
 
 Suppose the last table has one invitation for two players. Either player can attend. They cannot both attend, so their table will vote no. In this room postponement always preserves the result. Treating the two choices independently would invent a unanimous round and force the host to ask for information it already has.

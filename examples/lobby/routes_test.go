@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"code.hybscloud.com/cove"
+	"code.hybscloud.com/cove/step"
 	"code.hybscloud.com/kont"
 	"code.hybscloud.com/koto/examples/lobby/wire"
 	"code.hybscloud.com/sess"
@@ -106,7 +106,8 @@ func installRoute(reader *sess.Endpoint, pending *kont.Suspension[bool], q int, 
 	if !valid {
 		return report, result, fmt.Errorf("unknown ballot receipt %d", code)
 	}
-	view, allow := cove.CheckSuspension(report, pending, func(r routeReport) bool { return r.allows(q) })
+	view := step.Observe(report, pending)
+	allow := view.PendingIf(func(r routeReport) bool { return r.allows(q) })
 	if allow {
 		view.Discard()
 		result.dropped = true

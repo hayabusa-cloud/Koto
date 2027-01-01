@@ -33,6 +33,10 @@ type sessionDispatcher interface {
 	DispatchSession(ctx *sessionContext) (kont.Resumed, error)
 }
 
+// On a failed queue attempt, the otherwise unused reply carries queueWait.
+// Only the peer can enable a retry. ErrWouldBlock alone does not imply this.
+type queueWait struct{}
+
 // sessionHandler implements kont.Handler for session effects.
 // Waits on iox.ErrWouldBlock, converting non-blocking dispatch
 // into blocking evaluation for Exec/ExecExpr.
@@ -84,7 +88,7 @@ type Endpoint struct {
 	serial Serial
 }
 
-// Serial returns the serial number assigned to this endpoint's session.
+// Serial returns the session's sequence number, which can repeat after wraparound.
 func (ep *Endpoint) Serial() Serial {
 	return ep.serial
 }

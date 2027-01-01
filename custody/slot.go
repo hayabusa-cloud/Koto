@@ -63,11 +63,44 @@ func (c Claim[T]) Delegate(to uint32) (Transfer[T], bool) {
 
 func (t Transfer[T]) Accept(at uint32) (Claim[T], bool) {
 	c := t.claim
-	if !c.is(transit) || c.cell.owner != at {
+	if !t.ready(at) {
 		return Claim[T]{}, false
 	}
 	c.cell.state = active
 	return c, true
+}
+
+func (t Transfer[T]) ready(at uint32) bool {
+	return t.claim.is(transit) && t.claim.cell.owner == at
+}
+
+// CanTakeAll reports whether the recipient can consume the whole batch.
+// It reserves nothing. All cells must belong to the same serialized owner.
+func CanTakeAll[T any](at uint32, batch []Transfer[T]) bool {
+	for i, t := range batch {
+		if !t.ready(at) {
+			return false
+		}
+		for _, earlier := range batch[:i] {
+			if earlier.claim.cell == t.claim.cell {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// TakeAll moves the values into dst in order and frees the source cells.
+// The serialized owner must supply separate destination storage of the same
+// length. On failure every transfer and destination value is unchanged.
+func TakeAll[T any](at uint32, batch []Transfer[T], dst []T) bool {
+	if len(dst) != len(batch) || !CanTakeAll(at, batch) {
+		return false
+	}
+	for i, t := range batch {
+		dst[i] = t.claim.cell.take()
+	}
+	return true
 }
 
 // Borrow grants one physical user exclusive access. Stop using the returned
@@ -97,7 +130,12 @@ func (c Claim[T]) Release() (T, bool) {
 	if !c.is(active) {
 		return zero, false
 	}
-	value := c.cell.value
-	c.cell.value, c.cell.state = zero, free
-	return value, true
+	return c.cell.take(), true
+}
+
+func (s *Slot[T]) take() T {
+	var zero T
+	value := s.value
+	s.value, s.state = zero, free
+	return value
 }

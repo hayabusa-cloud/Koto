@@ -1,0 +1,8 @@
+{
+  "format": "koto/role-calls/1",
+  "traces": {
+    "referee": "referee.json",
+    "striker": "striker.json",
+    "keeper": "keeper.json"
+  }
+}

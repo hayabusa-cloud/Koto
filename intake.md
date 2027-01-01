@@ -18,7 +18,7 @@ The agent can keep the generated clients out of its prompt. The tools still use 
 
 1. **Check the edit.** Run `koto check -json gate.koto`. Inspect the [result type and remaining obligations](tooling.md#reading-a-check-report). A local error can usually be addressed in this file.
 2. **Test the rule.** Export the changed graph and run `koto link` for each lineup. Compare both replies and all three return values with the expected result. If a row fails, give the agent that lineup, its expected result and the reported messages.
-3. **Build the affected code.** Generate the new gate with `koto target`. Check the saved output with `-check` and exercise it with the clients. For an endpoint bound to Go methods, use [`koto compile` and `koto verify`](compiler.md#compilation-and-verification).
+3. **Build the affected code.** Generate the gate with `koto compile`. Recheck the saved output with `koto check -target` and exercise it with the clients. For a [Go host](compiler.md#compilation-and-verification), use the same binding and package for both commands.
 
 Expand the scope when an assumption changes. For example, a client that predicts whether the gate will open also implements the rule. Include its prediction in the tests. If a change affects who can release a buffer, follow the operation into the host.
 
@@ -51,7 +51,14 @@ done
 | 9 | `false` | `true` | `false` | The final completion ended the loan. The endpoint still owns the buffer. |
 | 10 | `false` | `true` | `true` | The host committed the release and the endpoint returned `false`. |
 
-At event 9 the endpoint **can** release the buffer. At event 10 it **has** released it. To test that distinction, change the last completion’s `"more": false` to `"more": true` in `"$out/10.json"` and rerun `koto trace -events "$out/10.json" "$echo_dir/echo.kir"`. The checker rejects the release at event 10 because request 7 is still live. [Trace assumptions](realization/execution.md#acceptance-and-output) · [Go host and compiler](examples/branching/README.md)
+At event 9 the endpoint **can** release the buffer. At event 10 it **has** released it. Try changing only the ninth event so that the runtime expects another completion. The following trace should fail at event 10.
+
+```sh
+jq '.events[8].more = true' "$out/10.json" > "$out/live.json"
+koto trace -events "$out/live.json" "$echo_dir/echo.kir"
+```
+
+Koto rejects `release "payload"` because request 7 is still live. The program is unchanged. The difference is the evidence the host supplied for the release. [Trace assumptions](realization/execution.md#acceptance-and-output) · [Go host and compiler](examples/branching/README.md)
 
 ## Identify the Model
 

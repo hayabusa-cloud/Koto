@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
+
+	"code.hybscloud.com/koto/internal/jsoninput"
 )
 
 type pureKind string
@@ -72,12 +75,6 @@ func writePure(b *strings.Builder, node any, kind pureKind) error {
 	return fmt.Errorf("expected a pure %s constructor or variable", kind)
 }
 
-// PureCertificate produces a replayable proof against the original bytes.
-// The renderer can obtain the erased expression only from a successful probe.
-func PureCertificate(input []byte, fuel uint64) (string, error) {
-	return SpecializationCertificate(input, fuel, false)
-}
-
 // SpecializationCertificate checks a closed utility or an open role body.
 // A prefix query observes the role body's current requests at the given fuel.
 func SpecializationCertificate(input []byte, fuel uint64, prefixOnly bool) (string, error) {
@@ -91,6 +88,40 @@ func SpecializationCertificate(input []byte, fuel uint64, prefixOnly bool) (stri
 // ProfileCertificate measures obtaining a pure callback and invoking it once.
 func ProfileCertificate(input []byte, fuel uint64) (string, error) {
 	return utilityCertificate(input, fuel, utilityRequest{mode: profileOutput})
+}
+
+// BudgetCertificate leaves binder selection, type checking and the universal
+// input test to Lean. A failed budget still yields a checked report.
+func BudgetCertificate(input []byte, fuel uint64) (string, error) {
+	row, err := readUtility(input)
+	if err != nil {
+		return "", err
+	}
+	if len(row) != 2 || row[0] != "koto/pure/1" {
+		return "", fmt.Errorf("-budget requires a koto/pure/1 utility")
+	}
+	var b strings.Builder
+	b.WriteString(`import Proof.BudgetImage
+open Koto.RecursiveFunctions.CallbackBudget
+namespace Koto.BudgetCertificate
+def program : RecursiveFunctions.Usage.Source := `)
+	if err := writePure(&b, row[1], pureTerm); err != nil {
+		return "", err
+	}
+	fmt.Fprintf(&b, "\ndef fuel : Nat := %d\n", fuel)
+	b.WriteString(`theorem admitted : valid program = true := by
+  first | decide +kernel | fail "expected a closed pure utility that passes the type and ownership checks"
+theorem meaning : Meaning (expose program []) fuel (result (expose program []) fuel) :=
+  certified program fuel admitted
+theorem implementation : WorkerClaim (expose program []) fuel := worker program fuel admitted
+#print axioms meaning
+#print axioms implementation
+end Koto.BudgetCertificate
+open Koto.BudgetCertificate
+def main (args : List String) : IO UInt32 := render `)
+	WriteSourceBytes(&b, string(input))
+	b.WriteString(" program fuel admitted args\n")
+	return b.String(), nil
 }
 
 // CycleCertificate derives all finite requests of a recurring role body.
@@ -153,18 +184,23 @@ func UtilityBindingCertificate(input, wasm []byte, fuel uint64, block string) (s
 	return utilityCertificate(input, fuel, utilityRequest{mode: bindingOutput, block: block, wasm: wasm})
 }
 
-// IsUtilityImage reads the format tag. Admission still checks the whole document.
-func IsUtilityImage(input []byte) bool {
-	dec := json.NewDecoder(bytes.NewReader(input))
-	open, err := dec.Token()
-	if err != nil || open != json.Delim('[') {
+// IsUtilityImage recognizes the two utility formats before admission.
+func IsUtilityImage(path string, input []byte) bool {
+	if !isImage(path, input) {
 		return false
 	}
-	tag, err := dec.Token()
-	return err == nil && (tag == "koto/roles/1" || tag == "koto/pure/1")
+	tag, _ := imageHeader(input)
+	return tag == "koto/roles/1" || tag == "koto/pure/1"
 }
 
 func readUtility(input []byte) ([]any, error) {
+	// UseNumber preserves variable and site indices, but the decoder replaces
+	// invalid UTF-8 and unpaired escapes with U+FFFD, a valid callback name.
+	if !utf8.Valid(input) || bytes.Contains(input, []byte(`\u`)) {
+		if err := jsoninput.Check(bytes.NewReader(input)); err != nil {
+			return nil, fmt.Errorf("read pure IR: %w", err)
+		}
+	}
 	dec := json.NewDecoder(bytes.NewReader(input))
 	dec.UseNumber()
 	var row []any
@@ -219,7 +255,7 @@ func utilityCertificate(input []byte, fuel uint64, req utilityRequest) (string, 
 		return "", err
 	}
 	fmt.Fprintf(&b, "\ndef fuel : Nat := %d\n", fuel)
-	b.WriteString("theorem admitted : (specialization program fuel).isSome = true := by decide +kernel\n")
+	b.WriteString(pureAdmission)
 	b.WriteString("theorem meaning : Specialized program ((specialization program fuel).get admitted) := checked_result program fuel admitted\n#print axioms meaning\n")
 	if mode == profileOutput {
 		b.WriteString("theorem costs : Charges program.raw (callProfile program fuel admitted) := checked_profile program fuel admitted\n#print axioms costs\n")
@@ -340,7 +376,7 @@ func roleCertificate(input []byte, bindings, body any, fuel uint64, req utilityR
 		renderer, arguments = "Cycle.render", " names program schedule meaning args\n"
 	} else {
 		fmt.Fprintf(&b, "def prefixOnly : Bool := %t\n", mode == prefixOutput)
-		b.WriteString("theorem accepted : admitted names program fuel prefixOnly = true := by decide +kernel\n")
+		b.WriteString(roleAdmission)
 		b.WriteString("theorem meaning : Contract names program fuel prefixOnly := checked accepted\n#print axioms meaning\n")
 	}
 	if mode == nativeOutput || mode == bindingOutput {
@@ -363,6 +399,31 @@ func roleCertificate(input []byte, bindings, body any, fuel uint64, req utilityR
 	b.WriteString(arguments)
 	return b.String(), nil
 }
+
+// Only a failed admission needs a separate check of the interface. The
+// diagnostic branches cannot establish admission or authorize a result.
+const pureAdmission = `theorem admitted : (specialization program fuel).isSome = true := by
+  first
+  | decide +kernel
+  | first
+    | have valid : (do
+        let d ← program.elaborate []
+        let p ← d.atType scheme
+        pure (check emptyScope p.val) : Option Bool) = some true := by decide +kernel
+    | fail "expected a closed utility of type forall a. a -> a that passes the ownership check"
+    clear valid
+    fail "the utility did not return its input within the step allowance"
+`
+
+const roleAdmission = `theorem accepted : admitted names program fuel prefixOnly = true := by
+  first
+  | decide +kernel
+  | first
+    | have valid : (elaborate names.length program).isSome = true := by decide +kernel
+    | fail "the role body does not check at its declared interface"
+    clear valid
+    fail "the role body did not return within the step allowance"
+`
 
 const roleTyping = `theorem typed : (elaborate names.length program).isSome = true := by
   first | decide +kernel | fail "the role body does not check at its declared interface"

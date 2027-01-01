@@ -1,5 +1,5 @@
 import Proof.PortDirect
-import Lean.Data.Json
+import Proof.ReplayJSON
 
 namespace Koto.Port
 open Sequence (Resource)
@@ -14,7 +14,7 @@ structure Input where
 /-- Resolve peers in manifest order, independently of the schedule. -/
 def resolve (data : ByteArray) (inputs : List Input) : Except String (List (List Nat)) := do
   let some text := String.fromUTF8? data | throw "invalid UTF-8 in protocol manifest"
-  let root ← Lean.Json.parse text
+  let root ← ReplayJSON.parseRecords text
   unless (← root.getObjValAs? String "format") = "koto/link/1" do throw "expected koto/link/1"
   let rows := (← (← root.getObjVal? "roles").getArr?).toList
   let names := inputs.map Input.name
@@ -39,8 +39,7 @@ def replay (expected : ByteArray) (inputs : List Input) (declared : List (List N
   unless (← IO.ofExcept (resolve actual inputs)) = declared do
     throw <| IO.userError "declared peers differ from the manifest"
   for input in inputs do
-    let source := System.FilePath.mk input.source
-    let source := if source.isAbsolute then source else (path.parent.getD ".") / source
+    let source := ReplayJSON.inputPath path input.source
     unless (← IO.FS.readBinFile source) == input.bytes do
       throw <| IO.userError s!"protocol input bytes differ at {source}"
 

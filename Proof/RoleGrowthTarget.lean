@@ -1,3 +1,4 @@
+import Proof.Artifact
 import Proof.RoleGrowthWasm
 
 /-! A single import table serves both pieces of a round, even if
@@ -49,7 +50,7 @@ def renderRound (original : ByteArray) (names : List String) (s : Source) (p : G
   let [input,output] := args | throw <| IO.userError "supply the source and output paths"
   checkSource input original names s
   let bytes ← IO.ofExcept (native ((System.FilePath.mk output).extension.getD "") (bind names p))
-  IO.FS.writeBinFile output bytes
+  Koto.Artifact.writeBytes output bytes
   return 0
 
 theorem read_native {g : Growth α} (image : native "wasm" g = .ok bytes) :
