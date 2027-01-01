@@ -390,6 +390,54 @@ func TestHostBuildInputs(t *testing.T) {
 	})
 }
 
+func TestHostOverlayInDependency(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-overlay=overlay.json")
+	root := t.TempDir()
+	dir := filepath.Join(root, "room")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// The room and its replay dependency share one machine through the
+	// overlay. Only the room's host can send a Boolean.
+	const host = "type Host struct{}\nfunc (*Host) Close() (uint64,error) { return 0,nil }\n"
+	for name, data := range map[string]string{
+		"go.mod":            "module test.local/replay\ngo 1.27\n",
+		"host.go":           "package host\n" + host,
+		"room/host.go":      "package host\nimport _ \"test.local/replay\"\n" + host + "func (*Host) SendBool(bool) (uint64,error) { return 1,nil }\n",
+		"room/overlay.json": `{"Replace":{"../machine.go":"machine.go"}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := filepath.Join(dir, "machine.go")
+	for _, tc := range []struct {
+		source string
+		pass   bool
+	}{
+		{"session end; close; return ();", true},
+		{"session !Bool.end; send true; close; return ();", false},
+	} {
+		p := program(t, tc.source)
+		b := binding(t, p)
+		code, err := gogen.GenerateDirect(p, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, checkErr := gogen.CheckHost(t.Context(), dir, target, code, b)
+		if err := os.WriteFile(target, code, 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(t.Context(), "go", "build", ".")
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if (checkErr == nil) != tc.pass || (err == nil) != tc.pass {
+			t.Errorf("%s: want accepted=%t, CheckHost: %v, go build: %v\n%s", tc.source, tc.pass, checkErr, err, out)
+		}
+	}
+}
+
 func TestHostOverlayCorrespondence(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	dir := t.TempDir()

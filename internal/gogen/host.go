@@ -511,8 +511,8 @@ func hostCallSignatures(target *ast.FuncDecl, receiver types.Type, info *types.I
 
 type hostOutputs map[string]struct{ role, staged string }
 
-// Go reads overlay backing files from disk without applying the overlay
-// again. Give aliases of an output the same staged file as the output.
+// Go reads overlay backing files directly. Give dependencies the staged
+// outputs wherever their overlay entries refer to those files.
 func (outputs hostOutputs) overlay(dir string, view BuildView) map[string]string {
 	build := maps.Clone(view.overlay)
 	for name, file := range outputs {
@@ -521,7 +521,7 @@ func (outputs hostOutputs) overlay(dir string, view BuildView) map[string]string
 		}
 	}
 	for name, backing := range view.overlay {
-		if backing == "" || !strings.HasPrefix(name, dir+string(filepath.Separator)) {
+		if backing == "" {
 			continue
 		}
 		// Keep host sources intact for Go's selection and checkInput below.
