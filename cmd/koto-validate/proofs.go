@@ -22,7 +22,7 @@ func checkProofExamples(root string) error {
 		"service-check", "cut-check", "overlap-check", "moving-check", "convoy-check", "ebb-check",
 		"ripple-check", "weir-check", "tack-check", "mast-check", "furl-check", "helm-check",
 		"keel-check", "lookout-check", "prism-check", "mosaic-check", "pilot-check", "braid-check",
-		"shuttle-check", "facet-check", "facet-run", "sounding-check", "sounding-limits", "sextant-check", "sextant-partial", "telltale-check", "weft-check", "loom-check", "grove-check", "ridge-check",
+		"shuttle-check", "facet-check", "facet-run", "sounding-check", "sounding-limits", "sextant-check", "sextant-partial", "telltale-check", "weft-check", "loom-check", "grove-check", "ridge-check", "cairn-check", "belfry-check", "tern-check", "skiff-check",
 		"port-support", "optional-reports", "participation", "resize-equivalence", "exchange-support", "replanning",
 	} {
 		path := "examples/" + name + ".lean"

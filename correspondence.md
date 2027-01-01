@@ -32,6 +32,10 @@ The models below state what Koto proves about source terms, endpoints and host o
 | Which future readers can use one bounded code? | [Finite tests and open substitution](realization/loom.md) |
 | Can a branch choose its own return code? | [Two-pass composition and substitution](realization/grove.md) |
 | Which reports must the compiler retain for future requests? | [Bounded reporting and later constraints](realization/ridge.md) |
+| Which observations and published bits survive replacement? | [Open networks and relay synthesis](realization/cairn.md) |
+| Which resources suffice across independently changing views? | [Local observations and orders](realization/belfry.md) |
+| Which independent changes can be combined? | [Choosing installation groups](realization/tern.md) |
+| When can a local change finish after linking? | [Live changes](realization/skiff.md) |
 | What must a reader learn about an installation? | [Exact local reads and version information](realization/keel.md) |
 | Can a new return program use the reports already collected? | [Reply capacity and collective stalls](realization/mast.md) |
 | When can a new owner recover the promised result from the action alone? | [Receipt sets and handoff symbols](realization/service-handoff.md#keeping-the-promised-receipt) |

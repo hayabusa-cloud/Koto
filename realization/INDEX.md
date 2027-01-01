@@ -32,6 +32,14 @@ Start with the [compiler](../compiler.md) to generate code, or the [execution gu
 
 [Which reports must remain available?](ridge.md) derives the least family of bounded reporting schemes for later distinction tests, with finite refutations of impossibility.
 
+[What can a replacement still observe?](cairn.md) characterizes open networks on fixed histories and derives when a replacement can honor bits already published.
+
+[Which observations or orders are necessary?](belfry.md) characterizes the resources needed for a shared bit across independently changing views.
+
+[Choosing installation groups](tern.md) characterizes safe mixtures, the limits of testing a bounded number of versions and the effect of synthesizing local answers.
+
+[Live changes after linking](skiff.md) derives prerequisites, atomic switches and the notices needed by a worker. It gives an exact test for replacing a component under client dependencies.
+
 [Page guards](page-guards.md) explains when placement can change the next request and how to complete a policy on unused observations.
 
 [Service handoff](service-handoff.md) derives a deadline from local paths and bounds the size of a context that can distinguish two implementations.
