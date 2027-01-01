@@ -23,7 +23,7 @@ func checkProofExamples(root string) error {
 		"ripple-check", "weir-check", "tack-check", "mast-check", "furl-check", "helm-check",
 		"keel-check", "lookout-check", "prism-check", "mosaic-check", "pilot-check", "braid-check",
 		"shuttle-check", "facet-check", "facet-run", "sounding-check", "sounding-limits", "sextant-check", "sextant-partial", "telltale-check", "weft-check", "loom-check", "grove-check", "ridge-check", "cairn-check", "belfry-check", "tern-check", "skiff-check",
-		"port-support", "optional-reports", "participation", "resize-equivalence", "exchange-support", "replanning",
+		"pennon-check", "port-support", "optional-reports", "participation", "resize-equivalence", "exchange-support", "replanning",
 	} {
 		path := "examples/" + name + ".lean"
 		if _, err := os.Stat(filepath.Join(root, path)); err != nil {

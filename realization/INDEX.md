@@ -40,6 +40,8 @@ Start with the [compiler](../compiler.md) to generate code, or the [execution gu
 
 [Live changes after linking](skiff.md) derives prerequisites, atomic switches and the notices needed by a worker. It gives an exact test for replacing a component under client dependencies.
 
+[Eliminating hidden workers](pennon.md) gives the exact worst-case number of fresh words required to preserve public changes when readiness admits alternatives.
+
 [Page guards](page-guards.md) explains when placement can change the next request and how to complete a policy on unused observations.
 
 [Service handoff](service-handoff.md) derives a deadline from local paths and bounds the size of a context that can distinguish two implementations.

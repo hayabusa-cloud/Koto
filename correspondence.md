@@ -36,6 +36,7 @@ The models below state what Koto proves about source terms, endpoints and host o
 | Which resources suffice across independently changing views? | [Local observations and orders](realization/belfry.md) |
 | Which independent changes can be combined? | [Choosing installation groups](realization/tern.md) |
 | When can a local change finish after linking? | [Live changes](realization/skiff.md) |
+| Can a sender wait for either of two readers? | [Alternative witnesses and hidden workers](realization/pennon.md) |
 | What must a reader learn about an installation? | [Exact local reads and version information](realization/keel.md) |
 | Can a new return program use the reports already collected? | [Reply capacity and collective stalls](realization/mast.md) |
 | When can a new owner recover the promised result from the action alone? | [Receipt sets and handoff symbols](realization/service-handoff.md#keeping-the-promised-receipt) |
