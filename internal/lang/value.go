@@ -3,7 +3,10 @@
 
 package lang
 
-import "fmt"
+import (
+	"fmt"
+	"text/scanner"
+)
 
 // ownedType reserves a lexical name whose value can only be moved or released.
 const ownedType Type = "resource"
@@ -76,15 +79,32 @@ func (p *parser) unary() Value {
 	return p.atom()
 }
 
-func (v Value) typeOf(env map[string]Type) (Type, error) {
+func (v Value) position(fallback scanner.Position) scanner.Position {
+	if v.namePos != nil {
+		return *v.namePos
+	}
+	return fallback
+}
+
+// Keep the failing operand when a Boolean expression is expanded or reordered.
+type valueProblem struct {
+	operand Value
+	cause   error
+}
+
+func (p *valueProblem) at(pos scanner.Position) error {
+	return fmt.Errorf("%s: %w", p.operand.position(pos), p.cause)
+}
+
+func (v Value) typeOf(env map[string]Type) (Type, *valueProblem) {
 	if c := v.choice; c != nil {
 		for _, operand := range [...]Value{c.test, c.yes, c.no} {
-			ty, err := operand.typeOf(env)
-			if err != nil {
-				return "", err
+			ty, problem := operand.typeOf(env)
+			if problem != nil {
+				return "", problem
 			}
 			if ty != Bool {
-				return "", fmt.Errorf("Boolean operator requires Bool, found %s", ty)
+				return "", &valueProblem{operand, fmt.Errorf("Boolean operator requires Bool, found %s", ty)}
 			}
 		}
 		return Bool, nil
@@ -94,10 +114,10 @@ func (v Value) typeOf(env map[string]Type) (Type, error) {
 	}
 	ty, ok := env[v.Name]
 	if !ok {
-		return "", fmt.Errorf("unbound value %q", v.Name)
+		return "", &valueProblem{v, fmt.Errorf("unbound value %q", v.Name)}
 	}
 	if ty == ownedType {
-		return "", fmt.Errorf("owned resource %q requires a move or release", v.Name)
+		return "", &valueProblem{v, fmt.Errorf("owned resource %q requires a move or release", v.Name)}
 	}
 	return ty, nil
 }

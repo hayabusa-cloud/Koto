@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,6 +47,42 @@ func TestCheckedOutputFailure(t *testing.T) {
 	check := proofCommand(t, binary, "relocate", "-check", "-pc", "0", "-o", cert, source, source)
 	if output, err := check.CombinedOutput(); err != nil {
 		t.Fatalf("replay after failed report: %v\n%s", err, output)
+	}
+}
+
+func TestInvalidRequestsPreserveStdin(t *testing.T) {
+	binary := buildCLI(t)
+	t.Setenv("PATH", t.TempDir())
+	host := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "player.go")
+	for _, tc := range []struct {
+		want string
+		args []string
+	}{
+		{"directly inside the host package", []string{"compile", "-host", host, "-binding", "host.json", "-o", outside, "-"}},
+		{"directly inside the host package", []string{"check", "-host", host, "-binding", "host.json", "-target", outside, "-"}},
+		{"new.json", []string{"relocate", "-o", "resume.json", "-", "new.json"}},
+		{"step.json", []string{"relocate", "-via", "step.json", "-o", "resume.json", "-", "new.kir"}},
+		{"-next-issuer requires -issuer", []string{"trace", "-events", "missing.json", "-next-issuer", "next.go", "-"}},
+		{"-updates", []string{"trace", "-events", "missing.json", "-updates", "update.json", "-edit", "body.koto", "-"}},
+		{"-updates", []string{"trace", "-events", "missing.json", "-updates", "update.json", "-issuer", "old.go", "-"}},
+		{"-max-silent", []string{"compile", "-max-silent", "0", "-block", "round", "-o", "round.ts", "-"}},
+		{"utility", []string{"check", "-against", "old.koto", "-block", "resume", "-routes", "-", "-target", "table.ts", "missing.kir"}},
+	} {
+		// A real descriptor shares its offset with the child. A string reader
+		// would let os/exec copy the whole program into a pipe before parsing.
+		in, err := os.Open("../../examples/penalty-kick/referee.koto")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(t.Context(), binary, tc.args...)
+		cmd.Stdin = in
+		out, err := cmd.CombinedOutput()
+		offset, seekErr := in.Seek(0, io.SeekCurrent)
+		in.Close()
+		if err == nil || !bytes.Contains(out, []byte(tc.want)) || seekErr != nil || offset != 0 {
+			t.Errorf("%v: read %d bytes (%v), want %q before reading: %v\n%s", tc.args, offset, seekErr, tc.want, err, out)
+		}
 	}
 }
 
@@ -109,6 +146,19 @@ func TestToolingWithoutToolchains(t *testing.T) {
 		reject("unknown command", name)
 	}
 	reject("flag provided but not defined", "compile", "-check", "-o", "out.ts", "role.koto")
+	// Resolve the output before reading source, a companion or a manifest.
+	reject("check -target expects a generated file", "check", "-target", "ts", "-")
+	reject("use -o", "compile", "-target", "client.ts", "missing.koto")
+	reject(".hpp", "compile", "-o", "client.cpp", "missing.koto")
+	reject(".hpp", "link", "-protocol", "-role", "player", "-o", "player.cpp", "missing.json")
+	reject(".hpp", "link", "-protocol", "-role", "player", "-check", "-o", "player.cpp", "missing.json")
+	reject("non-test Go file", "compile", "-binding", "host.json", "-host", ".", "-o", "gate.ts", "missing.koto")
+	reject("non-test Go file", "check", "-binding", "host.json", "-host", ".", "-target", "gate_test.go", "missing.koto")
+	// Only a utility binding can produce or replay a JSON target.
+	reject("target output requires", "compile", "-block", "resume", "-routes", "missing.json", "-o", "table.json", "-")
+	reject("target output requires", "check", "-target", "table.json", "missing.kir")
+	reject("missing.kir", "compile", "-bind", "x.wasm", "-o", "table.json", "missing.kir")
+	reject("missing.kir", "check", "-bind", "x.wasm", "-target", "table.json", "missing.kir")
 	reject("requires -target", "check", "-block", "resume", "role.kir")
 	reject("without -fuel", "compile", "-block", "round", "-fuel", "4", "-o", "out.ts", "role.kir")
 	reject("require a utility image", "compile", "-fuel", "64", "-o", "out.ts", "../../examples/branching/echo.kir")
@@ -197,6 +247,9 @@ func TestToolingWithoutToolchains(t *testing.T) {
 	reject("-o requires a nonempty path", "compile", "-block", "stem", "-o=", "-")
 	reject("-bind requires", "compile", "-bind=", "-o", "client.ts", "utility.kir")
 	reject("-layout requires", "refine", "-layout=", "-o", "proof.lean", "iox", "source.go")
+	reject("issuer refinement requires -layout", "refine", "-o", "proof.lean", "issuer", "missing.go")
+	reject("-layout applies to issuer", "refine", "-layout", "ranges.json", "-o", "proof.lean", "iox", "missing.go")
+	reject("expected a Go source file", "refine", "-layout", "ranges.json", "-o", "proof.lean", "issuer", "missing.go", "revised.koto")
 	// Zero forbids retries. A link mode that cannot check that limit must refuse it.
 	reject("-max-noncommitting requires -protocol", "link", "-max-noncommitting=0", "room.json")
 	reject("-max-noncommitting requires -protocol", "link", "-repeat", "-fifo", "-calls", "cut.json", "-max-noncommitting", "0", "series.json")

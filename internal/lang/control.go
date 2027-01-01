@@ -129,6 +129,7 @@ func (env locals) check(v *Value, want *scalar, pos scanner.Position) error {
 	if v.Name == "" {
 		return (&scalar{kind: v.Type}).unify(want, pos)
 	}
+	pos = v.position(pos)
 	b, ok := env[v.Name]
 	if !ok {
 		return fmt.Errorf("%s: unbound value %q", pos, v.Name)

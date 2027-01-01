@@ -20,10 +20,11 @@ const (
 )
 
 type Value struct {
-	Type   Type
-	Bool   bool
-	Name   string `json:",omitempty"`
-	choice *boolChoice
+	Type    Type
+	Bool    bool
+	Name    string            `json:",omitempty"`
+	namePos *scanner.Position // Only authored references have a location.
+	choice  *boolChoice
 }
 
 type Resource struct {
@@ -346,7 +347,7 @@ func (p *parser) atom() Value {
 		// Resource declarations accept keyword names, such as "session".
 		_, resource := p.names[p.text]
 		if p.tok == scanner.Ident && (resource || !reserved(p.text)) {
-			v := Value{Name: p.text}
+			v := Value{Name: p.text, namePos: new(p.s.Position)}
 			p.next()
 			return v
 		}

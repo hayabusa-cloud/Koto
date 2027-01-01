@@ -82,6 +82,9 @@ Flags:`, usage))
 	paths = append(paths, flags.Arg(1))
 	stdin := false
 	for _, path := range paths {
+		if ext := filepath.Ext(path); path != "-" && ext != ".kir" && ext != ".koto" {
+			return fmt.Errorf("expected a .koto source, .kir image, or '-', got %s", path)
+		}
 		if path == "-" {
 			if stdin {
 				return fmt.Errorf("only one endpoint can come from stdin")
@@ -93,9 +96,6 @@ Flags:`, usage))
 	roles := make([]*lang.Role, len(paths))
 	data := make([][]byte, len(paths))
 	for i, path := range paths {
-		if ext := filepath.Ext(path); path != "-" && ext != ".kir" && ext != ".koto" {
-			return fmt.Errorf("expected a .koto source, .kir image, or '-', got %s", path)
-		}
 		src, err := readInput(path)
 		if err != nil {
 			return err

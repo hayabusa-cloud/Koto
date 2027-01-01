@@ -24,6 +24,16 @@ func FormatParts(t *testing.T, source []byte) ([]byte, string) {
 	return outer, p.goHost.Declarations
 }
 
+// ClearNamePositions ignores only the token locations changed by formatting.
+func (v *Value) ClearNamePositions() {
+	v.namePos = nil
+	if c := v.choice; c != nil {
+		c.test.ClearNamePositions()
+		c.yes.ClearNamePositions()
+		c.no.ClearNamePositions()
+	}
+}
+
 func TestHostBlock(t *testing.T) {
 	const raw = "`first\n } // {\nlast`"
 	const block = `go /* local */ {

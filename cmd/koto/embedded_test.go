@@ -84,6 +84,21 @@ go {import("strings";"fmt");type Host struct{missing int}
 }`)
 	check("player.koto", `player.koto:3:12: "strings"`, `player.koto:3:22: "fmt"`,
 		"player.koto:4:44: undefined: missing")
+	// The first two literals have the same spelling after formatting.
+	const numbers = `session end;
+close; return ();
+go { type Host struct{}
+  const a uint8 = 0X100
+  const b uint8 = 0x100
+  const c uint8 = 1E4
+  const d uint8 = 00012i
+  func (*Host) Close() (uint64, error) { return 0, nil }
+}`
+	write("player.koto", numbers)
+	write("player.kir", string(lang.EncodeImage(numbers, e.Graph(tree))))
+	check("player.koto", "player.koto:4:19:", "player.koto:5:19:", "player.koto:6:19:", "player.koto:7:19:")
+	check("player.kir", "player.kir (embedded source):4:19:", "player.kir (embedded source):5:19:",
+		"player.kir (embedded source):6:19:", "player.kir (embedded source):7:19:")
 	// Sorting swaps the two aliases and the printer rewrites the paths.
 	write("player.koto", `session end; close; return ();
 go {

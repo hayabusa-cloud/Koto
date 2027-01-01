@@ -247,11 +247,16 @@ func (r *Role) Certificate(code []Instruction, image, render bool) string {
 		r.writeFacts(&b, "Recurring", code)
 		b.WriteString("open Recurring\n")
 	} else {
-		// A client can import its original contract and the revision together.
 		r.writeFacts(&b, "Candidate", code)
 		r.required.writeRequirement(&b)
 		b.WriteString("open Candidate\n")
 		entry = "Candidate.replay"
+	}
+	// A client can import both proofs. The original owns the root names
+	// for the sharing proof and the driver theorem.
+	scopeProofs := r.required != nil && (r.layout != nil || render)
+	if scopeProofs {
+		b.WriteString("namespace Candidate\n")
 	}
 	if r.layout != nil {
 		r.writeCompact(&b)
@@ -265,6 +270,9 @@ func (r *Role) Certificate(code []Instruction, image, render bool) string {
   Koto.EndpointHost.recurring made checked schema ran owner
 #print axioms driver_history
 `)
+	}
+	if scopeProofs {
+		b.WriteString("end Candidate\n")
 	}
 	switch {
 	case render && image:

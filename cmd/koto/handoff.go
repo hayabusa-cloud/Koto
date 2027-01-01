@@ -41,11 +41,13 @@ func handoff(args []string) error {
 	if flags.NArg() != 1 || path == "-" || *timeout <= 0 || (*proof != "" && filepath.Ext(*proof) != ".lean") || (*monitor != "" && filepath.Ext(*monitor) != ".go") {
 		return fmt.Errorf("usage: %s (timeout must be positive)", usage)
 	}
-	if err := checkTargetName(*monitor); err != nil {
-		return err
-	}
-	if err := checkProjectionOutput(*monitor, false); err != nil {
-		return err
+	if *monitor != "" {
+		if err := checkTargetName(*monitor); err != nil {
+			return err
+		}
+		if err := checkProjectionOutput(*monitor, false); err != nil {
+			return err
+		}
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

@@ -234,11 +234,14 @@ func TestFormatRoleDeclarations(t *testing.T) {
 func clearPositions(p *lang.Program) {
 	p.GoHost = nil
 	p.ResultPosition = scanner.Position{}
+	p.Result.ClearNamePositions()
 	for i := range p.Actions {
 		p.Actions[i].Position = scanner.Position{}
+		p.Actions[i].Value.ClearNamePositions()
 	}
 	if p.Choice != nil {
 		p.Choice.Position = scanner.Position{}
+		p.Choice.Condition.ClearNamePositions()
 		clearPositions(&p.Choice.Yes)
 		clearPositions(&p.Choice.No)
 	}

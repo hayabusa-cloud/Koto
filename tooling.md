@@ -135,9 +135,16 @@ To write a Go host, start with the [required method signatures](#reading-a-check
 
 ### Generate code
 
-Run `koto compile dungeon.koto` to check the source and write `dungeon_koto.go` and its Lean proof beside the source. Select `-target go`, `cpp`, `cs`, `ts` or `wasm` for a file ending in `.go`, `.hpp`, `.cs`, `.ts` or `.wasm`. Use `-o` to choose a path. Its extension selects the target when you omit `-target`.
+Run `koto compile dungeon.koto` to check the [dungeon gate](realization/roles.md#check-a-service) and write `dungeon_koto.go` and its Lean proof beside the source. To generate the same role in TypeScript, pass the language to `compile -target`. Then pass the generated filename to `check -target`.
 
-For example, `koto compile -o gate.ts dungeon.koto` writes a TypeScript endpoint and `gate.ts.proof.lean`. Run `koto check -target gate.ts dungeon.koto` to regenerate both in memory and compare them with the saved files. Keep `.d.` out of the filename. TypeScript treats names like `gate.d.ts` and `gate.d.client.ts` as declaration files and skips JavaScript generation.
+```sh
+koto compile -target ts dungeon.koto
+koto check -target dungeon_koto.ts dungeon.koto
+```
+
+The second command regenerates the endpoint and its proof in memory and compares both with the saved files. To choose your own filename, run `koto compile -o gate.ts dungeon.koto`. This writes `gate.ts` and `gate.ts.proof.lean`. Recheck them with `koto check -target gate.ts dungeon.koto`.
+
+When you omit `-target`, `compile` infers the language from the output extension. The pairs are `go` (`.go`), `cpp` (`.hpp`), `cs` (`.cs`), `ts` (`.ts`) and `wasm` (`.wasm`). Koto rejects an unsupported extension before reading the program, including from standard input. For TypeScript, keep `.d.` out of the filename. TypeScript treats names like `gate.d.ts` and `gate.d.client.ts` as declaration files and skips JavaScript generation.
 
 For Go output, a trailing [Go block](compiler.md#embedding-go) selects the package containing the source and its `host.json`. The [gate](examples/framed/README.md#compile-and-run-the-gate) uses this form. Supply `-binding` and `-host` together to select a Go host explicitly. The default output then goes inside that package. Use the same selection for `check -target`. For a standalone Go endpoint from a source with embedded Go, pass `-portable` to both `compile` and `check -target`. Without a binding or a Go block, the generated Go endpoint exposes operations to a caller's event loop. For a role that must recognize its peers, give `link` the manifest and select the role.
 
@@ -186,6 +193,7 @@ For running protocols and recurring roles, Koto and Lean match JSON field names 
 | Check a reported execution | `koto trace -events trace.json source.koto` |
 | [Check a continuation](#check-a-continuation) after the recorded events | `koto trace -events trace.json -edit body.koto source.koto` |
 | Identify [loans from an earlier turn](examples/execution/README.md#a-loan-across-rounds) | `koto trace -events examples/execution/round.json examples/execution/round.koto` |
+| Check an [issuer change](realization/admission.md#deriving-routes-from-a-go-issuer) while a write is outstanding | `koto trace -events events.json -issuer issuer.go -next-issuer revised.go release.koto`. The original issuer’s grants still count during the overlap. |
 | Check recorded host polls and returns against linked sources | `koto link -calls calls.json network.json` |
 | Find the [bits still in flight](examples/penalty-kick/README.md#which-messages-are-still-in-flight) and the minimum queue capacity for the recordings | `koto link -repeat -fifo -calls cut.json series.json` |
 | Derive the [parallel calls possible with outstanding loans](realization/ports.md#how-far-can-play-continue) | `koto link -protocol -max-noncommitting 2 -calls examples/ports/calls.json examples/ports/pair.json` |
@@ -261,6 +269,8 @@ Use `specialize -check` with the same compiler, input bytes and options to compa
 A `.kir` image fixes the instruction addresses used by `compile`, `check -target`, `trace` and the linker. You can [replay the image independently](realization/endpoint-ir.md#export-and-replay) with its Lean companion. Use `link -repeat` for a network of recurring roles.
 
 `check`, `ir`, `compile` and `trace` accept `-` to read one endpoint from standard input. For example, `koto ir -o referee.kir - < referee.koto` exports a checked graph, and `koto check -json - < referee.kir` checks the supplied instruction addresses. The JSON report names the input `-` and hashes the exact bytes it received.
+
+For a [sequence of revisions](realization/endpoint-ir.md#moving-through-several-revisions), `relocate` can read any one version from standard input. For example, `koto relocate -via - -o resume.json old.koto new.koto < middle.koto` supplies the intermediate version. Koto checks every named endpoint for a `.koto` or `.kir` extension before reading the first version.
 
 In JSON bindings, manifests, traces and saved reports, give each field one value per object. For example, two completions can each report `more`. If one completion reports it twice, Koto rejects the trace. The path `/events/7/more` points to the eighth event. Escaping a character in a field name still selects the same field.
 

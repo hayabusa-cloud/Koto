@@ -372,9 +372,9 @@ func checkBranches(p Program) (BranchResult, error) {
 				}
 			}
 			if a.Kind == "send" || a.Kind == "let" {
-				kind, err := a.Value.typeOf(env)
-				if err != nil {
-					return BranchResult{}, fmt.Errorf("%s: %w", a.Position, err)
+				kind, problem := a.Value.typeOf(env)
+				if problem != nil {
+					return BranchResult{}, problem.at(a.Position)
 				}
 				if a.Kind == "let" {
 					env[a.Bind] = kind
@@ -389,9 +389,9 @@ func checkBranches(p Program) (BranchResult, error) {
 			path = append(path, a)
 		}
 		if choice := body.Choice; choice != nil {
-			kind, err := choice.Condition.typeOf(env)
-			if err != nil {
-				return BranchResult{}, fmt.Errorf("%s: %w", choice.Position, err)
+			kind, problem := choice.Condition.typeOf(env)
+			if problem != nil {
+				return BranchResult{}, problem.at(choice.Position)
 			}
 			if kind != Bool {
 				return BranchResult{}, fmt.Errorf("%s: if requires Bool", choice.Position)
@@ -414,18 +414,20 @@ func checkBranches(p Program) (BranchResult, error) {
 				return BranchResult{}, fmt.Errorf("%s: local resource %q still owns %q at return", body.ResultPosition, name, p.Resources[i].Name)
 			}
 		}
-		kind, err := body.Result.typeOf(env)
-		if err != nil {
-			return BranchResult{}, fmt.Errorf("%s: %w", body.ResultPosition, err)
+		kind, problem := body.Result.typeOf(env)
+		if problem != nil {
+			return BranchResult{}, problem.at(body.ResultPosition)
 		}
 		residual, err := p.ResidualAfter(path)
 		return BranchResult{kind, residual}, err
 	}
 	names := make([]string, len(p.Resources))
+	env := make(map[string]Type, len(p.Resources))
 	for i, resource := range p.Resources {
 		names[i] = resource.Name
+		env[resource.Name] = ownedType
 	}
-	return walk(p, nil, map[string]Type{}, names)
+	return walk(p, nil, env, names)
 }
 
 type layoutSizes struct{ shared, height int }

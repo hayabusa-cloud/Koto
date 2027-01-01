@@ -109,6 +109,10 @@ func (b *GoBlock) SourcePositions() map[[2]int]token.Position {
 			key := spelling{kind: tok, text: lit}
 			if imp, ok := imports[pos.Offset]; ok {
 				key = spelling{kind: tok, binding: imp}
+			} else if tok == token.INT || tok == token.FLOAT || tok == token.IMAG {
+				// gofmt can rewrite numbers (0X10 to 0x10) but preserves
+				// their order and kind. Imports cannot contain numbers.
+				key.text = ""
 			}
 			if original {
 				cursor = advanceSource(cursor, src[previous:pos.Offset])

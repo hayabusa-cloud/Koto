@@ -77,7 +77,9 @@ koto check -against dungeon.koto -target revised_koto.go revised.koto
 
 Koto takes the laws and initial state from the reference. It expands any helper used in those laws in the reference's scope. Changing a helper in the candidate cannot weaken an imported obligation. The reference must declare at least one law. The check covers the candidate's own laws as well.
 
-The second command repeats the checks and includes the reference predicates in the generated proof. Its theorem `Required.conforms` relates those predicates to the revised graph `Candidate.code`. You can import the original and revised proofs together. The portable revision exports `Candidate.replay` so the original proof can keep its own `main`. The last command runs that replay and checks the saved code and proof without rewriting either file. Supply the same reference when replaying the proof.
+The second command repeats the checks and includes the reference predicates in the generated proof. Its theorem `Required.conforms` relates those predicates to the revised graph `Candidate.code`. The last command replays the proof and checks the saved code without rewriting either file. Supply the same reference when replaying the proof.
+
+You can import both portable proofs into one Lean client. The original exports `main` and `driver_history`. The revision exports `Candidate.replay` and `Candidate.driver_history`. For compact graphs, the proofs about shared addresses live in `Sharing` and `Candidate.Sharing`, respectively.
 
 A client proof that assumes only those laws applies to either implementation from the initial state. The [gate example](../examples/framed/README.md#compile-and-run-the-gate) applies the original proof to a [revised step](../examples/framed/gate/revised.koto) compiled for a different target. Unspecified behavior can differ. For instance, a law about opening the gate alone says nothing about keeping a key. Use [relocation](#replacing-a-role) to check an in-progress change with an outstanding reply.
 

@@ -232,6 +232,7 @@ func TestNativeTargets(t *testing.T) {
 			}
 		})
 	}
+	t.Run("gate-revision", func(t *testing.T) { testGateRevision(t, root, gate) })
 	t.Run("choice", func(t *testing.T) { testChoice(t, root, extensions) })
 	t.Run("linked", func(t *testing.T) { testLinked(t, root, extensions) })
 	if slices.Contains(extensions, "go") {
@@ -246,6 +247,42 @@ func TestNativeTargets(t *testing.T) {
 		t.Run("queued-verdict", testQueuedVerdict)
 		t.Run("history", testHistory)
 	}
+}
+
+func testGateRevision(t *testing.T, root string, gate *lang.Role) {
+	src, err := os.ReadFile(filepath.Join("..", "framed", "gate", "revised.koto"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	revised, err := lang.ReadRole("revised.koto", src)
+	if err != nil || revised == nil {
+		t.Fatalf("revised gate: %v", err)
+	}
+	candidate, err := revised.WithContract(gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both portable proofs export a driver theorem. Compact graphs also
+	// export the proof that sharing addresses preserves each poll.
+	compile := func(name string, role *lang.Role) {
+		t.Helper()
+		write(t, root, name+".lean", role.Certificate(role.Code, true, true))
+		run(t, root, "lake", "env", "lean", "-DwarningAsError=true", "-o", name+".olean", name+".lean")
+	}
+	compile("GateProgram", gate.Compact())
+	compile("GateRevision", candidate.Compact())
+	write(t, root, "GateClient.lean", `import GateProgram
+import GateRevision
+#check main
+#check Candidate.replay
+#check (Required.conforms : Recurring.contract.Implements Recurring.spec.start.args Candidate.code)
+#check driver_history
+#check Candidate.driver_history
+#check Sharing.certified
+#check Candidate.Sharing.certified
+`)
+	t.Setenv("LEAN_PATH", root)
+	run(t, root, "lake", "env", "lean", "-DwarningAsError=true", "GateClient.lean")
 }
 
 func installCLI(t *testing.T) {

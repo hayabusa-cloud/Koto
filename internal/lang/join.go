@@ -112,9 +112,9 @@ func (j *argumentJoin) bindings(s joinScope, args []Value, declarations []Resour
 			}
 			a.Kind, a.Resource = "move", id
 		} else {
-			ty, err := a.Value.typeOf(s.scalars)
-			if err != nil {
-				return nil, fmt.Errorf("%s: argument for %q: %w", j.position, f.name, err)
+			ty, problem := a.Value.typeOf(s.scalars)
+			if problem != nil {
+				return nil, fmt.Errorf("%s: argument for %q: %w", problem.operand.position(j.position), f.name, problem.cause)
 			}
 			if ty != f.kind {
 				return nil, fmt.Errorf("%s: argument for %q has type %s, expected %s", j.position, f.name, ty, f.kind)
@@ -129,10 +129,11 @@ func (s joinScope) bind(a Action) error {
 	switch a.Kind {
 	case "move":
 		s.owners[a.Bind] = a.Resource
+		s.scalars[a.Bind] = ownedType
 	case "let":
-		ty, err := a.Value.typeOf(s.scalars)
-		if err != nil {
-			return fmt.Errorf("%s: %w", a.Position, err)
+		ty, problem := a.Value.typeOf(s.scalars)
+		if problem != nil {
+			return problem.at(a.Position)
 		}
 		s.scalars[a.Bind] = ty
 	case "recv":
@@ -207,6 +208,7 @@ func (p Program) expandJoins() (Program, error) {
 	initial := joinScope{map[string]Type{}, map[string]int{}}
 	for _, d := range p.Resources {
 		initial.owners[d.Name] = d.ID
+		initial.scalars[d.Name] = ownedType
 	}
 	remaining := MaxBranchNodes
 	var expand func(Program, joinScope, []Action) (Program, error)
@@ -244,13 +246,14 @@ func (p Program) expandJoins() (Program, error) {
 				out.Result, out.ResultPosition = raw.Result, raw.ResultPosition
 				break
 			}
-			ty, err := j.condition.typeOf(s.scalars)
-			if err != nil {
-				return Program{}, fmt.Errorf("%s: %w", j.position, err)
+			ty, problem := j.condition.typeOf(s.scalars)
+			if problem != nil {
+				return Program{}, problem.at(j.position)
 			}
 			if ty != Bool {
 				return Program{}, fmt.Errorf("%s: if requires Bool", j.position)
 			}
+			var err error
 			left, err = j.bindings(s, j.yes, p.Resources)
 			if err != nil {
 				return Program{}, err

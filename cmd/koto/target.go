@@ -17,10 +17,14 @@ import (
 	"code.hybscloud.com/koto/internal/verify"
 )
 
+func targetSuffix(language string) string {
+	return map[string]string{"go": ".go", "cpp": ".hpp", "cs": ".cs", "ts": ".ts", "wasm": ".wasm"}[language]
+}
+
 func compileOutput(source, output, target, host string) (string, error) {
-	ext := map[string]string{"go": ".go", "cpp": ".hpp", "cs": ".cs", "ts": ".ts", "wasm": ".wasm"}[target]
+	ext := targetSuffix(target)
 	if target != "" && ext == "" {
-		return "", fmt.Errorf("unknown target %q, choose go, cpp, cs, ts or wasm", target)
+		return "", fmt.Errorf("unknown target %q, choose go, cpp, cs, ts or wasm\n  To name the output file, use -o", target)
 	}
 	if output != "" {
 		if ext != "" && filepath.Ext(output) != ext {

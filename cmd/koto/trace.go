@@ -47,9 +47,6 @@ func checkTrace(ctx context.Context, endpoint lang.Endpoint, source []byte, sour
 	if options.Admission, err = inputs.read(admission); err != nil {
 		return err
 	}
-	if issuer == "" && replacement != "" {
-		return fmt.Errorf("-next-issuer requires -issuer")
-	}
 	var sourceDigests []string
 	for _, file := range []string{issuer, replacement} {
 		if file == "" {

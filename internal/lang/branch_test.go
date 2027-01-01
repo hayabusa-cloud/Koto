@@ -185,6 +185,9 @@ func TestReturnDiagnostics(t *testing.T) {
 		{"session none;\nif false {\n  return missing;\n} else { return (); }", "3:10"},
 		{"session none;\nif true { return (); } else {\n  if false { return (); } else {\n    return missing;\n  }\n}", "4:12"},
 		{"session none;\nreturn /* comment */\n  missing;", "3:3"},
+		{"session none;\nreturn ( /* π */ missing );", "2:18"},
+		{"session none;\nreturn true &&\n\tmissing;", "3:2"},
+		{"session none;\nif false {\n\treturn true != (!missing);\n} else { return false; }", "3:19"},
 	} {
 		p, err := lang.ReadEndpoint("result.koto", []byte(tc.source))
 		if err != nil {
@@ -193,7 +196,48 @@ func TestReturnDiagnostics(t *testing.T) {
 		_, _, err = p.Check()
 		want := "result.koto:" + tc.position + `: unbound value "missing"`
 		if err == nil || err.Error() != want {
-			t.Fatalf("want %q; got %v", want, err)
+			t.Errorf("want %q; got %v", want, err)
+		}
+	}
+}
+
+func TestOperandDiagnostics(t *testing.T) {
+	for _, tc := range []struct{ body, location string }{
+		{"let x = true ||\n  missing; return ();", "3:3"},
+		{"if !missing { return (); } else { return (); }", "2:5"},
+		{"let (x: Bool) = if true { (true) } else {\n  (false || missing)\n}; return x;", `3:13: argument for "x"`},
+		{"return reset {\n  return true == (!missing);\n};", "3:20"},
+		{"return reset { let x = shift k {\n return resume k(true && missing); }; return x; };", "3:26"},
+	} {
+		p, err := lang.ReadEndpoint("operand.koto", []byte("session none;\n"+tc.body))
+		if err == nil {
+			_, _, err = p.Check()
+		}
+		want := "operand.koto:" + tc.location + `: unbound value "missing"`
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: want %q; got %v", tc.body, want, err)
+		}
+	}
+}
+
+func TestResourceOperandDiagnostics(t *testing.T) {
+	const start = "resource buffer payload; session none; "
+	const join = "let (x: Bool) = if true { (bit) } else { (false) }; "
+	for _, tc := range []struct{ prefix, name string }{
+		{"", "payload"},
+		{"let held = payload;", "held"},
+		{"let (held: buffer) = if true { (payload) } else { (payload) };", "held"},
+	} {
+		for _, suffix := range []string{"", join} {
+			source := start + tc.prefix + "\nlet bit = !" + tc.name + "; " + suffix + "release " + tc.name + "; return bit;"
+			p, err := lang.ReadEndpoint("resource.koto", []byte(source))
+			if err == nil {
+				_, _, err = p.Check()
+			}
+			want := fmt.Sprintf("resource.koto:2:12: owned resource %q requires a move or release", tc.name)
+			if err == nil || err.Error() != want {
+				t.Errorf("%s: want %q; got %v", source, want, err)
+			}
 		}
 	}
 }

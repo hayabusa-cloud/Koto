@@ -95,8 +95,12 @@ func parsePathFlags(flags *flag.FlagSet, args []string) error {
 
 // A target must name executable source even when its bytes match the proof.
 func checkTargetName(path string) error {
+	ext := filepath.Ext(path)
+	if err := verify.CheckTargetExtension(ext); err != nil {
+		return fmt.Errorf("%q: %w", path, err)
+	}
 	name := filepath.Base(path)
-	switch filepath.Ext(name) {
+	switch ext {
 	case ".go":
 		// The concrete host check also tests membership in the active build.
 		first := rune(name[0])
@@ -113,6 +117,23 @@ func checkTargetName(path string) error {
 		}
 	}
 	return nil
+}
+
+// Resolve the package and the target's parent in filesystem order. The
+// final name is the entry to publish, even when it is itself a symlink.
+func resolveHostTarget(host, output string) (string, string, error) {
+	dir, err := paths.Resolve(host)
+	if err != nil {
+		return "", "", err
+	}
+	target, err := paths.Entry(output)
+	if err != nil {
+		return "", "", err
+	}
+	if filepath.Dir(target) != dir || strings.HasSuffix(target, "_test.go") {
+		return "", "", fmt.Errorf("target must be a non-test Go file directly inside the host package")
+	}
+	return dir, target, nil
 }
 
 func run(args []string) error {
@@ -251,14 +272,18 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+	} else if replay {
+		if ext := targetSuffix(output); ext != "" {
+			return fmt.Errorf("check -target expects a generated file such as player%[1]s\n  To create it, use koto compile -o player%[1]s", ext)
+		}
 	}
 	artifactRequested := command == "compile" || replay
 	if artifactRequested {
-		if err := checkTargetName(output); err != nil {
-			return err
-		}
 		if (bindingPath == "") != (host == "") {
 			return fmt.Errorf("supply -binding and -host together")
+		}
+		if host != "" && (filepath.Ext(output) != ".go" || strings.HasSuffix(output, "_test.go")) {
+			return fmt.Errorf("-host requires a non-test Go file")
 		}
 	}
 	if portable && (host != "" || filepath.Ext(output) != ".go") {
@@ -268,12 +293,44 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	// The flags or the image itself can select a utility. Report the same
+	// conflict as soon as we know which kind of input the caller supplied.
+	var utilityConflict string
+	switch {
+	case maxSilent != nil:
+		utilityConflict = "-max-silent requires a recurring role"
+	case host != "" || against != "" || portable:
+		utilityConflict = "utility images do not accept host or service options"
+	}
+	if utilityOnly && utilityConflict != "" {
+		return errors.New(utilityConflict)
+	}
+	// A utility binding already has a checked JSON output path.
+	if artifactRequested && utility.module == "" {
+		if err := checkTargetName(output); err != nil {
+			return err
+		}
+	}
+	// An explicit host fixes the destination before we consume stdin.
+	if host != "" {
+		host, output, err = resolveHostTarget(host, output)
+		if err != nil {
+			return err
+		}
+	}
+	tracePolicy := admission != "" || issuer != "" || retryPolicy != ""
 	if command == "trace" {
 		if events == "" {
 			return fmt.Errorf("trace requires -events")
 		}
 		if traceProof != "" && filepath.Ext(traceProof) != ".lean" {
 			return fmt.Errorf("-proof requires a .lean file")
+		}
+		if replacement != "" && issuer == "" {
+			return fmt.Errorf("-next-issuer requires -issuer")
+		}
+		if updates != "" && (edit != "" || tracePolicy) {
+			return fmt.Errorf("-updates selects a protocol trace and cannot be combined with -edit, -admission, -issuer or -retry-policy")
 		}
 	}
 	data, companion, err := readProgramInputs(sourcePath, utility.from, utility.routes)
@@ -284,11 +341,8 @@ func run(args []string) error {
 	defer cancel()
 	if artifactRequested {
 		if lang.IsUtilityImage(sourcePath, data) {
-			if maxSilent != nil {
-				return fmt.Errorf("-max-silent requires a recurring role")
-			}
-			if host != "" || against != "" || portable {
-				return fmt.Errorf("utility images do not accept host or service options")
+			if utilityConflict != "" {
+				return errors.New(utilityConflict)
 			}
 			return utility.project(ctx, sourcePath, output, data, companion, replay)
 		}
@@ -307,7 +361,7 @@ func run(args []string) error {
 		if edit != "" {
 			return fmt.Errorf("-edit requires a finite endpoint")
 		}
-		if admission != "" || issuer != "" || replacement != "" || retryPolicy != "" {
+		if tracePolicy {
 			return fmt.Errorf("protocol traces take the loan and worker history in -events")
 		}
 		return tracePort(ctx, port, data, sourcePath, events, updates, traceProof)
@@ -362,7 +416,11 @@ func run(args []string) error {
 			if sourcePath == "-" {
 				return fmt.Errorf("Go blocks on stdin require -binding and -host")
 			}
-			host = parentDir(sourcePath)
+			host, output, err = resolveHostTarget(parentDir(sourcePath), output)
+			if err != nil {
+				return err
+			}
+			bindingPath = filepath.Join(host, "host.json")
 		}
 		if host == "" {
 			certificate, description, err := endpointProjection(port, endpoint, role, data)
@@ -371,21 +429,7 @@ func run(args []string) error {
 			}
 			return emitProjection(ctx, proofEntry(role), certificate, description, [][]byte{data}, output, replay, sourcePath, against)
 		}
-		host, err = paths.Resolve(host)
-		if err != nil {
-			return err
-		}
-		if bindingPath == "" {
-			bindingPath = filepath.Join(host, "host.json")
-		}
 		bindingPath = namedInput(bindingPath)
-		output, err = paths.Entry(output)
-		if err != nil {
-			return err
-		}
-		if filepath.Dir(output) != host || filepath.Ext(output) != ".go" || strings.HasSuffix(output, "_test.go") {
-			return fmt.Errorf("target must be a non-test Go file directly inside the host package")
-		}
 		if defaultOutput {
 			if err := checkRecordedPair(output); err != nil {
 				return fmt.Errorf("%w\n  Restore the previous build, or back up your edits and choose -o explicitly to replace it", err)
@@ -400,7 +444,7 @@ func run(args []string) error {
 			if edit != "" {
 				return fmt.Errorf("-edit requires a finite endpoint")
 			}
-			if admission != "" || issuer != "" || replacement != "" || retryPolicy != "" {
+			if tracePolicy {
 				return fmt.Errorf("admission, issuer and retry policy flags require a sequence or branch trace")
 			}
 			return traceRole(ctx, role, data, sourcePath, events, traceProof)

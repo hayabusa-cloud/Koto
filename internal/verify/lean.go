@@ -171,7 +171,7 @@ func CheckPortLink(ctx context.Context, certificate, manifest, history string) (
 
 // RenderClient checks the linked sources before emitting the selected role.
 func RenderClient(ctx context.Context, certificate, manifest, ext string) ([]byte, error) {
-	if err := targetExtension(ext); err != nil {
+	if err := CheckTargetExtension(ext); err != nil {
 		return nil, err
 	}
 	code, _, err := replayLink(ctx, certificate, "endpoint"+ext, manifest)
@@ -255,14 +255,15 @@ type renderedTarget struct {
 
 // RenderTarget checks the source or pair of sources in order before emission.
 func (entry Entry) RenderTarget(ctx context.Context, certificate string, sources [][]byte, ext string) ([]byte, error) {
-	if err := targetExtension(ext); err != nil {
+	if err := CheckTargetExtension(ext); err != nil {
 		return nil, err
 	}
 	data, _, err := entry.render(ctx, certificate, "endpoint"+ext, sources...)
 	return data, err
 }
 
-func targetExtension(ext string) error {
+// CheckTargetExtension accepts the code formats shared by endpoints and linked roles.
+func CheckTargetExtension(ext string) error {
 	switch ext {
 	case ".go", ".hpp", ".cs", ".ts", ".wasm":
 		return nil
