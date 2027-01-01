@@ -392,27 +392,48 @@ func TestHostBuildInputs(t *testing.T) {
 
 func TestHostOverlayInDependency(t *testing.T) {
 	t.Setenv("GOWORK", "off")
+	closeOnly := replayBuild{"session end; close; return ();", true}
+	send := replayBuild{"session !Bool.end; send true; close; return ();", false}
 	t.Run("overlay", func(t *testing.T) {
 		t.Setenv("GOFLAGS", "-overlay=overlay.json")
-		dir := replayHost(t)
+		dir := replayHost(t, "test.local/replay")
 		if err := os.WriteFile(filepath.Join(dir, "overlay.json"), []byte(`{"Replace":{"../machine.go":"machine.go"}}`), 0600); err != nil {
 			t.Fatal(err)
 		}
-		checkReplayBuild(t, dir)
+		checkReplayBuild(t, dir, closeOnly, send, closeOnly)
 	})
 	t.Run("symlink", func(t *testing.T) {
 		t.Setenv("GOFLAGS", "")
-		dir := replayHost(t)
+		dir := replayHost(t, "test.local/replay")
 		if err := os.Symlink("room/machine.go", filepath.Join(filepath.Dir(dir), "machine.go")); err != nil {
 			t.Skipf("symlinks unavailable: %v", err)
 		}
-		checkReplayBuild(t, dir)
+		checkReplayBuild(t, dir, closeOnly, send, closeOnly)
+	})
+	t.Run("directory symlink", func(t *testing.T) {
+		t.Setenv("GOFLAGS", "-overlay=overlay.json")
+		dir := replayHost(t, "test.local/replay/mirror")
+		if err := os.Symlink("room", filepath.Join(filepath.Dir(dir), "mirror")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		// Both packages see the same directory. Only host.go differs.
+		overlay := filepath.Join(dir, "overlay.json")
+		if err := os.WriteFile(overlay, []byte(`{"Replace":{"../mirror/host.go":"../host.go"}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		checkReplayBuild(t, dir, send, closeOnly, send)
+
+		// A caller can explicitly exclude the shared machine from replay.
+		if err := os.WriteFile(overlay, []byte(`{"Replace":{"../mirror/host.go":"../host.go","../mirror/machine.go":""}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		checkReplayBuild(t, dir, replayBuild{send.source, true})
 	})
 }
 
 // The room and its replay dependency share one machine. Only the room's
 // host can send a Boolean.
-func replayHost(t *testing.T) string {
+func replayHost(t *testing.T, dependency string) string {
 	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, "room")
@@ -423,7 +444,7 @@ func replayHost(t *testing.T) string {
 	for name, data := range map[string]string{
 		"go.mod":       "module test.local/replay\ngo 1.27\n",
 		"host.go":      "package host\n" + host,
-		"room/host.go": "package host\nimport _ \"test.local/replay\"\n" + host + "func (*Host) SendBool(bool) (uint64,error) { return 1,nil }\n",
+		"room/host.go": fmt.Sprintf("package host\nimport _ %q\n", dependency) + host + "func (*Host) SendBool(bool) (uint64,error) { return 1,nil }\n",
 	} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
 			t.Fatal(err)
@@ -432,17 +453,15 @@ func replayHost(t *testing.T) string {
 	return dir
 }
 
-func checkReplayBuild(t *testing.T, dir string) {
+type replayBuild struct {
+	source string
+	pass   bool
+}
+
+func checkReplayBuild(t *testing.T, dir string, builds ...replayBuild) {
 	t.Helper()
 	target := filepath.Join(dir, "machine.go")
-	for _, tc := range []struct {
-		source string
-		pass   bool
-	}{
-		{"session end; close; return ();", true},
-		{"session !Bool.end; send true; close; return ();", false},
-		{"session end; close; return ();", true},
-	} {
+	for _, tc := range builds {
 		p := program(t, tc.source)
 		b := binding(t, p)
 		code, err := gogen.GenerateDirect(p, b)

@@ -564,6 +564,16 @@ func (outputs hostOutputs) listPackages(path string, build map[string]string, li
 }
 
 func (outputs hostOutputs) linkSources(build map[string]string, pkg *packageInfo) {
+	// A directory link exposes a new output before Go can list it. On
+	// replacement the file itself looks regular under both package paths.
+	if dir, err := filepath.EvalSymlinks(pkg.Dir); err == nil && dir != pkg.Dir {
+		for name, file := range outputs {
+			alias := filepath.Join(pkg.Dir, filepath.Base(name))
+			if _, mapped := build[alias]; !mapped && filepath.Dir(name) == dir {
+				build[alias] = file.staged
+			}
+		}
+	}
 	// A first build leaves a dangling link in InvalidGoFiles. An old build
 	// constraint can put the same source in IgnoredGoFiles.
 	for _, files := range [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.IgnoredGoFiles, pkg.InvalidGoFiles} {

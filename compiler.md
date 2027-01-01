@@ -118,7 +118,7 @@ Use an existing Go package or supply the whole host in a [Go block](#embedding-g
 
 Go opens a relative `-overlay` path from the host directory and follows symbolic links along the way. Inside the file, Go cleans the paths in `Replace` relative to that same directory.
 
-If a dependency shares the generated Go file through an overlay or a symbolic link, Koto checks both packages against the proposed file before publishing it. For example, if a server and a replay package compile the same endpoint, both hosts must implement any new send method it calls.
+If a server and a replay package share a generated endpoint, both hosts must implement any new send method it calls. Before publishing the file, Koto checks both packages against the proposed code. This also covers a symbolic link to the file or its directory, even on the first build. An explicit overlay for the dependency still controls which files it sees.
 
 Keep the overlay file and the host’s Go sources separate from the generated target, proof and verification record. Koto follows symbolic links and overlay mappings when checking for collisions. This protects test files and sources excluded by build constraints, even though they do not contribute to the host’s type check. You can still [embed a generated file](#evidence-and-trust-boundary) as data.
 
