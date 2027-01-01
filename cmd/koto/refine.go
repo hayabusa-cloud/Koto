@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,20 +17,13 @@ import (
 )
 
 func refineSource(args []string) error {
-	flags := flag.NewFlagSet("refine", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
+	flags := commandFlags("refine")
 	output := flags.String("o", "", "standalone Lean certificate output")
 	layout := flags.String("layout", "", "resource and per-entry exclusion ranges for issuer refinement")
 	timeout := flags.Duration("timeout", defaultProofTimeout, "proof-checking timeout")
 	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return printHelp(flags,
-				"Usage: koto refine -o proof.lean iox|http2|websocket|quic|quic-varint-decode|quic-byte-field source.go",
-				"       koto refine -o proof.lean websocket-text receiver.go [declarations.go ...]",
-				"       koto refine -o proof.lean quic-vote|quic-vote-end vote_end.go vote.go",
-				"       koto refine -o proof.lean urex stream_backend.go cqe_extended_unix.go cqe_flags_unix.go io_uring_linux.go [backend.go]",
-				"       koto refine -layout ranges.json -o proof.lean issuer original.go [revised.go ...]",
-			)
+			return printHelp(flags, refineUsage, "Check the selected Go operations and write a Lean certificate for the supplied sources.")
 		}
 		return err
 	}

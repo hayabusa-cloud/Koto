@@ -321,17 +321,20 @@ release payload;
 return true;
 ```
 
-这里的 `?Unit` 表示接收一条不带数据的确认消息。执行 `close` 后，端点仍然拥有 `payload`，必须先释放缓冲区才能返回。
+这里的 `?Unit` 表示接收一条不带数据的确认消息。执行 `close` 后，端点仍然拥有 `payload`，下一步才释放这个缓冲区。
 
-可以先检查示例程序，再选择宿主。Koto 会报告检查了多少项操作，以及端点返回时仍持有哪些资源。
+选择宿主之前，可以先检查端点返回时调用方还持有什么。
 
 ```sh
 koto check examples/compiler/exchange.koto
 ```
 
 ```text
-checked examples/compiler/exchange.koto: 4 actions; 0 residual resources; session present: false
+checked examples/compiler/exchange.koto: 4 actions
+at return: no resources, session none
 ```
+
+在文件副本中删掉 `close;` 和 `release payload;`，再次检查，Koto 会显示 `at return: buffer payload, session end`。调用方仍然拥有缓冲区和会话。`end` 表示所有消息都已交换完毕，此时会话仍然开着。执行 `close` 后，报告才会显示 `session none`。
 
 要看看会话声明能检查什么，可以复制示例文件，把 `send true;` 改为 `send ();`，然后对副本运行 `koto check`。它会指向改动的那一行，提示 `expected send Bool`。这里的 `()` 是 `Unit` 类型的值。
 

@@ -10,7 +10,6 @@ import (
 	"flag"
 	"fmt"
 	"go/version"
-	"io"
 	"os"
 	"runtime"
 	"strings"
@@ -21,13 +20,13 @@ import (
 )
 
 func doctor(args []string) error {
-	flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
+	flags := commandFlags("doctor")
 	jsonOutput := flags.Bool("json", false, "report tool availability as JSON, including failures")
 	timeout := flags.Duration("timeout", 10*time.Second, "combined tool inspection timeout")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return printHelp(flags, "Usage: koto doctor [-json] [-timeout duration]\n\nCheck installed Go and the embedded Lean/Lake pin without installing or building.\nSuccess establishes tool availability only, not proof or host acceptance.\n\nFlags:")
+			return printHelp(flags, doctorUsage, `Check the installed Go toolchain and the pinned Lean and Lake versions.
+This command checks availability without installing tools or building proofs.`)
 		}
 		return fmt.Errorf("doctor: %w; run 'koto doctor -h' for usage", err)
 	}

@@ -112,6 +112,35 @@ go {
 }`)
 	check("player.koto", `player.koto:4:5: "strings" imported as shared`,
 		`player.koto:5:5: "fmt" imported as shared`, `player.koto:6:5: "bytes" imported and not used`)
+	// The loader can report an import on the dependency, using the logical
+	// filename in a separate position field. The spec starts at the alias.
+	const missing = `session end; close; return ();
+go {
+  import (
+    "strings"
+    myroom "example.org/room/missing"
+  )
+  type Host struct{}
+  func (*Host) Close() (uint64, error) { return myroom.Close() }
+}`
+	write("player.koto", missing)
+	check("player.koto", "player.koto:5:5:", "example.org/room/missing")
+	directedImport := strings.Replace(missing, "  import", "//line edit.go:24\n  import", 1)
+	write("player.kir", string(lang.EncodeImage(directedImport, e.Graph(tree))))
+	check("player.kir", "player.kir (embedded source):6:5:", "example.org/room/missing")
+	write("player.koto", strings.Replace(missing, "example.org/room/missing", "bad path", 1))
+	check("player.koto", "player.koto:5:5: invalid import path")
+	// Go reports the failing pattern in byte columns, including quoted paths.
+	write("地 图.dat", "map")
+	write("player.koto", `session end; close; return ();
+go {
+  import "embed"
+  //go:embed "地 图.dat" "missing map.dat"
+  var levels embed.FS
+  type Host struct{}
+  func (*Host) Close() (uint64, error) { return 0, nil }
+}`)
+	check("player.koto", "player.koto:4:24: pattern missing map.dat")
 	write("player.koto", strings.NewReplacer("missing", "0", "Close", "Finish").Replace(src))
 	check("player.koto", "generated player.go:", "close requires host.Close with signature func() (uint64, error)")
 	// A Go line directive can omit the column and extend into the generated
@@ -146,6 +175,8 @@ go { type Host struct{}
 	write("player.koto", strings.Replace(src, "missing", "0", 1))
 	write("candidate.go", "package room\nvar choice = unknown\n")
 	check("player.koto", "candidate.go:2:14: undefined: unknown")
+	write("candidate.go", "package room\nimport _ \"example.org/room/missing\"\n")
+	check("player.koto", "candidate.go:2:8:", "example.org/room/missing")
 }
 
 func TestRefreshRecordedHost(t *testing.T) {

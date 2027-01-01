@@ -31,15 +31,13 @@ mkdir "$work/Urex"
 flags=$(cd "$here" && go env GOFLAGS)
 (cd "$here" && "$work/sources" "$here" "$flags" "$work")
 cp "$here/send_koto.go.json" "$work/"
-for file in native.go byte_stream.go policy.go policy_state.go policy_budget.go runtime.go; do
-    cmp "$work/provider/$file" "$urex/$file"
-done
 cp "$urex/proofs/Urex/Receipt.lean" "$urex/proofs/Urex/Reservation.lean" "$work/Urex/"
 (cd "$work" && sha256sum -c "$here/testdata/urex-proofs.sha256")
 cp -R "$urex/tools/verify" "$work/checker"
 cp "$here/testdata/receipt_source_test.go" "$work/checker/koto_source_test.go"
 cp "$here/testdata/native_source_test.go" "$work/checker/koto_native_test.go"
-(cd "$work/checker" && GOENV=off GOFLAGS= KOTO_RECEIPT_HOST="$work/host.go" KOTO_RECEIPT_SOURCE="$work/provider" KOTO_RECEIPT_MODEL="$work/ReceiptModel.lean" \
+(cd "$work/checker" && GOENV=off GOFLAGS= KOTO_UREX_RELEASE="$urex" \
+    KOTO_RECEIPT_HOST="$work/host.go" KOTO_RECEIPT_SOURCE="$work/provider" KOTO_RECEIPT_MODEL="$work/ReceiptModel.lean" \
     KOTO_SERVICE="$work/service.go" KOTO_BYTE="$work/byte.go" \
     KOTO_TABLE="$work/table.go" KOTO_STREAM="$work/stream.go" KOTO_TABLE_MODEL="$work/TableModel.lean" \
     go test -count=1 -run '^TestKotoReceipt' .)

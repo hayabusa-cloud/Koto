@@ -292,7 +292,7 @@ emit_Ω(StepIR_Ω(⟦ξ⟧_E))
 
 `ExecIR_Ω` and `StepIR_Ω` are typed target-realization adapters. The former retains `D_m` plus `DispatcherInterpretation_Ω`; it is not a source `handle`. The latter abstracts to `stepObserve((),ξ)`. Neither licenses a new source loop or computation-step former.
 
-Runner-local observation media are witnesses of `Μ`. A `takt.CompletionMemory` provider is selected through `takt.WithMemory`; one `CompletionBuf` is acquired when the runner is created, reused for every poll and suspension frontier, and returned by one `Release` at drain. It does not introduce a Koto term former or effect-row entry.
+The one-shot Go runner `takt.Loop` realizes [observation memory `Μ`](coeffects.md#i17--runner-boundary-observation-memory--μ--meta) with `takt.CompletionMemory`. Use `takt.WithMemory` to select the provider and `takt.WithMaxCompletions` to limit offers, observations and resumptions per poll. Both choices leave the Koto term and its effect row unchanged.
 
 Any checked proactor mapping that can abandon suspension `s` after submit failure `x` must discharge `submitDiscard_{Ω,𝓗}(s,x;Φ,Π)`. Identity action and tail need no target session operation; every other case requires both `SessionAbortWitness` and `abortWitness_{Ω,𝓗}(d,x)` before `(C-ELAB)`.
 

@@ -370,25 +370,27 @@ lake check --from-export "$proof/reverse.export" --paranoid
 
 The [web host](testdata/web/provider_test.go) exchanges the bids with WebSocket and returns the awards over a loopback WebTransport session. It splits each masked bid after seven payload bytes, resubmits the unconsumed suffix on `ErrMore` and waits for the next span on `ErrWouldBlock`. The remaining nine bytes exercise a [rotated key](../../refs/protocols.md#supported-go-operations) on a full word and the final byte.
 
-Supply two source directories, or specify exact versions available from your Go module proxy. The script works in a temporary module. With `--versions`, it verifies the downloads and rejects a replacement or a different selected version.
+Run the same round with local copies of `zws` and `zh3`, or pin both providers to published versions. The script creates a temporary module from the sender's [Go dependencies](go.mod).
 
 ```sh
 sh examples/framed/award.sh /path/to/zws /path/to/zh3
 ```
 
+For a published pair, `--versions` verifies the downloads and rejects replacements or a change to either requested version.
+
 ```sh
 sh examples/framed/award.sh --versions v0.1.2 v0.1.1
 ```
 
-The second command selects `zws` v0.1.2 and `zh3` v0.1.1. Both use the same `urex` release as the framed example. The script reports the selected modules and checks HTTP/2, WebSocket and QUIC operations against the Go sources used by the build.
+Go selects one `urex` version for the sender and both providers. The script prints that version alongside the selected protocol modules, then checks HTTP/2, WebSocket and QUIC operations against the sources used by the build.
 
 Both pairs of providers must produce byte-identical histories for each seat order. The proof covers the reported events. The example exercises the concrete adapters and assumes that the original owner stays reachable.
 
 ## Run
 
-The sender uses [`urex` v0.2.9](https://github.com/hayabusa-cloud/urex/releases/tag/v0.2.9) over loopback TCP. Use Linux 6.18 or newer with `io_uring` enabled, Go 1.27 or newer, and Koto's pinned Lean version. The race detector requires a C compiler. Atomix Go is optional.
+The sender uses [`urex` v0.3.0](https://github.com/hayabusa-cloud/urex/releases/tag/v0.3.0) over loopback TCP. Use Linux 6.18 or newer with `io_uring` enabled, Go 1.27 or newer, and Koto's pinned Lean version. The race detector requires a C compiler. Atomix Go is optional.
 
-Run these commands from `examples/framed` with `koto` on your path. Keep `GOWORK=off` so Go uses the [runtime versions](go.mod) tested with this sender. The [lobby selects a different version of `cove`](../../validation.md#check-the-go-modules). If you have vendored this module, Go uses that copy and both sender tests can run offline.
+Run these commands from `examples/framed` with `koto` on your path. Set `GOWORK=off` to use the versions in this module's [go.mod](go.mod). With the dependencies cached or vendored, both sender tests can run offline.
 
 ```sh
 export GOWORK=off
@@ -458,9 +460,9 @@ sh proof.sh "$src"
 
 If the dependencies are cached or vendored and you already have the matching `urex` checkout, pass its directory directly to `sh proof.sh`. The initial `koto check -target` allows eight minutes for host and proof checking. Set `KOTO_PROOF_TIMEOUT` to change that deadline for a cold build.
 
-The script reads the host and provider files selected by Go, including editor overlays, and checks the two Lean models against their [pinned checksums](testdata/urex-proofs.sha256). It prints the path to the new `Receipt.export` for replay.
+The script reads the files Go selects, including editor overlays. It checks `host.go` against the sender's [compilation record](send_koto.go.json). Each Go file the framed and receipt checkers read must match the supplied `urex` source tree byte for byte. The two Lean models have separate [pinned checksums](testdata/urex-proofs.sha256). On success, the script prints the path to `Receipt.export` for replay.
 
-If the send is refused, the sender stays at the send instruction and keeps its previous receipt. On acceptance, the host stores the receipt for the sealed record it submitted. Lean follows that identity through close to the generated release instruction. A successful lookup at admission establishes the slot bounds for later polls. If the slot now holds a different generation, the poll returns closed and leaves the release instruction in place. If the matching record is done and its storage is released, returning its receipt consumes the source buffer claim. For a live reservation, the seven charged amounts are debited exactly once. [Sender proof](receipt.lean) · [urex receipt model](https://github.com/hayabusa-cloud/urex/blob/v0.2.9/proofs/Urex/Receipt.lean)
+If the send is refused, the sender stays at the send instruction and keeps its previous receipt. On acceptance, the host stores the receipt for the sealed record it submitted. Lean follows that identity through close to the generated release instruction. A successful lookup at admission establishes the slot bounds for later polls. If the slot now holds a different generation, the poll returns closed and leaves the release instruction in place. If the matching record is done and its storage is released, returning its receipt consumes the source buffer claim. For a live reservation, the seven charged amounts are debited exactly once. [Sender proof](receipt.lean) · [urex receipt model](https://github.com/hayabusa-cloud/urex/blob/v0.3.0/proofs/Urex/Receipt.lean)
 
 A worker may hand off the sender after any finite number of unsuccessful polls. Each poll preserves the suspended machine and selects no receipt for reclamation. The first poll that finds the accepted generation done and released consumes the buffer claim and finishes the sender. A successor that promises the same replies must be able to tell when that last loan settles, even if the send already reports `Done` in both states. [Handoff and first-return proofs](receipt.lean)
 

@@ -321,17 +321,20 @@ release payload;
 return true;
 ```
 
-Ici, `?Unit` indique la réception d’un accusé de réception sans données. Après `close`, l’endpoint possède encore `payload`. Il doit libérer le tampon avant de renvoyer le résultat.
+Ici, `?Unit` indique la réception d’un accusé de réception sans données. Après `close`, l’endpoint possède encore `payload`. L’action suivante libère ce tampon.
 
-Vous pouvez vérifier l’échange avant de choisir un hôte. Koto indique le nombre d’opérations vérifiées et les ressources que le participant détient encore au moment de rendre son résultat.
+Avant de choisir un hôte, vérifiez quelles obligations subsistent au retour de l’endpoint.
 
 ```sh
 koto check examples/compiler/exchange.koto
 ```
 
 ```text
-checked examples/compiler/exchange.koto: 4 actions; 0 residual resources; session present: false
+checked examples/compiler/exchange.koto: 4 actions
+at return: no resources, session none
 ```
+
+Dans une copie du fichier, supprimez `close;` et `release payload;`. Koto affiche alors `at return: buffer payload, session end`. L’appelant conserve le tampon et la session. À l’état `end`, tous les messages ont été échangés, mais la session reste ouverte. Après `close`, Koto affiche `session none`.
 
 Pour voir ce que vérifie la déclaration de session, copiez le fichier et remplacez `send true;` par `send ();`. Lancez `koto check` sur la copie. Le diagnostic `expected send Bool` désigne la ligne modifiée. La valeur `()` est de type `Unit`.
 

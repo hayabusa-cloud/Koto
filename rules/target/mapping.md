@@ -46,7 +46,7 @@ Use this target when the request is about maintaining the Koto repository canon 
 | `Obs[P,E]`, `Π`       | payload plus explicit `iox` control classification and merge policy |
 | `R[Fd] R[BufReg] R[Token[Ring]]` | `iofd`, buffer, and token surfaces with explicit ownership scope |
 | `Shadow[Ring]`        | `uring.CQEView` or equivalent observation type |
-| `Μ`                   | `takt.CompletionMemory`; one `CompletionBuf` per runner, reused until one `Release` at drain |
+| `Μ`                   | [`takt.CompletionMemory`](../../realization/coeffects.md#i17--runner-boundary-observation-memory--μ--meta) supplies one buffer per `takt.Loop`. Poll within the configured limit and release the original slice at drain. |
 | `K` constraints       | interface satisfaction at handler/backend type |
 
 These rows define the canonical Go profile. Function/tuple, callback, or portable-struct encodings are separate named profiles and must prove a correspondence to these `kont` carriers; they are not interchangeable defaults.

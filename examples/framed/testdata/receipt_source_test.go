@@ -95,9 +95,29 @@ func selectedHost(path string) ([]byte, error) {
 	return src, nil
 }
 
-// Run beside the released urex verifier. Its framed recognizer binds the
-// Commit and TrySend result constructors to the same Draft incarnation. Its
-// receipt recognizer extracts the phase, guard, reclaim and debit operations.
+// Both recognizers read Go's selected files, including overlays. Take their
+// expected hashes independently from the release that supplied the verifier.
+func receiptProvider(selected, release string) (receiptProgram, error) {
+	hashes := make(map[string]string)
+	for _, name := range slices.Concat(receiptFiles, framedFiles) {
+		key := "urex/" + name
+		if _, ok := hashes[key]; ok {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(release, name))
+		if err != nil {
+			return receiptProgram{}, err
+		}
+		hashes[key] = fmt.Sprintf("%x", sha256.Sum256(b))
+	}
+	if _, err := framedSource(selected, hashes); err != nil {
+		return receiptProgram{}, err
+	}
+	return receiptSource(selected, hashes)
+}
+
+// Commit and TrySend must refer to the same Draft incarnation. The receipt
+// recognizer extracts the phase, guard, reclaim and debit operations.
 func TestKotoReceipt(t *testing.T) {
 	path := os.Getenv("KOTO_RECEIPT_HOST")
 	src, err := selectedHost(path)
@@ -113,25 +133,11 @@ func TestKotoReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := os.Getenv("KOTO_RECEIPT_SOURCE")
-	hashes := make(map[string]string)
-	for _, name := range slices.Concat(receiptFiles, framedFiles) {
-		if _, ok := hashes["urex/"+name]; ok {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(root, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		hashes["urex/"+name] = fmt.Sprintf("%x", sha256.Sum256(b))
-	}
-	if _, err := framedSource(root, hashes); err != nil {
-		t.Fatal(err)
-	}
-	phase, err := submittedPhase(root)
+	p, err := receiptProvider(root, os.Getenv("KOTO_UREX_RELEASE"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := receiptSource(root, hashes)
+	phase, err := submittedPhase(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,6 +158,26 @@ end Koto.Framed
 `, p.observeFrom, p.returnPhase, p.refusal, p.reclaim, p.debit, saved, phase, p.recordReject)
 	if err := os.WriteFile(os.Getenv("KOTO_RECEIPT_MODEL"), []byte(model), 0600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestKotoReceiptProviderMismatch(t *testing.T) {
+	// operation.go belongs only to the framed recognizer. Keep its syntax
+	// unchanged so that only the comparison with the release can reject it.
+	selected := t.TempDir()
+	if err := os.CopyFS(selected, os.DirFS(os.Getenv("KOTO_RECEIPT_SOURCE"))); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(selected, "operation.go")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(b, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := receiptProvider(selected, os.Getenv("KOTO_UREX_RELEASE")); err == nil || !strings.Contains(err.Error(), "operation.go") {
+		t.Fatalf("expected a release mismatch for operation.go, got %v", err)
 	}
 }
 

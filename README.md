@@ -321,17 +321,20 @@ release payload;
 return true;
 ```
 
-Here `?Unit` means the acknowledgment carries no data. Even after `close`, the endpoint still owns `payload` and must release it before returning.
+Here `?Unit` means the acknowledgment carries no data. After `close`, the endpoint still owns `payload`. The next action releases that buffer.
 
-You can check these obligations before choosing a host. Koto reports how many actions it checked and what the endpoint still owns when it returns.
+Before choosing a host, check which obligations remain when the endpoint returns.
 
 ```sh
 koto check examples/compiler/exchange.koto
 ```
 
 ```text
-checked examples/compiler/exchange.koto: 4 actions; 0 residual resources; session present: false
+checked examples/compiler/exchange.koto: 4 actions
+at return: no resources, session none
 ```
+
+Try removing both `close;` and `release payload;` in a copy. The report now reads `at return: buffer payload, session end`. The caller still owns the buffer and the session. At `end`, all messages have been exchanged, but the session is still open. After `close`, the report shows `session none`.
 
 To see what the session declaration checks, copy the file and change `send true;` to `send ();`. Run `koto check` on the copy. It points to the changed line and reports `expected send Bool`. Here `()` is a value of type `Unit`.
 

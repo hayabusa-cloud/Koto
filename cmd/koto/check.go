@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"code.hybscloud.com/koto/internal/gogen"
 	"code.hybscloud.com/koto/internal/lang"
@@ -20,6 +21,33 @@ import (
 const roleAssumption = "parser, nominal type checking and Boolean normalization correspond to the authored role"
 
 const goBlockNotice = "Go block parsed only. Use koto compile or koto check -target to check the host package."
+
+// A session at end still belongs to the caller. Only close consumes it.
+func residualSummary(r lang.Residual) string {
+	var b strings.Builder
+	if len(r.Resources) == 0 {
+		b.WriteString("no resources, ")
+	}
+	for _, resource := range r.Resources {
+		fmt.Fprintf(&b, "%s %s, ", resource.Kind, resource.Name)
+	}
+	b.WriteString("session ")
+	if !r.HasSession {
+		b.WriteString("none")
+		return b.String()
+	}
+	for _, action := range r.Session {
+		if action.Send {
+			b.WriteByte('!')
+		} else {
+			b.WriteByte('?')
+		}
+		b.WriteString(string(action.Type))
+		b.WriteByte('.')
+	}
+	b.WriteString("end")
+	return b.String()
+}
 
 func checkAssumptions(block *lang.GoBlock, claims ...string) []string {
 	if block != nil {

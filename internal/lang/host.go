@@ -94,15 +94,38 @@ func (b *GoBlock) SourcePositions() map[[2]int]token.Position {
 		imports := importTokens(src)
 		file := token.NewFileSet().AddFile("", -1, len(src))
 		var lex scanner.Scanner
-		lex.Init(file, src, nil, 0)
+		lex.Init(file, src, nil, scanner.ScanComments)
 		items := make(map[spelling][]token.Position)
 		cursor, previous := b.sourceStart(), 0
+		record := func(key spelling, pos token.Position) {
+			if original {
+				cursor = advanceSource(cursor, src[previous:pos.Offset])
+				previous, pos = pos.Offset, cursor
+			}
+			items[key] = append(items[key], pos)
+		}
 		for {
 			at, tok, lit := lex.Scan()
 			if tok == token.EOF {
 				return items
 			}
 			if tok == token.SEMICOLON {
+				continue
+			}
+			if tok == token.COMMENT {
+				// Go reports an unmatched embed pattern at the argument
+				// itself. Use the same directive parser as the loader.
+				d, ok := ast.ParseDirective(at, lit)
+				if !ok || d.Tool != "go" || d.Name != "embed" {
+					continue
+				}
+				args, err := d.ParseArgs()
+				if err != nil {
+					continue
+				}
+				for _, arg := range args {
+					record(spelling{kind: tok, text: arg.Arg}, file.PositionFor(arg.Pos, false))
+				}
 				continue
 			}
 			pos := file.PositionFor(at, false)
@@ -114,11 +137,7 @@ func (b *GoBlock) SourcePositions() map[[2]int]token.Position {
 				// their order and kind. Imports cannot contain numbers.
 				key.text = ""
 			}
-			if original {
-				cursor = advanceSource(cursor, src[previous:pos.Offset])
-				previous, pos = pos.Offset, cursor
-			}
-			items[key] = append(items[key], pos)
+			record(key, pos)
 		}
 	}
 	raw := tokens(b.input, true)

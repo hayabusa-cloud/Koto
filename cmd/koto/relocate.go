@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
@@ -18,8 +17,7 @@ import (
 )
 
 func relocateEndpoint(args []string) error {
-	flags := flag.NewFlagSet("relocate", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
+	flags := commandFlags("relocate")
 	var via []string
 	flags.Func("via", "include a finite intermediate `endpoint` (repeat in revision order)", func(path string) error {
 		if path == "" {
@@ -34,13 +32,10 @@ func relocateEndpoint(args []string) error {
 	output := flags.String("o", "", "JSON resume table, or a Lean certificate for -pc")
 	check := flags.Bool("check", false, "verify the saved output and its proof without writing")
 	hostReport := flags.String("host-report", "", "with -check, match the table to its embedded input in the Go host's adjacent compilation report")
-	const usage = relocateTableUsage + "\n       " + relocatePCUsage
 	timeout := flags.Duration("timeout", defaultProofTimeout, "proof-checking timeout")
 	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return printHelp(flags, fmt.Sprintf(`Usage: %s
-
-Use a .koto source for the compiler's layout or a .kir image for its exact
+			return printHelp(flags, relocateUsage, `Use a .koto source for the compiler's layout or a .kir image for its exact
 addresses. Use '-' for one endpoint on standard input.
 
 For finite endpoints, -via checks each move in order and writes one table.
@@ -50,9 +45,7 @@ table and its .proof.lean companion.
 
 For an exact destination after the actual polls, install -history from
 entry. Start the tag at zero, update it on commits and keep it on retries.
-Each table[pc][tag] holds [destination, onFalse, onTrue].
-
-Flags:`, usage))
+Each table[pc][tag] holds [destination, onFalse, onTrue].`)
 		}
 		return err
 	}
@@ -64,7 +57,7 @@ Flags:`, usage))
 	})
 	ext := filepath.Ext(*output)
 	if flags.NArg() != 2 || *timeout <= 0 || (single && (*pc < 0 || ext != ".lean")) || (!single && ext != ".json") {
-		return fmt.Errorf("usage: %s (timeout must be positive)", usage)
+		return fmt.Errorf("usage: %s (timeout must be positive)", relocateUsage)
 	}
 	if *hostReport != "" && (!*check || single) {
 		return fmt.Errorf("-host-report requires -check on a resume table")

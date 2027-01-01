@@ -291,8 +291,10 @@ materialize_Μ(μ,slab_m,observe(c,p))=(obs,μ')
 closeRunner_Μ(μ,slab_m)=μ'                               (M-CLOSE)
 ```
 
-`Μ` answers only: what finite observation medium materializes this runner step, and under what affine close law? `openRunner_Μ`, three-argument `materialize_Μ`, and `closeRunner_Μ` are its complete lifecycle. It is the operational carrier of frontier materialization, not a fourth source-language tracking plane. It does not own effect syntax (`kont`), endpoint-control classification (`iox`), or carried context (`cove`).
+`Μ` records where the runner stores observations and when it returns that storage. The runner acquires a slab with `openRunner_Μ`, reuses it through `materialize_Μ` and returns it at most once with `closeRunner_Μ`. The choice of storage leaves the computation (`kont`), result classification (`iox`) and context (`cove`) unchanged.
 
-For the declared Go/runtime realization, `takt.CompletionMemory` witnesses this interface through one `CompletionBuf(WithSize(n))` or `CompletionBuf()` call at runner creation, reuse of that buffer during the runner lifetime, and one `Release` at drain.
+In Go, `takt.NewLoop` asks its `takt.CompletionMemory` provider for one buffer. With `takt.WithMaxCompletions(n)`, the loop calls `CompletionBuf(takt.WithSize(n))`. The provider may return more than `n` slots. The loop passes only `slab[:n:n]` to `Backend.Poll`, so the extra storage cannot increase the requested batch size. With no explicit limit, `CompletionBuf()` supplies the default buffer and its length sets the limit.
+
+`Loop.Drain` calls `Release` once with the original slice, including any extra slots. The I/O owner remains responsible for [outstanding requests and loans](lifetime.md).
 
 ---

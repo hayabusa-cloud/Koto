@@ -10,7 +10,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,8 +20,7 @@ import (
 )
 
 func linkEndpoints(args []string) error {
-	flags := flag.NewFlagSet("link", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
+	flags := commandFlags("link")
 	ports := flags.Bool("protocol", false, "compose protocol roles using the declared peers for data and ownership")
 	role := flags.String("role", "", "with -protocol, compile a linked endpoint or native Go backend")
 	provider := flags.String("transport", "", "native urex provider for -role (framed or stream)")
@@ -48,9 +46,7 @@ func linkEndpoints(args []string) error {
 		if !errors.Is(err, flag.ErrHelp) {
 			return err
 		}
-		return printHelp(flags, `Usage: koto link [flags] network.json
-
-Link one round or use -repeat for recurring roles.
+		return printHelp(flags, linkUsage, `Link one round or use -repeat for recurring roles.
 By default, each send and its matching receive happen together.
 Use -fifo to find the smallest uniform queue capacity or -placements
 to list the minimal allocations by route.
@@ -69,9 +65,7 @@ Compile a linked endpoint with -protocol -role NAME -o endpoint.ts.
 Omit -transport to supply your own transport on any target.
 Use -package NAME -o role.go for a portable Go package.
 Add -transport framed|stream for a native Go service, or use
--transport framed|stream -o main.go without -package for a command.
-
-Flags:`)
+-transport framed|stream -o main.go without -package for a command.`)
 	}
 	if flags.NArg() != 1 || *timeout <= 0 {
 		return fmt.Errorf("link requires one network manifest and a positive timeout")

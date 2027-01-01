@@ -140,61 +140,55 @@ func run(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("expected a command; run 'koto help' for usage")
 	}
-	if args[0] == "help" {
+	command, args := args[0], args[1:]
+	if command == "help" {
 		switch len(args) {
+		case 0:
+			return printRootHelp()
 		case 1:
-			args = []string{"-h"}
-		case 2:
-			args = []string{args[1], "-h"}
+			command, args = args[0], []string{"-h"}
 		default:
-			return fmt.Errorf("usage: koto help [guide|fmt|doctor|infer|ir|relocate|refine|specialize|check|compile|trace|handoff|link]")
+			return errors.New("usage: " + helpUsage)
 		}
 	}
-	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
-		_, err := io.WriteString(os.Stdout, rootHelp)
-		return err
+	if len(args) == 0 && (command == "-h" || command == "--help") {
+		return printRootHelp()
 	}
-	if args[0] == "guide" {
-		if len(args) == 1 {
+	switch command {
+	case "guide":
+		if len(args) == 0 {
 			_, err := io.WriteString(os.Stdout, koto.AgentGuide())
 			return err
 		}
-		if len(args) == 2 && (args[1] == "-h" || args[1] == "--help") {
-			_, err := fmt.Println("Usage: koto guide\nPrint the packaged guide and host runtime setup.")
-			return err
+		if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+			return reportf("Usage: %s\nPrint the packaged guide and host runtime setup.\n", guideUsage)
 		}
-		return errors.New("usage: koto guide")
+		return errors.New("usage: " + guideUsage)
+	case "doctor":
+		return doctor(args)
+	case "fmt":
+		return formatSource(args)
+	case "infer":
+		return inferConstructor(args)
+	case "link":
+		return linkEndpoints(args)
+	case "specialize":
+		return specializePure(args)
+	case "refine":
+		return refineSource(args)
+	case "relocate":
+		return relocateEndpoint(args)
+	case "handoff":
+		return handoff(args)
+	case "ir", "check", "compile", "trace":
+		return runEndpoint(command, args)
+	default:
+		return fmt.Errorf("unknown command %q; run 'koto help' for usage", command)
 	}
-	if args[0] == "fmt" {
-		return formatSource(args[1:])
-	}
-	if args[0] == "infer" {
-		return inferConstructor(args[1:])
-	}
-	if args[0] == "handoff" {
-		return handoff(args[1:])
-	}
-	if args[0] == "link" {
-		return linkEndpoints(args[1:])
-	}
-	if args[0] == "doctor" {
-		return doctor(args[1:])
-	}
-	if args[0] == "relocate" {
-		return relocateEndpoint(args[1:])
-	}
-	if args[0] == "refine" {
-		return refineSource(args[1:])
-	}
-	if args[0] == "specialize" {
-		return specializePure(args[1:])
-	}
-	if args[0] != "ir" && args[0] != "check" && args[0] != "compile" && args[0] != "trace" {
-		return fmt.Errorf("unknown command %q; run 'koto help' for usage", args[0])
-	}
-	command := args[0]
-	flags := flag.NewFlagSet(command, flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
+}
+
+func runEndpoint(command string, args []string) error {
+	flags := commandFlags(command)
 	var bindingPath, host, output, target, against, events, admission, issuer, replacement, retryPolicy, edit, traceProof, updates string
 	var jsonOutput, checkIR, compact, portable bool
 	var maxSilent *uint64
@@ -239,9 +233,9 @@ func run(args []string) error {
 		}
 	}
 	timeout := flags.Duration("timeout", defaultProofTimeout, "compilation and proof-checking timeout")
-	if err := parsePathFlags(flags, args[1:]); err != nil {
+	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return printHelp(flags, endpointHelp(command))
+			return printEndpointHelp(flags)
 		}
 		return fmt.Errorf("%s: %w; run 'koto %s -h' for usage", command, err, command)
 	}
@@ -474,10 +468,10 @@ func run(args []string) error {
 			return checkRole(ctx, sourcePath, data, role, image, jsonOutput, against)
 		}
 		var certificate string
-		count, unit := len(program.Actions), "actions"
+		count, unit := len(program.Actions), "action"
 		if graph != nil {
 			certificate = graphCertificate(endpoint, tree, out, graph)
-			count, unit = len(graph), "graph instructions"
+			count, unit = len(graph), "graph instruction"
 		} else {
 			certificate = lang.Certificate(program, residual, program.Actions)
 		}
@@ -491,8 +485,11 @@ func run(args []string) error {
 			}
 			return reportCheck(sourcePath, data, program, residual, proof)
 		}
-		return reportf("checked %s: %d %s; %d residual resources; session present: %t\n%s",
-			sourcePath, count, unit, len(residual.Resources), residual.HasSession, hostNotice(program.GoHost))
+		if count != 1 {
+			unit += "s"
+		}
+		return reportf("checked %s: %d %s\nat return: %s\n%s",
+			sourcePath, count, unit, residualSummary(residual), hostNotice(program.GoHost))
 	}
 	bindingData, err := os.ReadFile(bindingPath)
 	if err != nil {

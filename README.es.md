@@ -321,17 +321,20 @@ release payload;
 return true;
 ```
 
-Aquí `?Unit` indica la recepción de un acuse de recibo sin datos. Tras `close`, el extremo sigue siendo propietario de `payload` y debe liberar el búfer antes de devolver el resultado.
+Aquí `?Unit` indica la recepción de un acuse de recibo sin datos. Tras `close`, el extremo sigue siendo propietario de `payload`. La operación siguiente libera ese búfer.
 
-Puedes comprobar el intercambio antes de elegir un anfitrión. Koto indica cuántas operaciones ha comprobado y qué recursos siguen a cargo del extremo al terminar.
+Antes de elegir un anfitrión, comprueba qué obligaciones quedan cuando el extremo devuelve el resultado.
 
 ```sh
 koto check examples/compiler/exchange.koto
 ```
 
 ```text
-checked examples/compiler/exchange.koto: 4 actions; 0 residual resources; session present: false
+checked examples/compiler/exchange.koto: 4 actions
+at return: no resources, session none
 ```
+
+En una copia del archivo, elimina `close;` y `release payload;`. Koto mostrará `at return: buffer payload, session end`. Quien hizo la llamada conserva el búfer y la sesión. En el estado `end` ya se han intercambiado todos los mensajes, pero la sesión sigue abierta. Tras `close`, Koto muestra `session none`.
 
 Para ver qué comprueba la declaración de sesión, haz una copia del archivo y cambia `send true;` por `send ();`. Ejecuta `koto check` sobre la copia. El diagnóstico señala la línea modificada con el mensaje `expected send Bool`. El valor `()` tiene tipo `Unit`.
 

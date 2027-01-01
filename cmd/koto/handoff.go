@@ -9,7 +9,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
@@ -18,28 +17,23 @@ import (
 )
 
 func handoff(args []string) error {
-	flags := flag.NewFlagSet("handoff", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
+	flags := commandFlags("handoff")
 	proof := flags.String("proof", "", "save the independently replayable Lean certificate")
 	monitor := flags.String("monitor", "", "save the Go monitor for traffic.reports")
 	timeout := flags.Duration("timeout", defaultProofTimeout, "proof and finite search timeout")
-	const usage = "koto handoff [-proof path.lean] [-monitor path.go] [-timeout duration] handoff.json"
 	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return printHelp(flags,
-				"Usage: "+usage,
-				"Find the smallest wire range for the retained views, or show two conflicting turns.",
-				"List earlier replies that may still arrive in pending, each with its turn and original symbol.",
-				"Or use traffic to derive them from ordered sends and retirement reports.",
-				"Declare traffic.reports to keep tracking old replies after the cut.",
-				"Use traffic.additional_reports to compile a checked change of reports.",
-			)
+			return printHelp(flags, handoffUsage, `Find the smallest wire range for the retained views or show two conflicting turns.
+List replies that may still arrive in pending, each with its turn and original
+symbol. Alternatively, use traffic to derive them from ordered sends and
+retirement reports. Declare traffic.reports to track old replies after the cut.
+Use traffic.additional_reports to compile a checked change of reports.`)
 		}
 		return err
 	}
 	path := flags.Arg(0)
 	if flags.NArg() != 1 || path == "-" || *timeout <= 0 || (*proof != "" && filepath.Ext(*proof) != ".lean") || (*monitor != "" && filepath.Ext(*monitor) != ".go") {
-		return fmt.Errorf("usage: %s (timeout must be positive)", usage)
+		return fmt.Errorf("usage: %s (timeout must be positive)", handoffUsage)
 	}
 	if *monitor != "" {
 		if err := checkTargetName(*monitor); err != nil {

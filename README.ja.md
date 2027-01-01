@@ -321,17 +321,20 @@ release payload;
 return true;
 ```
 
-ここで `?Unit` はデータを伴わない確認応答の受信を表します。`close` の後もエンドポイントは `payload` を所有しているため、結果を返す前にバッファを解放する必要があります。
+ここで `?Unit` はデータを伴わない確認応答の受信を表します。`close` の後も、エンドポイントは `payload` を所有しています。次の操作でこのバッファを解放します。
 
-ホストを選ぶ前に、先ほどのプログラムを検査できます。Koto は検査した操作の数と、値を返す時点でエンドポイントが何を所有しているかを表示します。
+ホストを選ぶ前に、エンドポイントが値を返す時点で呼び出し元に何が残るかを確認してみましょう。
 
 ```sh
 koto check examples/compiler/exchange.koto
 ```
 
 ```text
-checked examples/compiler/exchange.koto: 4 actions; 0 residual resources; session present: false
+checked examples/compiler/exchange.koto: 4 actions
+at return: no resources, session none
 ```
+
+ファイルをコピーして `close;` と `release payload;` を削除すると、検査結果は `at return: buffer payload, session end` になります。呼び出し元はバッファとセッションを引き続き所有しています。`end` はすべてのメッセージをやり取りした状態で、セッションはまだ開いています。`close` を実行すると `session none` と表示されます。
 
 セッション宣言の働きは、ファイルをコピーして `send true;` を `send ();` に変えると確かめられます。コピーに対して `koto check` を実行すると、変更した行に `expected send Bool` と表示されます。`()` は `Unit` 型の値です。
 

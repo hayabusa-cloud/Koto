@@ -41,8 +41,10 @@ type packageInfo struct {
 	DepOnly        bool
 	ImportMap      map[string]string
 	Module         *struct{ GoVersion string }
-	Error          *struct{ Err string }
+	Error          *packageError
 }
+
+type packageError struct{ Pos, Err string }
 
 // HostEvidence records structural typing, not a behavioral host refinement.
 type HostEvidence struct {
@@ -92,15 +94,24 @@ func diagnosticSource(code []byte) []byte {
 	}
 }
 
-// The Go command reports the physical file behind an overlay. That file
-// disappears after validation. Give the author the original token when
-// possible and label diagnostics in the generated machine separately.
-func (b Binding) buildDiagnostic(message, candidate, output string, code []byte, abi HostABI) string {
-	if !strings.Contains(message, filepath.Base(candidate)+":") {
+// The compiler names the overlay's backing file. The package loader can
+// name the proposed output instead, with a separate position for the
+// import or embed pattern that failed.
+func (b Binding) buildDiagnostic(problem *packageError, candidate, output string, code []byte, abi HostABI) string {
+	message := problem.Err
+	if problem.Pos != "" {
+		message = problem.Pos + ": " + message
+	}
+	base := filepath.Base(output)
+	if !strings.Contains(message, filepath.Base(candidate)+":") && !strings.Contains(message, base+":") {
 		return message
 	}
-	// Go may shorten the overlay path relative to the host package.
-	names := []string{candidate}
+	names := []string{candidate, output}
+	// Match a shortened loader position only at the start. Another file
+	// in the package can end in a space followed by the same basename.
+	if strings.HasPrefix(message, base+":") {
+		names = append(names, base)
+	}
 	if rel, err := filepath.Rel(filepath.Dir(output), candidate); err == nil {
 		names = append(names, "."+string(filepath.Separator)+rel, rel)
 	}
@@ -277,7 +288,7 @@ func checkHost(ctx context.Context, dir, output string, code []byte, binding Bin
 	if err := os.WriteFile(overlayPath, overlay, 0600); err != nil {
 		return evidence, err
 	}
-	args := []string{"list", "-e", "-export", "-json", "-overlay", overlayPath}
+	args := []string{"list", "-e", "-export", "-deps", "-overlay", overlayPath}
 	// Go selects vendor or readonly by default. Preserve that source view,
 	// but keep an explicit request for module updates readonly.
 	if view.Mod == "mod" {
@@ -286,22 +297,31 @@ func checkHost(ctx context.Context, dir, output string, code []byte, binding Bin
 	// Only the original build decides acceptance. If the host fails and a
 	// directive could hide its locations, ask Go for physical positions on
 	// the same overlay. Keep the original error if the replay fails.
-	buildError := func(info *packageInfo) string {
-		if info.DepOnly || binding.goHost == nil {
-			return info.Error.Err
+	buildError := func(info *packageInfo) *packageError {
+		if binding.goHost == nil || info.DepOnly && info.Error.Pos == "" {
+			return info.Error
 		}
 		src := diagnosticSource(code)
 		if src == nil || os.WriteFile(candidate, src, 0600) != nil {
-			return info.Error.Err
+			return info.Error
 		}
-		data, err := command(append(args, ".")...)
-		var host packageInfo
-		if err != nil || json.Unmarshal(data, &host) != nil || host.ImportPath != info.ImportPath || host.Error == nil {
-			return info.Error.Err
+		// Go attaches a missing import's position to the dependency.
+		data, err := command(append(args, "-json=ImportPath,Error", ".")...)
+		if err != nil {
+			return info.Error
 		}
-		return host.Error.Err
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		for {
+			var retry packageInfo
+			if decoder.Decode(&retry) != nil {
+				return info.Error
+			}
+			if retry.ImportPath == info.ImportPath && retry.Error != nil {
+				return retry.Error
+			}
+		}
 	}
-	data, err = command(append(args, "-deps", ".")...)
+	data, err = command(append(args, "-json", ".")...)
 	if err != nil {
 		return evidence, err
 	}

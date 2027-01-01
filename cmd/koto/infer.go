@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"strings"
 
 	"code.hybscloud.com/koto/internal/lang"
@@ -16,14 +15,13 @@ import (
 )
 
 func inferConstructor(args []string) error {
-	flags := flag.NewFlagSet("infer", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
+	flags := commandFlags("infer")
 	timeout := flags.Duration("timeout", defaultProofTimeout, "proof-checking timeout")
 	if err := flags.Parse(args); err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
 			return err
 		}
-		return printHelp(flags, "Usage: koto infer [flags] 'expression'\n\nInfer the principal type scheme of a closed constructor expression and check it in Lean.")
+		return printHelp(flags, inferUsage, "Infer the principal type scheme of a closed constructor expression and check it in Lean.")
 	}
 	if flags.NArg() != 1 || *timeout <= 0 {
 		return fmt.Errorf("infer requires one quoted constructor expression and a positive timeout")

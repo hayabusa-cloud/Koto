@@ -159,7 +159,9 @@ koto: example.koto:2:8: unbound value "missing"
 
 The checker also resolves names in nested branches and branches excluded by a constant condition. A finite endpoint can use a value from a preceding `recv … as`, a local `let` or a typed tuple parameter in scope. Bindings introduced inside one arm are private to that arm.
 
-For an [embedded Go block](#embedding-go), `compile` and `check -target` trace each location in a Go build error back to the original token when possible. If two methods have the same name on the same receiver type, the diagnostic points to both declarations. A location such as `player.kir (embedded source):10:14` refers to line 10 of the source stored in the image. Edit the corresponding `.koto` file and rebuild the image.
+For an [embedded Go block](#embedding-go), `compile` and `check -target` trace Go build errors back to the original tokens when possible. A missing import points to the package path or its alias. If a `//go:embed` directive lists several patterns, the diagnostic points to the one that failed. If two methods have the same name on the same receiver type, Koto identifies both declarations.
+
+A location such as `player.kir (embedded source):10:14` refers to line 10 of the source stored in the image. Edit the corresponding `.koto` file and rebuild the image.
 
 A location labeled `generated player.go` refers to the proposed output. If the Go compiler flags several uses of a method’s result in the same action, Koto shows the required signature once. For example, if `Receive` returns progress as `int`, look for `recv.bool requires host.Receive with signature func() (bool, uint64, error)`. Correct the method or its binding. A failed build leaves the previous output in place.
 

@@ -16,7 +16,7 @@ Static checks need no Lean installation. Full acceptance requires the [pinned Le
 
 ## Check the Go modules
 
-The [compiler](go.mod), [framed sender](examples/framed/go.mod) and [lobby](examples/lobby/go.mod) each select their own dependencies. A shared Go workspace can change those versions. For example, the lobby uses `cove` v0.3.0, while the framed sender's `urex` v0.2.9 uses APIs from `cove` v0.2.1. Run the [module check](examples/check-modules.sh) from the repository root on Linux.
+The [compiler](go.mod), [framed sender](examples/framed/go.mod) and [lobby](examples/lobby/go.mod) each select their own dependencies. A shared Go workspace can change those versions. Run the [module check](examples/check-modules.sh) from the repository root on Linux.
 
 ```sh
 bash examples/check-modules.sh

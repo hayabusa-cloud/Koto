@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
@@ -17,8 +16,7 @@ import (
 )
 
 func specializePure(args []string) error {
-	flags := flag.NewFlagSet("specialize", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
+	flags := commandFlags("specialize")
 	output := flags.String("o", "", "output expression or report (.json)")
 	fuel := flags.Uint64("fuel", 64, "source step limit, or worker ticks with -budget (unused with -growth)")
 	check := flags.Bool("check", false, "compare the saved result and proof with a fresh replay")
@@ -33,11 +31,9 @@ func specializePure(args []string) error {
 	timeout := flags.Duration("timeout", defaultProofTimeout, "proof and rendering timeout")
 	if err := parsePathFlags(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return printHelp(flags,
-				"Usage: "+specializeUsage+"\n       "+growthUsage,
-				"Use '-' to read a utility from standard input.",
-				"With -budget, both 'fits' and 'exceeded' are successful checks. Read the JSON status on stdout.",
-			)
+			return printHelp(flags, specializeUsage, `Use '-' to read a utility from standard input.
+With -budget, both 'fits' and 'exceeded' are successful checks.
+Read the JSON status on standard output.`)
 		}
 		return err
 	}

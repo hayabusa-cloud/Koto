@@ -8,20 +8,20 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 
 	"code.hybscloud.com/koto/internal/lang"
 )
 
 func formatSource(args []string) error {
-	flags := flag.NewFlagSet("fmt", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
+	flags := commandFlags("fmt")
 	write := flags.Bool("w", false, "replace the source file, preserving permission bits")
 	check := flags.Bool("check", false, "fail if formatting would change the source; write nothing")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return printHelp(flags, "Usage: koto fmt [-w | -check] source.koto\n       koto fmt [-check] -\n\nFormat source with comments preserved; '-' reads standard input.\nWithout -w or -check, write formatted source to standard output.\nFormatting checks syntax, not typing or Lean proofs.\n\nFlags:")
+			return printHelp(flags, formatUsage, `Format source and preserve comments. Use '-' to read standard input.
+Without -w or -check, write the result to standard output.
+Formatting checks syntax. Use koto check for typing and proofs.`)
 		}
 		return fmt.Errorf("fmt: %w; run 'koto fmt -h' for usage", err)
 	}
