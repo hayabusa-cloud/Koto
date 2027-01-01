@@ -55,12 +55,20 @@ func TestInvalidRequestsPreserveStdin(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	host := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "player.go")
+	bound := filepath.Join(host, "machine.go")
+	if err := os.WriteFile(bound+".json", []byte("record"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		want string
 		args []string
 	}{
 		{"directly inside the host package", []string{"compile", "-host", host, "-binding", "host.json", "-o", outside, "-"}},
 		{"directly inside the host package", []string{"check", "-host", host, "-binding", "host.json", "-target", outside, "-"}},
+		{"has a host record", []string{"compile", "-portable", "-o", bound, "-"}},
+		{"has a host record", []string{"compile", "-o", bound, "-"}},
+		{"has a host record", []string{"compile", "-block", "round", "-from", "-", "-o", bound, "current.kir"}},
+		{"has a host record", []string{"compile", "-block", "resume", "-routes", "-", "-o", bound, "current.kir"}},
 		{"new.json", []string{"relocate", "-o", "resume.json", "-", "new.json"}},
 		{"step.json", []string{"relocate", "-via", "step.json", "-o", "resume.json", "-", "new.kir"}},
 		{"-next-issuer requires -issuer", []string{"trace", "-events", "missing.json", "-next-issuer", "next.go", "-"}},
@@ -197,13 +205,17 @@ func TestToolingWithoutToolchains(t *testing.T) {
 	reject("declaration file", "check", "-target", "utility.d.ts", "missing.kir")
 	reject("declaration file", "link", "-protocol", "-role", "player", "-o", "player.d.client.ts", "missing.json")
 	reject("declaration file", "link", "-protocol", "-role", "player", "-check", "-o", "player.d.ts", "missing.json")
-	// A monitor or linked endpoint must leave an installed host binding alone.
+	// Only a host build can replace an installed host binding. A named
+	// source can still select a host through an embedded Go block.
 	bound := filepath.Join(t.TempDir(), "player.go")
 	if err := os.WriteFile(bound+".json", []byte("record"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	reject("has a host record", "handoff", "-monitor", bound, "missing.json")
 	reject("has a host record", "link", "-protocol", "-role", "player", "-o", bound, "missing.json")
+	reject("has a host record", "compile", "-portable", "-o", bound, "missing.koto")
+	reject("missing.koto", "compile", "-o", bound, "missing.koto")
+	reject("missing.koto", "check", "-portable", "-target", bound, "missing.koto")
 	reject("missing.json", "link", "-protocol", "-role", "player", "-check", "-o", bound, "missing.json")
 	// These outputs must reach input selection, even without a toolchain.
 	reject("missing.kir", "compile", "-o", "_out/utility.go", "missing.kir")

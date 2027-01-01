@@ -116,7 +116,9 @@ Commands that check proofs default to `-timeout 30m` to allow for the first Lean
 
 Use an existing Go package or supply the whole host in a [Go block](#embedding-go). In either case, `-o` or `-target` must name a non-test Go file directly in that package, admitted by the selected Go command's build environment, including settings in `GOENV` and build tags in `GOFLAGS`. Caller overlays must leave the output path unmapped so that publishing the generated file affects subsequent builds. Dependency selection follows Go's automatic vendor/readonly mode or an explicit `-mod=vendor` or `-mod=readonly` in `GOFLAGS`. An explicit `-mod=mod` is checked as readonly, so validation does not enable module updates. Host dependencies must already be available, including in a selected vendor tree. Cgo host source and promoted or interface host methods are outside this binding fragment.
 
-Go opens a relative `-overlay` path from the host directory and follows symbolic links along the way. Inside the file, Go cleans the paths in `Replace` relative to that same directory. If an overlay shares the generated file with another package in the build, Koto checks both packages against the proposed file before publishing it.
+Go opens a relative `-overlay` path from the host directory and follows symbolic links along the way. Inside the file, Go cleans the paths in `Replace` relative to that same directory.
+
+If a dependency shares the generated Go file through an overlay or a symbolic link, Koto checks both packages against the proposed file before publishing it. For example, if a server and a replay package compile the same endpoint, both hosts must implement any new send method it calls.
 
 Keep the overlay file and the host’s Go sources separate from the generated target, proof and verification record. Koto follows symbolic links and overlay mappings when checking for collisions. This protects test files and sources excluded by build constraints, even though they do not contribute to the host’s type check. You can still [embed a generated file](#evidence-and-trust-boundary) as data.
 

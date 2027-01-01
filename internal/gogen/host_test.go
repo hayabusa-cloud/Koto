@@ -392,25 +392,48 @@ func TestHostBuildInputs(t *testing.T) {
 
 func TestHostOverlayInDependency(t *testing.T) {
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "-overlay=overlay.json")
+	t.Run("overlay", func(t *testing.T) {
+		t.Setenv("GOFLAGS", "-overlay=overlay.json")
+		dir := replayHost(t)
+		if err := os.WriteFile(filepath.Join(dir, "overlay.json"), []byte(`{"Replace":{"../machine.go":"machine.go"}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		checkReplayBuild(t, dir)
+	})
+	t.Run("symlink", func(t *testing.T) {
+		t.Setenv("GOFLAGS", "")
+		dir := replayHost(t)
+		if err := os.Symlink("room/machine.go", filepath.Join(filepath.Dir(dir), "machine.go")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		checkReplayBuild(t, dir)
+	})
+}
+
+// The room and its replay dependency share one machine. Only the room's
+// host can send a Boolean.
+func replayHost(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, "room")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	// The room and its replay dependency share one machine through the
-	// overlay. Only the room's host can send a Boolean.
 	const host = "type Host struct{}\nfunc (*Host) Close() (uint64,error) { return 0,nil }\n"
 	for name, data := range map[string]string{
-		"go.mod":            "module test.local/replay\ngo 1.27\n",
-		"host.go":           "package host\n" + host,
-		"room/host.go":      "package host\nimport _ \"test.local/replay\"\n" + host + "func (*Host) SendBool(bool) (uint64,error) { return 1,nil }\n",
-		"room/overlay.json": `{"Replace":{"../machine.go":"machine.go"}}`,
+		"go.mod":       "module test.local/replay\ngo 1.27\n",
+		"host.go":      "package host\n" + host,
+		"room/host.go": "package host\nimport _ \"test.local/replay\"\n" + host + "func (*Host) SendBool(bool) (uint64,error) { return 1,nil }\n",
 	} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
+	return dir
+}
+
+func checkReplayBuild(t *testing.T, dir string) {
+	t.Helper()
 	target := filepath.Join(dir, "machine.go")
 	for _, tc := range []struct {
 		source string
@@ -418,6 +441,7 @@ func TestHostOverlayInDependency(t *testing.T) {
 	}{
 		{"session end; close; return ();", true},
 		{"session !Bool.end; send true; close; return ();", false},
+		{"session end; close; return ();", true},
 	} {
 		p := program(t, tc.source)
 		b := binding(t, p)

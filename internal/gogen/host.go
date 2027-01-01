@@ -29,11 +29,13 @@ import (
 )
 
 type packageInfo struct {
+	Dir            string
 	ImportPath     string
 	Name           string
 	Export         string
 	GoFiles        []string
 	IgnoredGoFiles []string
+	InvalidGoFiles []string
 	TestGoFiles    []string
 	XTestGoFiles   []string
 	EmbedFiles     []string
@@ -280,14 +282,7 @@ func checkHost(ctx context.Context, dir, output string, code []byte, binding Bin
 	} else {
 		buildView[stage] = ""
 	}
-	overlay, err := json.Marshal(struct{ Replace map[string]string }{buildView})
-	if err != nil {
-		return evidence, err
-	}
 	overlayPath := filepath.Join(stage, "overlay.json")
-	if err := os.WriteFile(overlayPath, overlay, 0600); err != nil {
-		return evidence, err
-	}
 	args := []string{"list", "-e", "-export", "-deps", "-overlay", overlayPath}
 	// Go selects vendor or readonly by default. Preserve that source view,
 	// but keep an explicit request for module updates readonly.
@@ -321,20 +316,15 @@ func checkHost(ctx context.Context, dir, output string, code []byte, binding Bin
 			}
 		}
 	}
-	data, err = command(append(args, "-json", ".")...)
+	packages, err := outputs.listPackages(overlayPath, buildView, func() ([]byte, error) {
+		return command(append(args, "-json", ".")...)
+	})
 	if err != nil {
 		return evidence, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
 	archives := make(map[string]string)
 	var root packageInfo
-	for {
-		var info packageInfo
-		if err := decoder.Decode(&info); err == io.EOF {
-			break
-		} else if err != nil {
-			return evidence, err
-		}
+	for _, info := range packages {
 		if info.Error != nil {
 			message := binding.buildDiagnostic(buildError(&info), candidate, output, code, abi)
 			return evidence, fmt.Errorf("host build %s: %s", info.ImportPath, message)
@@ -534,6 +524,64 @@ func (outputs hostOutputs) overlay(dir string, view BuildView) map[string]string
 		}
 	}
 	return build
+}
+
+// Go applies overlays by filename, before following symbolic links. A
+// dependency can therefore read an old machine through a different name.
+// Recompute imports, errors and exports whenever we discover such a name.
+func (outputs hostOutputs) listPackages(path string, build map[string]string, list func() ([]byte, error)) ([]packageInfo, error) {
+	for {
+		overlay, err := json.Marshal(struct{ Replace map[string]string }{build})
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(path, overlay, 0600); err != nil {
+			return nil, err
+		}
+		data, err := list()
+		if err != nil {
+			return nil, err
+		}
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		var packages []packageInfo
+		before := len(build)
+		for {
+			var info packageInfo
+			if err := decoder.Decode(&info); err == io.EOF {
+				break
+			} else if err != nil {
+				return nil, err
+			}
+			if info.DepOnly {
+				outputs.linkSources(build, &info)
+			}
+			packages = append(packages, info)
+		}
+		if len(build) == before {
+			return packages, nil
+		}
+	}
+}
+
+func (outputs hostOutputs) linkSources(build map[string]string, pkg *packageInfo) {
+	// A first build leaves a dangling link in InvalidGoFiles. An old build
+	// constraint can put the same source in IgnoredGoFiles.
+	for _, files := range [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.IgnoredGoFiles, pkg.InvalidGoFiles} {
+		for _, name := range files {
+			path := filepath.Join(pkg.Dir, name)
+			if _, mapped := build[path]; mapped {
+				continue
+			}
+			info, err := os.Lstat(path)
+			if err != nil || info.Mode()&os.ModeSymlink == 0 {
+				continue
+			}
+			entry, err := outputs.resolve(path)
+			if file, ok := outputs[entry]; err == nil && ok {
+				build[path] = file.staged
+			}
+		}
+	}
 }
 
 // Resolve links only up to the first output entry. Publication replaces that

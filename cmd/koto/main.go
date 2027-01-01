@@ -305,10 +305,15 @@ func runEndpoint(command string, args []string) error {
 			return err
 		}
 	}
-	// An explicit host fixes the destination before we consume stdin.
+	// Only a named source can select an implicit Go host. Reject known
+	// portable output conflicts before reading the program or its companion.
 	if host != "" {
 		host, output, err = resolveHostTarget(host, output)
 		if err != nil {
+			return err
+		}
+	} else if command == "compile" && (portable || utilityOnly || sourcePath == "-") {
+		if err := checkProjectionOutput(output, false); err != nil {
 			return err
 		}
 	}

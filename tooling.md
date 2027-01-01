@@ -161,6 +161,8 @@ koto check -target gate_koto.go gate.koto
 
 Portable endpoints, linked services and handoff monitors leave host records untouched. If the destination already has a record, choose a separate path with `-o` for an endpoint or service, or `-monitor` for a monitor.
 
+To rebuild a Go host from standard input, pass both `-binding` and `-host`. Without them, `koto compile -o gate_koto.go -` rejects an existing `gate_koto.go.json` before reading the program.
+
 | Task | Command |
 | --- | --- |
 | Export a portable graph and its Lean proof | `koto ir -o endpoint.kir source.koto` |
