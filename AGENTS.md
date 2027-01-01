@@ -54,14 +54,6 @@ koto ir -timeout 30m -o referee.kir referee.koto
 
 Keep `referee.kir` and its proof `referee.kir.proof.lean` together. You can check the pair against the source before generating code.
 
-## Check a local rule
-
-For a repeated request and reply, write a pure function of state and input. Return a record whose first field is the reply and whose second field is the next state. In the role, use `serve(initial, step)` to repeat it. Each `law` names the state, input and actual result. Use `reduce` for a concrete case or `reduce fn` to specialize a function.
-
-Run `koto check -json dungeon.koto` to inspect the laws, reductions and host requirements. Keep an accepted source as a reference. After a change, run `koto check -against dungeon.koto revised.koto`. If a law fails, replay the reported call. Pass the same `-against dungeon.koto` to `compile` and `check -target` to carry the laws into the saved proof. Check a live handoff separately with `koto relocate`.
-
-Run `koto compile dungeon.koto` for Go or `koto compile -target ts dungeon.koto` for TypeScript. Check the generated client and its proof with `koto check -target dungeon_koto.ts dungeon.koto`. Compilation runs the local checks itself.
-
 ## Link a round
 
 Each player sends a direction and returns the referee’s reply. For a direction, `true` means left and `false` means right. Save this player as `left.koto`.
@@ -127,31 +119,72 @@ Each host asks its endpoint for the next action and supplies the result. For a d
 
 Can a practice striker that always returns `true` take over mid-kick? If the keeper has received its verdict and the striker is still waiting, the striker’s reply is already queued. A reported goal lets the host switch before the striker reads it. A save or an undisclosed verdict keeps the original striker in play. Run all three cases from the Koto source tree with `node examples/penalty-kick/queued-verdict.mjs`.
 
+## Check a local rule
+
+A player who finds a key before the dungeon opens keeps it for the next visit. Save this role as `dungeon.koto` in a new directory. The gate and referee both define `KotoOffer` and `KotoNext` in Go, so they need separate packages.
+
+```text
+role Gate {
+  type Visit = (foundKey: Bool, mayEnter: Bool);
+  type Turn = (open: Bool, keep: Bool);
+  fn decide(ready: Bool, allowed: Bool): Turn = Turn(ready && allowed, ready && !allowed);
+  fn enter(held: Bool, v: Visit): Turn = decide(held || v.foundKey, v.mayEnter);
+  reduce enter(false, Visit(true, false));
+  reduce fn holding(v: Visit): Turn = enter(true, v);
+  serve(false, enter) {
+    law access(held, v, t) = t.open == ((held || v.foundKey) && v.mayEnter);
+    law inventory(held, v, t) = t.keep == ((held || v.foundKey) && !t.open);
+  }
+}
+```
+
+`serve` starts with no key. Each visit calls the pure function `enter`, sends the first result field (`open`) and retains the second (`keep`). Each law checks the actual result for every state and input.
+
+```sh
+koto check -json dungeon.koto
+koto compile dungeon.koto
+koto compile -target ts dungeon.koto
+koto check -target dungeon_koto.ts dungeon.koto
+```
+
+The report covers eight cases. The first `reduce` returns `Turn(false, true)`. The door stays closed and the player keeps the key. `reduce fn` specializes the next visit for a player who already holds a key.
+
+Copy `dungeon.koto` to `revised.koto` and change `decide` in the copy. Check the revision against the original laws. Give it a separate Go package so you can build both versions together.
+
+```sh
+koto check -against dungeon.koto revised.koto
+mkdir -p revised
+koto compile -against dungeon.koto -o revised/gate.go revised.koto
+koto check -against dungeon.koto -target revised/gate.go revised.koto
+```
+
+If a law fails, replay the call Koto reports. Use the same `-against` reference when generating and checking the proof. Check a live handoff separately with `koto relocate`.
+
 ## Install the host runtime
 
 The linker checks a round offline. When your Go server connects live players, use Koto’s native `code.hybscloud.com` stack. The `urex` runtime requires Linux 6.18 or newer with io_uring enabled. Standard Go 1.27+ works. [Atomix Go](https://github.com/hayabusa-cloud/go/releases) is optional.
 
-For a new server module, run `go mod init example.com/mygame` first. Add the runtime to your module and inspect the selected versions.
+For a new server module, run `go mod init example.com/mygame` first. These commands use the server’s own `go.mod` even if a parent directory contains a `go.work` file.
 
 ```sh
-go get code.hybscloud.com/urex
-go list -m code.hybscloud.com/urex code.hybscloud.com/uring
+GOWORK=off go get code.hybscloud.com/urex
+GOWORK=off go list -m code.hybscloud.com/urex code.hybscloud.com/uring
 ```
 
-The server owns the event loop and its completions. By default, `koto compile` generates a portable endpoint whose host inspects each action. To bind Go methods directly, supply `-binding host.json -host directory -o directory/role.go`. A trailing Go block selects the source directory and its `host.json` automatically for Go output. For a linked protocol, `koto link -protocol -role` can generate a Go service with a `urex` transport. See `koto help link` for the options.
+The server owns the event loop and its completions. It can drive a portable endpoint one action at a time or call a generated `Step` method that invokes the host’s Go methods directly. For a linked protocol, `koto link -protocol -role` can generate a Go service with a `urex` transport. See `koto help link` for the options.
 
-Before writing a Go host, run `koto check -json referee.koto`. For each key in `required_bindings`, choose a method name and implement the type in `go_signatures`. For example, the referee reads both players’ choices through one `recv.bool` method returning `(bool, uint64, error)`.
+To bind the gate, use the report from `koto check -json dungeon.koto`. In `host.json`, map each key in `required_bindings` to a method with the signature in `go_signatures`. Following the order in `wire_fields`, the `recv.bool` method supplies `Visit.foundKey` and then `Visit.mayEnter` from the same visit. The gate sends its decision through `send.bool` and keeps the key state locally.
 
-You can put Go imports and host methods in a single `go { ... }` block after the endpoint. Keep the game rule in Koto and use the methods to supply observations or perform actions. `koto check` parses the block. For Go output, `koto compile` and `koto check -target` use the adjacent `host.json` by default. Pass `-portable` to both commands to generate and check a Go endpoint without the host. The portable image includes the source, so keep private server code in separate Go files.
+For a separate Go host, pass `-binding host.json -host directory -o directory/role.go` to `koto compile`. You can also put Go imports and methods in a single `go { ... }` block after the endpoint. `koto check` parses the block. For Go output, `koto compile` and `koto check -target` use the adjacent `host.json` by default. Pass `-portable` to both commands to generate and check a Go endpoint without the host. The portable image includes the source, so keep private server code in separate Go files.
 
-To follow a decision through a real host, open `examples/framed/gate/gate.koto` in the Koto sources. A player spends a key to enter a dungeon. The Go block checks eligibility once per visit. When a send blocks, the host retries the same reply. Run these checks from the repository root.
+The Koto checkout pairs the same gate with a Go host. Compare `examples/framed/gate/host.json` with the report and run both tests from the repository root.
 
 ```sh
 koto check -json examples/framed/gate/gate.koto
-GOWORK=off go -C examples/framed test -count=1 -run '^TestGate$' -v .
+GOWORK=off go -C examples/framed test -count=1 -run '^(TestGate|TestVisitSnapshot)$' -v . ./gate
 ```
 
-The two reachable entries represent a player with and without a key. The test closes the entrance while the second reply waits. The player still gets in, then needs another key on the next visit.
+`TestVisitSnapshot` checks eligibility in all four room states. In `TestGate`, the entrance closes while the second reply waits for a free buffer. The host retries the same reply. The player gets in and needs another key on the next visit.
 
 ## Bootstrap
 

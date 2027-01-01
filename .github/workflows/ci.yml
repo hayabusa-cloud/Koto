@@ -239,7 +239,7 @@ jobs:
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/transfer.sh
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/entry.sh
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_REF" == refs/tags/v* ]]; then
-            GOPROXY=https://proxy.golang.org sh examples/framed/award.sh --versions v0.1.2 v0.1.1
+            GOPROXY=https://proxy.golang.org sh examples/framed/award.sh --versions v0.1.2 v0.1.2
             GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/tree.sh 64
             GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/regroup.sh
           fi

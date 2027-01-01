@@ -272,15 +272,15 @@ The endpoint requests a Boolean with `recv Bool`. The binding tells Koto to call
 }
 ```
 
-With these two files in a new directory, build the `room` package and verify the generated code.
+With these two files in a new directory, build the `room` package and verify the generated code. Use `GOWORK=off` for all three host operations so Koto and Go both use the new module even inside an existing workspace.
 
 ```sh
 go mod init example.org/room
 koto fmt -w player.koto
 koto ir -o player.kir player.koto
-koto compile -binding host.json -host . -o player.go player.kir
-koto check -binding host.json -host . -target player.go player.kir
-go build .
+GOWORK=off koto compile -binding host.json -host . -o player.go player.kir
+GOWORK=off koto check -binding host.json -host . -target player.go player.kir
+GOWORK=off go build .
 ```
 
 In `player.go`, the first call to `Player.Step` reads the command. The second closes the session and returns the decision. With `&Host{Command: "ready"}`, the result is `true`. Any other command yields `false`.

@@ -69,15 +69,18 @@ For example, a [ballot](../internal/lang/role_data_test.go) computes `let live =
 
 Copy `dungeon.koto` to `revised.koto`. Change the helper or replace it with a different implementation, keeping the same state, input and reply types. The revised service can even omit its law block and end in `serve(false, enter);`.
 
+Both Go implementations define `KotoOffer` and `KotoNext`. Generate the revision in its own directory so you can build both packages together.
+
 ```sh
 koto check -against dungeon.koto revised.koto
-koto compile -against dungeon.koto revised.koto
-koto check -against dungeon.koto -target revised_koto.go revised.koto
+mkdir -p revised
+koto compile -against dungeon.koto -o revised/gate.go revised.koto
+koto check -against dungeon.koto -target revised/gate.go revised.koto
 ```
 
 Koto takes the laws and initial state from the reference. It expands any helper used in those laws in the reference's scope. Changing a helper in the candidate cannot weaken an imported obligation. The reference must declare at least one law. The check covers the candidate's own laws as well.
 
-The second command repeats the checks and includes the reference predicates in the generated proof. Its theorem `Required.conforms` relates those predicates to the revised graph `Candidate.code`. The last command replays the proof and checks the saved code without rewriting either file. Supply the same reference when replaying the proof.
+`koto compile` repeats the checks and includes the reference predicates in the generated proof. Its theorem `Required.conforms` relates those predicates to the revised graph `Candidate.code`. The last command replays the proof and checks the saved code without rewriting either file. Supply the same reference when replaying the proof.
 
 You can import both portable proofs into one Lean client. The original exports `main` and `driver_history`. The revision exports `Candidate.replay` and `Candidate.driver_history`. For compact graphs, the proofs about shared addresses live in `Sharing` and `Candidate.Sharing`, respectively.
 

@@ -379,7 +379,7 @@ sh examples/framed/award.sh /path/to/zws /path/to/zh3
 For a published pair, `--versions` verifies the downloads and rejects replacements or a change to either requested version.
 
 ```sh
-sh examples/framed/award.sh --versions v0.1.2 v0.1.1
+sh examples/framed/award.sh --versions v0.1.2 v0.1.2
 ```
 
 Go selects one `urex` version for the sender and both providers. The script prints that version alongside the selected protocol modules, then checks HTTP/2, WebSocket and QUIC operations against the sources used by the build.
