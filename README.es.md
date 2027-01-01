@@ -16,11 +16,11 @@ Compila protocolos multijugador para Go, C#, C++17, TypeScript y WebAssembly.
 
 Koto es una representación intermedia tipada (IR) y un compilador para componer protocolos multijugador sobre sistemas de E/S que notifican la finalización de cada operación.
 
-En Koto, cada participante tiene su propio programa, llamado *extremo del protocolo*. En él se especifican los mensajes que envía y recibe, en qué orden y qué recursos tiene a su cargo. Puedes comprobar un solo extremo y después enlazarlo con los demás para simular una ronda en tu equipo.
+Empieza por un participante. Su programa, llamado *extremo del protocolo*, especifica qué mensajes envía y recibe, en qué orden y qué recursos tiene a su cargo. Puedes comprobar cada extremo por separado y luego enlazarlos para simular una ronda sin tener que configurar un servidor.
 
-Piensa en un [penalti](#un-penalti-entre-dos-jugadores). El delantero tira a la izquierda y el portero se lanza al mismo lado. Ambos deberían ver «parada». Si el árbitro omite una respuesta, `koto check` lo detecta. Si comunica «gol» a uno y «parada» al otro, las dos respuestas siguen siendo booleanos válidos. Con `koto link` puedes ver qué recibió cada jugador y [comparar los veredictos con la regla del juego](#comparar-los-veredictos).
+Piensa en un [penalti](#un-penalti-entre-dos-jugadores). Si el árbitro omite una respuesta, `koto check` puede detectarlo antes de que escribas los programas de los jugadores. El árbitro aún podría anunciar «gol» al delantero y «parada» al portero. Ambas respuestas son booleanos válidos. Con `koto link` puedes seguir el tiro, la estirada y las dos respuestas, y [comparar cada veredicto con la regla del juego](#comparar-los-veredictos).
 
-Koto [genera el código del servidor y de los clientes](#generar-el-código-del-servidor-y-del-cliente) a partir de esos mismos programas. Tu aplicación se encarga de la E/S e indica a cada extremo cuándo surte efecto una operación. En el [ejemplo en red](#generar-un-servicio-en-go-y-dos-clientes), dos clientes, uno en TypeScript y otro en WebAssembly, compiten por el último objeto a través de un servicio en Go que usa `urex`, el entorno de ejecución de E/S de [code.hybscloud.com](https://code.hybscloud.com/).
+Cuando la ronda se desarrolle como esperabas, Koto puede [generar el código del servidor y de los clientes](#generar-el-código-del-servidor-y-del-cliente) a partir de esos mismos extremos. El código generado decide qué enviar y cuándo esperar. Tu aplicación se encarga de la E/S. En el [ejemplo en red](#generar-un-servicio-en-go-y-dos-clientes), dos clientes, uno en TypeScript y otro en WebAssembly, compiten por el último objeto a través de un servicio en Go que usa `urex`, el entorno de ejecución de E/S de [code.hybscloud.com](https://code.hybscloud.com/).
 
 [Instalar Koto](#instalación) · [Jugar una ronda](#un-penalti-entre-dos-jugadores) · [Trabajar con un agente](#trabajar-con-un-agente-de-programación) · [Conectar un anfitrión](#conectar-un-extremo-del-protocolo-con-su-anfitrión) · [Más ejemplos](#ejemplos-multijugador) · [Especificación](#leer-la-especificación) · [Plataformas](#plataformas-compatibles)
 
@@ -65,11 +65,11 @@ koto link -timeout 30m examples/penalty-kick/round.json
 
 ## Un penalti entre dos jugadores
 
-Cuando un jugador envía su dirección, `true` significa izquierda y `false`, derecha. En la respuesta del árbitro, `true` significa gol y `false`, parada. El delantero marca si las dos direcciones son distintas.
+El delantero tira a la izquierda y el portero se lanza al mismo lado. Ambos deberían ver «parada». Si el portero se lanza a la derecha, ambos deberían ver «gol».
 
 ### Comprobar un participante
 
-Empieza por el [árbitro](examples/penalty-kick/referee.koto). Guarda este programa como `referee.koto` en un directorio nuevo.
+Cada jugador envía una dirección (`true` para la izquierda y `false` para la derecha). El árbitro responde con un veredicto (`true` para gol y `false` para parada). Guarda el [programa del árbitro](examples/penalty-kick/referee.koto) como `referee.koto` en un directorio nuevo.
 
 ```text
 session ?Bool.?Bool.!Bool.!Bool.end;
@@ -84,7 +84,7 @@ return goal;
 
 La primera línea declara el *tipo de sesión* del árbitro. Se lee de izquierda a derecha. Cada `?Bool` indica que debe recibir un booleano y cada `!Bool`, que debe enviarlo. Al llegar a `end`, puede cerrar la sesión.
 
-La expresión `shotLeft != diveLeft` recoge la regla del juego. El árbitro calcula `goal` una sola vez, envía el resultado a cada jugador y lo devuelve al terminar.
+El delantero marca si las direcciones son distintas. El árbitro calcula `goal` una sola vez con `shotLeft != diveLeft`, envía el resultado a ambos jugadores y lo devuelve al terminar.
 
 Comprueba el árbitro antes de escribir los programas de los jugadores. Usa `-json` para obtener un [informe estructurado](tooling.md#machine-readable-results).
 
@@ -120,7 +120,7 @@ El delantero tira a la izquierda. Haz una copia del programa para el portero y c
 sed 's/send true;/send false;/' left.koto > right.koto
 ```
 
-Guarda esta configuración en `round.json`, junto a los tres programas. Asigna un programa a cada rol e indica con quién intercambia mensajes.
+El tipo de sesión del árbitro indica que debe recibir dos booleanos. ¿Cuál de ellos representa el tiro? Esta configuración asigna un programa a cada rol e indica a Koto de quién es el primer mensaje. Guárdala en `round.json`, junto a los tres programas.
 
 ```json
 {
@@ -154,9 +154,9 @@ koto check split.koto
 koto link split.json
 ```
 
-Ambos comandos se ejecutan correctamente. El árbitro envía dos booleanos en el orden previsto y cada jugador recibe uno. Para comprobar si se cumple la regla del juego, examina los valores del informe de `koto link`.
+Ambos comandos se ejecutan correctamente. `koto check` confirma que el árbitro envía dos booleanos en el orden previsto. `koto link` muestra que cada jugador recibe uno. Para comprobar si se cumple la regla del juego, examina los valores que aparecen en el informe.
 
-Calcula el resultado esperado a partir de las dos primeras entradas de `messages`. Compáralo con el `value.Bool` de cada `recipient` en las dos últimas. El valor que devuelve el árbitro figura en `participants`.
+Las dos primeras entradas de `messages` indican hacia dónde tira el delantero y hacia dónde se lanza el portero. Si las direcciones coinciden, ambas respuestas deben ser `false`. En caso contrario, deben ser `true`. En las dos últimas entradas, comprueba el `value.Bool` de cada `recipient`. El valor que devuelve el árbitro figura en `participants`.
 
 | Alineación | Tiro / estirada | Resultado esperado | Recibe el delantero | Recibe el portero | Devuelve el árbitro |
 | --- | --- | --- | --- | --- | --- |
@@ -164,13 +164,13 @@ Calcula el resultado esperado a partir de las dos primeras entradas de `messages
 | `save.json` | Izquierda / izquierda | Parada (`false`) | `false` | `false` | `false` |
 | `split.json` | Izquierda / izquierda | Parada (`false`) | `true` | `false` | `false` |
 
-En `split.json`, el árbitro devuelve el resultado correcto pero envía al delantero la respuesta equivocada. Comparar las dos respuestas revela el error. Contrastar cada una con la regla también permite detectar a un árbitro que siempre anuncia «gol» a **ambos** jugadores.
+En `split.json`, el árbitro devuelve el resultado correcto pero envía al delantero la respuesta equivocada. Basta con comparar las respuestas para ver que difieren. Si además contrastas cada una con el tiro y la estirada, también detectarás el error si el árbitro anuncia «gol» a **ambos** jugadores tras una parada.
 
 Para cada una de las cuatro combinaciones de tiro y estirada, la [prueba de la regla del juego](examples/penalty-kick/round_test.go) compara las dos respuestas y los tres valores de retorno con `shotLeft != diveLeft`. Para probar los programas incluidos en el repositorio, ejecuta `GOWORK=off go test -v ./examples/penalty-kick` desde la raíz.
 
 ## Generar el código del servidor y del cliente
 
-Usa los tres programas de `round.json`. Genera el programa del árbitro en Go para el servidor, el del delantero en TypeScript y el del portero en WebAssembly. La extensión del archivo de salida determina el destino.
+Ahora compila los tres programas de `round.json` para distintas plataformas. Usa Go para el árbitro en el servidor, TypeScript para el delantero y WebAssembly para el portero. La extensión del archivo de salida determina el destino.
 
 ```sh
 koto compile -o referee.go referee.koto
@@ -183,7 +183,7 @@ koto check -target keeper.wasm right.koto
 go build referee.go
 ```
 
-Para cada extremo, `koto check -target` verifica el archivo generado y su prueba con respecto al código fuente. El programa decide qué enviar y cuándo esperar. La aplicación que lo ejecuta, llamada *anfitrión*, elige la conexión y se encarga de la E/S.
+Para cada extremo, `koto check -target` verifica el archivo generado y su prueba con respecto al código fuente de Koto. La aplicación que ejecuta el extremo es su *anfitrión*. El anfitrión elige la conexión, se encarga de la E/S e indica al extremo cuándo puede avanzar.
 
 | Destino | Uso del código generado |
 | --- | --- |
@@ -214,7 +214,7 @@ Aquí `cmp` no imprime nada. Los dos archivos TypeScript son idénticos byte a b
 
 ## Trabajar con un agente de programación
 
-Cada jugador envía un booleano y espera otro como respuesta. Puedes reutilizar ambos programas en un acertijo para dos jugadores. Cada uno elige el Sol o la Luna y una puerta se abre si los símbolos coinciden.
+Los mismos programas de los jugadores sirven para otro juego. Cada uno envía un booleano y espera otro como respuesta. Esta vez, cada jugador elige el Sol o la Luna y una puerta se abre si los símbolos coinciden.
 
 Encarga al agente [una sola decisión](intake.md#give-a-coding-agent-one-decision) y dale los dos programas de los jugadores, [`left.koto`](examples/penalty-kick/left.koto) y [`right.koto`](examples/penalty-kick/right.koto). Pídele que lea las instrucciones del proyecto y ejecute `koto guide` para consultar la [guía de Koto](AGENTS.md).
 
@@ -243,7 +243,7 @@ Solo [el programa de la puerta](examples/penalty-kick/gate.koto) conoce las dos 
 +let open = sunA != sunB;
 ```
 
-El agente puede enlazar la puerta revisada con los grafos guardados de los jugadores y regenerar solo el extremo en Go. Si falla un caso, dale las dos elecciones, el resultado esperado y los mensajes de esa ejecución. Puedes omitir el código generado de los clientes.
+Cada jugador sigue enviando una elección y recibiendo una decisión. El agente puede enlazar la puerta modificada con los grafos guardados de los jugadores, comprobar los cuatro casos y regenerar solo el código de la puerta en Go. Si falla un caso, dale las dos elecciones, el resultado esperado y los mensajes de esa ejecución. Puedes omitir el código generado de los clientes.
 
 Con Node.js 24 instalado y `koto` en `PATH`, ejecuta el [acertijo de las dos salas](examples/penalty-kick/gate.md) desde la raíz del repositorio.
 
@@ -445,9 +445,9 @@ role Gate {
 
 El segundo `reduce` da `fn holding(v: Visit): Turn = Turn(v.mayEnter, !v.mayEnter);`. Cuando el jugador ya tiene una llave, la decisión solo depende del permiso de entrada. El participante sigue recibiendo los dos campos de `Visit`.
 
-La [sala](examples/framed/gate/room.go) usa `tempo` para seguir los cambios en el grupo y los periodos de acceso. En un [bloque de Go](compiler.md#embedding-go) justo después del rol, `NewVisit` comprueba ambas condiciones con `cove` cuando llega el jugador. La sala envía un único mensaje `Visit` a través de `sess`. El bloque también define `ReceiveBool`, que lee los dos campos de la misma visita en dos llamadas.
+La [sala](examples/framed/gate/room.go) usa `tempo` para saber si el jugador pertenece al grupo y si está abierto el acceso. Cuando llega el jugador, `NewVisit` en el [bloque de Go](compiler.md#embedding-go) consulta ambas condiciones una sola vez y guarda el resultado en `mayEnter`. La sala envía un único mensaje `Visit` a través de `sess`. `ReceiveBool` devuelve primero `foundKey` y reserva `mayEnter` para la segunda lectura.
 
-`koto compile` reúne estas declaraciones y el [método generado](examples/framed/gate/gate_koto.go) en un archivo de Go. Para enviar la respuesta, el método llama a [`SendBool`](examples/framed/gate/host.go). El anfitrión usa `takt` para enviar a `urex` la operación suspendida en `kont`. Si el espacio sigue ocupado, `iox.ErrWouldBlock` deja pendiente la respuesta.
+`koto compile` reúne las declaraciones de Go y el [método generado](examples/framed/gate/gate_koto.go) en un archivo. El método llama a [`SendBool`](examples/framed/gate/host.go) para responder. El anfitrión usa `takt` para enviar a `urex` la operación suspendida en `kont`. Si el espacio está ocupado, `iox.ErrWouldBlock` deja pendiente la respuesta. Cada reintento conserva la decisión original, aunque ya haya terminado el periodo de acceso.
 
 Al recibir `foundKey`, la puerta vincula el bit a una variable y comprueba su valor antes de solicitar `mayEnter`. El primer comando verifica que en cada visita bastan [dos reducciones internas consecutivas](realization/roles.md#bound-internal-work), por mucho que tarde la E/S.
 
@@ -648,7 +648,7 @@ Lean comprueba quién intercambió cada voto, si cada envío coincidió en el ti
 
 Sustituye `inferred.json` por [unanimous.json](examples/lobby/unanimous.json) en los tres comandos. El resultado cambia a `all_ready=true`. Se siguen intercambiando 28 mensajes y se realizan seis traspasos.
 
-Los mismos participantes pueden intercambiar votos mediante colas de capacidad limitada. Si una cola se llena, la gorutina conserva el envío pendiente y lo reanuda cuando queda espacio. Antes de liberar el búfer de la papeleta, el anfitrión comprueba que la sesión se ha cerrado y que el búfer sigue a su cargo. [Transporte con colas acotadas](examples/lobby/README.md#bounded-session-transport) · [Ciclo de vida de la papeleta](examples/lobby/wire/port.go)
+Los mismos participantes pueden intercambiar votos mediante [colas de capacidad limitada](examples/lobby/README.md#bounded-session-transport). Si una cola se llena, la gorutina conserva el envío pendiente y lo reanuda cuando queda espacio. El [anfitrión en Go](examples/lobby/wire/port.go) usa `tempo` para seguir el progreso de la sesión y saber quién tiene la papeleta. Una condición definida con `cove` permite liberar el búfer solo si la sesión se ha cerrado y el búfer sigue a cargo del anfitrión.
 
 En una sala con un protocolo finito, `koto link -fifo` calcula la menor capacidad común de las colas que permite terminar a todos. Usa `-placements` si cada ruta admite una capacidad distinta. En la [carrera de relevos](realization/roles.md#when-everyone-sends-first), tres colas iguales necesitan dos posiciones cada una. El reparto 2–1–1 también funciona. [Asignación de capacidad a las colas](realization/linking.md#buffered-delivery)
 

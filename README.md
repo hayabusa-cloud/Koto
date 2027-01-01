@@ -16,11 +16,11 @@ Compile multiplayer protocols to Go, C#, C++17, TypeScript, and WebAssembly.
 
 Koto is a typed intermediate representation (IR) and compiler for composing multiplayer protocols over completion-driven I/O.
 
-You write a program for each participant. This program, called an *endpoint*, describes the participant’s messages, their order, and the resources the participant owns. You can check each endpoint on its own, then link the endpoints to play a round locally.
+Start with one participant. Its program, called an *endpoint*, describes the messages it sends and receives, their order, and the resources it owns. You can check each endpoint on its own, then link the endpoints to play a round without setting up a server.
 
-Consider a [penalty kick](#a-two-player-penalty-kick). The striker shoots left and the keeper dives left. Both should see “Save.” With just the referee’s program, `koto check` can catch a missing reply. But a referee that tells one player “Goal” and the other “Save” still sends two valid Booleans. Run `koto link` to see what each player received and [compare the verdicts with the scoring rule](#compare-the-verdicts).
+Consider a [penalty kick](#a-two-player-penalty-kick). `koto check` can catch a missing reply from the referee before you write either player’s program. The referee could still tell the striker “Goal” and the keeper “Save.” Both replies are valid Booleans. Use `koto link` to trace the shot, the dive, and the two replies, then [compare each verdict with the scoring rule](#compare-the-verdicts).
 
-Koto [generates server and client code](#generate-server-and-client-code) from those same endpoints. Your application performs the I/O and tells the endpoint when it can advance. In the [live example](#generate-a-go-service-and-two-clients), TypeScript and WebAssembly clients compete for the last item through a Go service running on `urex`, the I/O runtime from [code.hybscloud.com](https://code.hybscloud.com/).
+Once the round plays as intended, Koto can [generate server and client code](#generate-server-and-client-code) from the same endpoints. The generated code decides what to send and when to wait. Your application handles the I/O. In the [network example](#generate-a-go-service-and-two-clients), TypeScript and WebAssembly clients compete for the last item through a Go service running on `urex`, the I/O runtime from [code.hybscloud.com](https://code.hybscloud.com/).
 
 [Install Koto](#installation) · [Play a round](#a-two-player-penalty-kick) · [Work with a coding agent](#work-with-a-coding-agent) · [Connect a host](#connect-an-endpoint-to-its-host) · [More examples](#multiplayer-examples) · [Specification](#read-the-specification) · [Platforms](#platform-support)
 
@@ -65,11 +65,11 @@ koto link -timeout 30m examples/penalty-kick/round.json
 
 ## A two-player penalty kick
 
-When a player sends a direction, `true` means left and `false` means right. In a reply from the referee, `true` means goal and `false` means save. The striker scores when the two directions differ.
+The striker shoots left and the keeper dives left. Both players should see “Save.” If the keeper dives right instead, both should see “Goal.”
 
 ### Check one role
 
-Start in a new directory and save the [referee’s program](examples/penalty-kick/referee.koto) as `referee.koto`.
+Each player sends a direction (`true` for left, `false` for right). The referee replies with a verdict (`true` for goal, `false` for save). Start in a new directory and save the [referee’s program](examples/penalty-kick/referee.koto) as `referee.koto`.
 
 ```text
 session ?Bool.?Bool.!Bool.!Bool.end;
@@ -84,7 +84,7 @@ return goal;
 
 The first line is the referee’s *session type*. Read it from left to right. Each `?Bool` means “receive a Boolean” and each `!Bool` means “send a Boolean.” At `end`, the referee can close the session.
 
-The expression `shotLeft != diveLeft` encodes the scoring rule. The referee computes `goal` once, sends it to each player, and returns it.
+The striker scores when the directions differ. The referee computes `goal` once with `shotLeft != diveLeft`, sends it to both players, and returns it.
 
 Check the referee before writing either player’s program. Use `-json` for a [structured report](tooling.md#machine-readable-results).
 
@@ -120,7 +120,7 @@ Use this program for the striker. For the keeper, make a copy and change the val
 sed 's/send true;/send false;/' left.koto > right.koto
 ```
 
-Save this lineup as `round.json` beside the three programs. It assigns a program to each role and tells Koto who exchanges each message.
+The referee’s session type calls for two incoming Booleans. Which one represents the shot? The lineup assigns a program to each role and tells Koto whose message comes first. Save it as `round.json` beside the three programs.
 
 ```json
 {
@@ -154,9 +154,9 @@ koto check split.koto
 koto link split.json
 ```
 
-Both commands succeed. The referee sends two Booleans in the right order, and each player receives one. To check the scoring rule, look at the values in the link report.
+Both commands succeed. `koto check` confirms that the referee sends two Booleans in the required order. `koto link` shows that each player receives one. To check the scoring rule, look at the values in the link report.
 
-Use the first two entries in `messages` to work out the expected verdict. Compare it with `value.Bool` for each `recipient` in the last two entries. The referee’s own return value appears in `participants`.
+Read the shot and dive from the first two entries in `messages`. If the directions match, both replies should be `false`. Otherwise, both should be `true`. In the last two entries, check `value.Bool` for each `recipient`. The referee’s own return value appears in `participants`.
 
 | Lineup | Shot / dive | Expected verdict | Striker receives | Keeper receives | Referee returns |
 | --- | --- | --- | --- | --- | --- |
@@ -164,13 +164,13 @@ Use the first two entries in `messages` to work out the expected verdict. Compar
 | `save.json` | Left / left | Save (`false`) | `false` | `false` | `false` |
 | `split.json` | Left / left | Save (`false`) | `true` | `false` | `false` |
 
-In `split.json`, the referee returns the right answer and sends the striker the wrong one. Comparing the two replies catches this mistake. Comparing each reply with the rule also catches a referee that always tells **both** players “Goal.”
+In `split.json`, the referee returns the correct verdict but sends the striker the wrong one. Comparing the replies catches the disagreement. Checking each reply against the shot and dive also catches a referee who tells **both** players “Goal” after a save.
 
 The [scoring test](examples/penalty-kick/round_test.go) compares both replies and all three return values with `shotLeft != diveLeft` for all four combinations of shot and dive. To run it against the bundled programs, use `GOWORK=off go test -v ./examples/penalty-kick` from the repository root.
 
 ## Generate server and client code
 
-Use the three programs from `round.json`. Compile the referee for a Go server, the striker for TypeScript, and the keeper for WebAssembly. The filename extension selects the target.
+Now compile the three programs from `round.json` for different platforms. Use Go for the referee on the server, TypeScript for the striker, and WebAssembly for the keeper. The extension of each output file selects the target.
 
 ```sh
 koto compile -o referee.go referee.koto
@@ -183,7 +183,7 @@ koto check -target keeper.wasm right.koto
 go build referee.go
 ```
 
-For each endpoint, `koto check -target` verifies the generated file and its proof against the source. The code decides what to send and when to wait. The application that runs it, called the *host*, chooses the connection and performs the I/O.
+For each endpoint, `koto check -target` verifies the generated file and its proof against the Koto source. The application that runs the endpoint is its *host*. The host chooses the connection, performs the I/O, and tells the endpoint when it can advance.
 
 | Target | Using the generated code |
 | --- | --- |
@@ -214,7 +214,7 @@ Here `cmp` prints nothing. The two TypeScript files are identical byte for byte.
 
 ## Work with a coding agent
 
-Each player sends one Boolean and waits for a Boolean reply. You can reuse both programs in a puzzle where the players pick Sun or Moon and a gate opens if their choices match.
+You can reuse both player programs in a different game. Each sends one Boolean and waits for one in return. This time, each player chooses Sun or Moon. A gate opens when their choices match.
 
 Give the agent [one decision to implement](intake.md#give-a-coding-agent-one-decision) and the two programs it needs to work with, [`left.koto`](examples/penalty-kick/left.koto) and [`right.koto`](examples/penalty-kick/right.koto). Ask it to read the project instructions and run `koto guide` for the [Koto workflow](AGENTS.md).
 
@@ -243,7 +243,7 @@ Only [the gate](examples/penalty-kick/gate.koto) sees both choices. The entire r
 +let open = sunA != sunB;
 ```
 
-The agent can link the revised gate with the saved player graphs and regenerate just the Go endpoint. If a case fails, give the agent the two choices, the expected answer, and the messages from that run. The generated client code can stay out of the prompt.
+The players still send one choice and receive one decision. The agent can link the revised gate with the saved player graphs, check all four cases, and regenerate just the Go gate. If a case fails, give the agent the choices, the expected result, and the messages from that run. The generated client code can stay out of the prompt.
 
 From the repository root, run the [two-room puzzle](examples/penalty-kick/gate.md) with Node.js 24 and `koto` on your `PATH`.
 
@@ -445,9 +445,9 @@ role Gate {
 
 The second `reduce` produces `fn holding(v: Visit): Turn = Turn(v.mayEnter, !v.mayEnter);`. Once the player has a key, only eligibility affects the decision. The endpoint still receives both fields of `Visit`.
 
-The [room](examples/framed/gate/room.go) tracks party membership and the entry window with `tempo`. In a [Go block](compiler.md#embedding-go) just below the role, `NewVisit` uses `cove` to check both conditions on arrival. The room sends a single `Visit` through `sess`. The block also defines `ReceiveBool`, so both reads come from the same visit.
+The [room](examples/framed/gate/room.go) uses `tempo` to track party membership and the entry window. When the player arrives, `NewVisit` in the [Go block](compiler.md#embedding-go) reads both conditions once and records the result in `mayEnter`. The room sends one `Visit` through `sess`. `ReceiveBool` returns `foundKey` first and saves `mayEnter` for the second read.
 
-`koto compile` puts these declarations and the [generated method](examples/framed/gate/gate_koto.go) in one Go file. To send the reply, the method calls [`SendBool`](examples/framed/gate/host.go). The host uses `takt` to submit the pending `kont` operation to `urex`. If the slot is busy, `iox.ErrWouldBlock` leaves the reply pending.
+`koto compile` puts the Go declarations and the [generated method](examples/framed/gate/gate_koto.go) in one file. The method calls [`SendBool`](examples/framed/gate/host.go) to reply. The host uses `takt` to submit the pending `kont` operation to `urex`. If the slot is busy, `iox.ErrWouldBlock` leaves the reply pending. Even if the entry window closes, each retry uses the original decision.
 
 After receiving `foundKey`, the gate binds the bit and tests it before asking for `mayEnter`. The first command checks that [two consecutive internal reductions](realization/roles.md#bound-internal-work) suffice throughout every visit, however long the I/O takes.
 
@@ -648,7 +648,7 @@ Lean checks who exchanged each vote, whether each send overlapped its matching r
 
 Try [unanimous.json](examples/lobby/unanimous.json) in place of `inferred.json` in all three commands. The decision changes to `all_ready=true`. The room still exchanges 28 messages and completes six handoffs.
 
-The same roles can exchange ballots over bounded queues. If a queue fills up, the worker keeps the pending send and resumes it when space opens. Before releasing the ballot buffer, the host checks that the session has closed and that it still owns the buffer. [Bounded session transport](examples/lobby/README.md#bounded-session-transport) · [Ballot lifetime](examples/lobby/wire/port.go)
+The same roles can exchange ballots over [bounded queues](examples/lobby/README.md#bounded-session-transport). If a queue fills up, the worker keeps the pending send and resumes it when space opens. The [Go host](examples/lobby/wire/port.go) uses `tempo` to track session progress and ballot ownership together. A `cove` guard allows release only when the session has closed and the host still owns the ballot buffer.
 
 For a finite room, `koto link -fifo` finds the smallest common queue capacity that lets everyone finish. Use `-placements` for different capacities per route. In the [recurring relay](realization/roles.md#when-everyone-sends-first), three equal queues need two slots each. A 2–1–1 split also works. [Queue placement](realization/linking.md#buffered-delivery)
 
