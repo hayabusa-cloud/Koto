@@ -30,14 +30,32 @@ func syntax(n ast.Node) string {
 	return b.String()
 }
 
-func routine(f *ast.File, name, signature string) (*ast.BlockStmt, error) {
+func (values *goBindings) routine(f *ast.File, name, signature string) (*ast.BlockStmt, error) {
 	for _, d := range f.Decls {
 		fn, ok := d.(*ast.FuncDecl)
 		if ok && fn.Recv == nil && fn.Name.Name == name && syntax(fn.Type) == signature && fn.Body != nil {
-			return fn.Body, nil
+			return fn.Body, values.predeclared(fn.Type)
 		}
 	}
 	return nil, fmt.Errorf("expected %s with signature %s", name, signature)
+}
+
+// Each embedded layout pattern begins with the type used by its methods.
+func (values *goBindings) checkLayout(file, pattern *ast.File) error {
+	want := pattern.Decls[0].(*ast.GenDecl).Specs[0].(*ast.TypeSpec)
+	for _, decl := range file.Decls {
+		group, ok := decl.(*ast.GenDecl)
+		if !ok || group.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range group.Specs {
+			typ := spec.(*ast.TypeSpec)
+			if typ.Name.Name == want.Name.Name && syntax(typ) == syntax(want) {
+				return values.predeclared(typ.Type)
+			}
+		}
+	}
+	return fmt.Errorf("expected type %s", syntax(want))
 }
 
 func returned(body []ast.Stmt) (string, error) {
@@ -86,14 +104,17 @@ func Certificate(ctx context.Context, family string, inputs ...Source) (string, 
 		files[i] = file
 		fmt.Fprintf(&header, "-- Go source SHA-256: %x\n", sha256.Sum256(src.Data))
 	}
+	var constants *goBindings
 	var declarations []*ast.File
 	switch family {
+	case "iox", "quic-varint-decode", "quic-byte-field":
+		// Only the bindings of the matched names matter for these operations.
+		constants, _ = resolveGo(fset, files, nil)
 	case "urex":
 		declarations = files[1:4] // The CQE flag test and declarations belong to uring.
 	case "http2", "websocket", "websocket-text", "quic", "quic-vote-end", "quic-vote":
 		declarations = files
 	}
-	var constants *goConstants
 	if len(declarations) > 0 {
 		arch, values, err := targetConstants(ctx, fset, declarations, family == "quic-vote-end" || family == "quic-vote")
 		if err != nil {
@@ -106,7 +127,7 @@ func Certificate(ctx context.Context, family string, inputs ...Source) (string, 
 	var proof string
 	switch family {
 	case "iox":
-		proof, err = classify(files[0])
+		proof, err = classify(files[0], constants)
 	case "http2":
 		proof, err = windows(files[0], constants)
 	case "websocket":
@@ -116,9 +137,9 @@ func Certificate(ctx context.Context, family string, inputs ...Source) (string, 
 	case "quic":
 		proof, err = widths(files[0], constants)
 	case "quic-varint-decode":
-		proof, err = varintDecode(files[0], "ConsumeVarint")
+		proof, err = varintDecode(files[0], constants, "ConsumeVarint")
 	case "quic-byte-field":
-		proof, err = varintBytes(files[0])
+		proof, err = varintBytes(files[0], constants)
 	case "quic-vote-end", "quic-vote":
 		proof, err = voteReceipt(files[0], constants)
 		if err == nil && family == "quic-vote" {
@@ -137,7 +158,7 @@ func Certificate(ctx context.Context, family string, inputs ...Source) (string, 
 	return header.String() + proof, nil
 }
 
-func classify(file *ast.File) (string, error) {
+func classify(file *ast.File, constants *goBindings) (string, error) {
 	standardErrors := false
 	for _, imp := range file.Imports {
 		standardErrors = standardErrors || (imp.Path.Value == `"errors"` && imp.Name == nil)
@@ -146,11 +167,11 @@ func classify(file *ast.File) (string, error) {
 		return "", fmt.Errorf("expected package iox with the standard errors import")
 	}
 	labels := map[string]string{"OutcomeOK": "ok", "OutcomeWouldBlock": "wouldBlock", "OutcomeMore": "more", "OutcomeFailure": "failure"}
-	if !outcomeLabels(file, labels) {
-		return "", fmt.Errorf("expected four distinct Outcome labels declared by iota")
+	if err := outcomeLabels(file, labels, constants); err != nil {
+		return "", err
 	}
 	for _, name := range []string{"WouldBlock", "More"} {
-		b, err := routine(file, "Is"+name, "func(err error) bool")
+		b, err := constants.routine(file, "Is"+name, "func(err error) bool")
 		if err != nil {
 			return "", err
 		}
@@ -159,8 +180,11 @@ func classify(file *ast.File) (string, error) {
 			return "", fmt.Errorf("Is%s must test its declared sentinel with errors.Is", name)
 		}
 	}
-	body, err := routine(file, "Classify", "func(err error) Outcome")
+	body, err := constants.routine(file, "Classify", "func(err error) Outcome")
 	if err != nil {
+		return "", err
+	}
+	if err := constants.predeclared(body); err != nil {
 		return "", err
 	}
 	tests := map[string]string{"err == nil": "nilError", "IsWouldBlock(err)": "wouldBlock", "IsMore(err)": "more"}
@@ -201,7 +225,7 @@ theorem source_refines (e : Option ErrorReport) (l : Label) : extracted e = l â†
 `, strings.Join(rows, ","), fallback), nil
 }
 
-func outcomeLabels(file *ast.File, labels map[string]string) bool {
+func outcomeLabels(file *ast.File, labels map[string]string, constants *goBindings) error {
 	unsignedByte, distinct := false, false
 	for _, d := range file.Decls {
 		group, ok := d.(*ast.GenDecl)
@@ -213,6 +237,9 @@ func outcomeLabels(file *ast.File, labels map[string]string) bool {
 			for _, spec := range group.Specs {
 				typ := spec.(*ast.TypeSpec)
 				if typ.Name.Name == "Outcome" && syntax(typ.Type) == "uint8" {
+					if err := constants.predeclared(typ.Type); err != nil {
+						return err
+					}
 					unsignedByte = true
 				}
 			}
@@ -230,6 +257,9 @@ func outcomeLabels(file *ast.File, labels map[string]string) bool {
 					if v.Type == nil || syntax(v.Type) != "Outcome" || len(v.Values) != 1 || syntax(v.Values[0]) != "iota" {
 						break
 					}
+					if err := constants.predeclared(v.Values[0]); err != nil {
+						return err
+					}
 				} else if v.Type != nil || len(v.Values) != 0 {
 					break
 				}
@@ -238,16 +268,21 @@ func outcomeLabels(file *ast.File, labels map[string]string) bool {
 			distinct = distinct || len(seen) == len(labels)
 		}
 	}
-	return unsignedByte && distinct
+	if !unsignedByte || !distinct {
+		return fmt.Errorf("expected four distinct Outcome labels declared by iota")
+	}
+	return nil
 }
 
-type goConstants struct {
+type goBindings struct {
 	types.Info
+	fset    *token.FileSet
 	intBits int64
 	pkg     *types.Package
+	origins map[types.Object]ast.Expr
 }
 
-func targetConstants(ctx context.Context, fset *token.FileSet, files []*ast.File, closed bool) (string, *goConstants, error) {
+func targetConstants(ctx context.Context, fset *token.FileSet, files []*ast.File, closed bool) (string, *goBindings, error) {
 	cmd := process.Command(ctx, "go", "env", "GOARCH")
 	cmd.Env = append(cmd.Environ(), "GOTOOLCHAIN=local")
 	data, err := cmd.Output()
@@ -259,21 +294,61 @@ func targetConstants(ctx context.Context, fset *token.FileSet, files []*ast.File
 	if sizes == nil {
 		return "", nil, fmt.Errorf("unknown Go gc architecture %q", arch)
 	}
-	// Inputs may omit unrelated package declarations. Only use constants
-	// resolved at the matched operands in the supplied files.
-	var constants goConstants
-	constants.intBits = sizes.Sizeof(types.Typ[types.Int]) * 8
-	constants.Types = make(map[ast.Expr]types.TypeAndValue)
-	constants.Uses = make(map[*ast.Ident]types.Object)
-	config := types.Config{GoVersion: "go1.27", Sizes: sizes, Error: func(error) {}}
-	constants.pkg, err = config.Check(files[0].Name.Name, fset, files, &constants.Info)
+	constants, err := resolveGo(fset, files, sizes)
 	if closed && err != nil {
 		return "", nil, fmt.Errorf("check receipt source: %w", err)
 	}
-	return arch, &constants, nil
+	if err != nil {
+		constants.indexOrigins(files)
+	}
+	constants.intBits = sizes.Sizeof(types.Typ[types.Int]) * 8
+	return arch, constants, nil
 }
 
-func (values *goConstants) unsigned(expr ast.Expr) (uint64, error) {
+// Inputs may omit unrelated package declarations. In an open fragment only
+// use constants and bindings resolved at the matched operands.
+func resolveGo(fset *token.FileSet, files []*ast.File, sizes types.Sizes) (*goBindings, error) {
+	values := goBindings{fset: fset}
+	values.Types = make(map[ast.Expr]types.TypeAndValue)
+	values.Uses = make(map[*ast.Ident]types.Object)
+	values.Defs = make(map[*ast.Ident]types.Object)
+	config := types.Config{GoVersion: "go1.27", Sizes: sizes, Error: func(error) {}}
+	pkg, err := config.Check(files[0].Name.Name, fset, files, &values.Info)
+	values.pkg = pkg
+	return &values, err
+}
+
+// Check predeclared names at their uses in the translated code. A declaration
+// in a different block can have the same spelling without affecting the proof.
+func (values *goBindings) predeclared(nodes ...ast.Node) error {
+	for _, node := range nodes {
+		for n := range ast.Preorder(node) {
+			id, ok := n.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			want, got := types.Universe.Lookup(id.Name), values.Uses[id]
+			if want == nil || got == want {
+				continue
+			}
+			// An alias such as type byte = uint8 preserves the exact Go type.
+			if _, ok := want.(*types.TypeName); ok && values.Types[id].IsType() && types.Identical(values.TypeOf(id), want.Type()) {
+				continue
+			}
+			use := values.fset.PositionFor(id.Pos(), false)
+			if got != nil && got.Pos().IsValid() {
+				return fmt.Errorf("%s: expected predeclared %s, found declaration at %s", use, id.Name, values.fset.PositionFor(got.Pos(), false))
+			}
+			return fmt.Errorf("%s: expected predeclared %s", use, id.Name)
+		}
+	}
+	return nil
+}
+
+func (values *goBindings) unsigned(expr ast.Expr) (uint64, error) {
+	if id := values.unresolved(expr); id != nil {
+		return 0, fmt.Errorf("%s: unresolved %s in constant %s", values.fset.PositionFor(id.Pos(), false), id.Name, syntax(expr))
+	}
 	if value := values.Types[expr].Value; value != nil && value.Kind() == constant.Int {
 		if n, ok := constant.Uint64Val(value); ok {
 			return n, nil
@@ -282,11 +357,11 @@ func (values *goConstants) unsigned(expr ast.Expr) (uint64, error) {
 	return 0, fmt.Errorf("expected an unsigned 64-bit integer constant, got %q", syntax(expr))
 }
 
-func widths(file *ast.File, constants *goConstants) (string, error) {
+func widths(file *ast.File, constants *goBindings) (string, error) {
 	if file.Name.Name != "zqic" {
 		return "", fmt.Errorf("expected package zqic")
 	}
-	body, err := routine(file, "VarintLen", "func(v uint64) int")
+	body, err := constants.routine(file, "VarintLen", "func(v uint64) int")
 	if err != nil {
 		return "", err
 	}

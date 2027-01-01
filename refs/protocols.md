@@ -17,7 +17,11 @@ These standards supply protocol requirements. A particular model must name the s
 
 The SHA-256 values identify the Go inputs to `koto refine`. Its Go syntax reader recognizes the specified control flow, integer widths, casts, array indexing and result labels of the selected routine. It translates the actual guards, constants or status results into a standalone Lean certificate. Lean checks the extracted decisions against the mathematical contracts over all inputs. The source reader and its interpretation of these Go operations are trusted. Supply the files selected by a well-typed package build with the stated builtins, standard library bindings and distinct documented sentinels. [Protocol models](../Proof/ProtocolOperations.lean) · [Host observation model](../Proof/HostObservation.lean)
 
+The reader checks the meaning of predeclared names in the supplied files. For example, `koto refine iox` rejects `const iota = 0` because it would give all four outcomes the same value. The QUIC width proof requires an unsigned input, so `type uint64 = int64` changes the contract even if the signature still reads `VarintLen(v uint64) int`. The diagnostic points to the use and the conflicting declaration. A WebSocket mask can use `type byte = uint8` because the two names denote the same Go type.
+
 Koto resolves the HTTP/2 window limit, WebSocket mask and continuation opcode, and QUIC width thresholds at their point of use with the `gc` sizes for `go env GOARCH`. These certificates record the target beside the source digests. To check a 32-bit build from a 64-bit machine, for example, run `GOARCH=386 koto refine -o width.lean quic /path/to/zqic/varint.go`. The same source bytes can give different thresholds when an expression uses `uint`. [Go numeric types](https://go.dev/ref/spec#Numeric_types)
+
+The supplied files must determine each extracted constant. For example, `len([...]byte{0, 1, 2, last}) - 1` is 3 for any byte value of `last`. In `[...]byte{0, 1, 2, last: 3}`, `last` is an index and determines the array length. Koto follows the array bound through variable and type declarations and reports the location of any unresolved index. A function call or channel receive inside a literal can make `len` or `cap` evaluate the operand at run time.
 
 | Go source | Operation and assumption | SHA-256 |
 |---|---|---|
@@ -44,6 +48,8 @@ For the word loop, run `koto refine -timeout 15m -o /tmp/word.lean websocket /pa
 
 For a text receiver, the checker resolves the continuation opcode at the Go comparison. Lean checks that the comparison selects exactly wire opcode zero and uses that decision when admitting data for an open message. If the opcode is declared in another file, pass that file from the same package build after the receiver, as in `koto refine -o text.lean websocket-text receiver.go opcodes.go`. [RFC 6455 §5.2](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.2)
 
+Each rejection in the frame admission check must return the corresponding package error. For example, a local `var ErrBufferFull error` would make `return ErrBufferFull` report success when the frame exceeds assembly capacity. The reader rejects that binding. If the package declares its errors in an omitted file, the build must supply the documented sentinels.
+
 For the iox and QUIC operations, supply the source from the selected package revision.
 
 ```sh
@@ -63,7 +69,11 @@ When the next read starts at the returned count, `borrowBytes_consecutive` place
 
 For iox the certificate also fixes predicate order and short-circuiting. Repeating a sentinel query can be observable through a custom Go error. Wire proofs cover the named operations and their stated compositions.
 
-In the text profile each byte range and outstanding count comes from the Go loop. Both quantity guards come from the reached header block. Its updated byte charge must survive the return from `parseHeader`. The checker rejects a `defer` in the receiver's own prelude because it can change that state on return. Helpers may use `defer` within their own calls. Header decoding and callbacks must preserve the open message between frame checks. The caller supplies valid decoded lengths, ordered unmasked data, correct positive limits and a live serialized receiver. A failed check ends the attempted message. Package state machines, packet I/O, scheduling and complete RFC conformance have separate obligations. [Text contract](../realization/network.md#continuing-an-open-text-message)
+In the text profile each byte range and outstanding count comes from the Go loop. Both quantity guards come from the reached header block. Each call to `parseHeader` must leave its byte charge on the caller’s connection. Otherwise two successive two-byte frames could both pass a three-byte limit.
+
+Before frame admission, the reader rejects reassignment of the receiver `c` and taking its address `&c`. Borrowing a field with `&c.input` is valid. A `defer` in the method itself could change the charge on return, so only helpers may defer calls.
+
+Header decoding and callbacks must preserve the open message between frame checks. The caller supplies valid decoded lengths, ordered unmasked data, correct positive limits and a live serialized receiver. A failed check ends the attempted message. Package state machines, packet I/O, scheduling and complete RFC conformance have separate obligations. [Text contract](../realization/network.md#continuing-an-open-text-message)
 
 ### Moving a partly read QUIC integer
 

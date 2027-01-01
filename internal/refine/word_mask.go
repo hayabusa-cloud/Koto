@@ -17,7 +17,7 @@ var wordMaskProof string
 
 // A whole word spans two key periods. The provider rotates the key once
 // at entry and resumes byte indexing after the last complete word.
-func wordMask(file *ast.File, constants *goConstants) (string, error) {
+func wordMask(file *ast.File, constants *goBindings) (string, error) {
 	var endian, rotate bool
 	for _, imp := range file.Imports {
 		if imp.Name == nil {
@@ -32,7 +32,7 @@ func wordMask(file *ast.File, constants *goConstants) (string, error) {
 	if !endian || !rotate {
 		return "", fmt.Errorf("word masking requires encoding/binary and math/bits")
 	}
-	body, err := routine(file, "maskBytes", "func(dst, src []byte, key [4]byte, offset uint64)")
+	body, err := constants.routine(file, "maskBytes", "func(dst, src []byte, key [4]byte, offset uint64)")
 	if err != nil {
 		return "", err
 	}
@@ -68,6 +68,9 @@ func wordMask(file *ast.File, constants *goConstants) (string, error) {
 	if !loop(group[2], "i <= len(src)-8", "i += 8", "binary.LittleEndian.PutUint64(dst[i:], binary.LittleEndian.Uint64(src[i:])^mask)") ||
 		!loop(s[3], "i < len(src)", "i++", "dst[i] = src[i] ^ key[(offset+uint64(i))&3]") {
 		return "", fmt.Errorf("expected successive little-endian words followed by the remaining bytes")
+	}
+	if err := constants.predeclared(body); err != nil {
+		return "", err
 	}
 	return strings.Replace(wordMaskProof, "PHASE_MASK", strconv.FormatUint(mask, 10), 1), nil
 }

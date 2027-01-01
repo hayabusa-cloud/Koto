@@ -8,6 +8,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"math"
 	"strings"
 )
@@ -65,8 +66,63 @@ func receiverDefer(prefix []ast.Stmt) *ast.DeferStmt {
 	return deferred
 }
 
-func frameAdmission(fset *token.FileSet, file *ast.File, constants *goConstants) (string, error) {
-	body, err := method(file, "c *Conn", "parseHeader", "func() error")
+// The next frame reads the charge from the caller's connection. A closure
+// can reassign the receiver too. Taking &c exposes that binding to writes,
+// while &c.input only borrows a field of the connection.
+func (values *goBindings) frameReceiver(prefix []ast.Stmt) error {
+	mayBeReceiver := func(expr ast.Expr) bool {
+		id, ok := ast.Unparen(expr).(*ast.Ident)
+		if !ok || id.Name != "c" {
+			return false
+		}
+		// With a missing range type, go/types can leave the target
+		// unresolved. Only a distinct binding rules out the receiver.
+		v, _ := values.ObjectOf(id).(*types.Var)
+		return v == nil || v.Kind() == types.RecvVar
+	}
+	for node := range ast.Preorder(&ast.BlockStmt{List: prefix}) {
+		var targets []ast.Expr
+		switch op := node.(type) {
+		case *ast.AssignStmt:
+			targets = op.Lhs
+		case *ast.RangeStmt:
+			targets = []ast.Expr{op.Key, op.Value}
+		case *ast.UnaryExpr:
+			if op.Op == token.AND && mayBeReceiver(op.X) {
+				return fmt.Errorf("%s: taking the address of the parseHeader receiver variable can redirect the byte charge", values.fset.PositionFor(op.Pos(), false))
+			}
+		}
+		for _, target := range targets {
+			if mayBeReceiver(target) {
+				return fmt.Errorf("%s: reassigning the parseHeader receiver can redirect the byte charge", values.fset.PositionFor(target.Pos(), false))
+			}
+		}
+	}
+	return nil
+}
+
+// In the matched suffix every return is nil or a package error. Its declaration
+// may be in an omitted file, but a local binding can turn rejection into success.
+func (values *goBindings) frameErrors(suffix *ast.BlockStmt) error {
+	for node := range ast.Preorder(suffix) {
+		ret, ok := node.(*ast.ReturnStmt)
+		if !ok {
+			continue
+		}
+		id := ret.Results[0].(*ast.Ident)
+		if id.Name == "nil" {
+			continue
+		}
+		if obj := values.Uses[id]; obj != nil && obj.Parent() != values.pkg.Scope() {
+			return fmt.Errorf("%s: expected package error %s, found declaration at %s",
+				values.fset.PositionFor(id.Pos(), false), id.Name, values.fset.PositionFor(obj.Pos(), false))
+		}
+	}
+	return nil
+}
+
+func frameAdmission(fset *token.FileSet, file *ast.File, constants *goBindings) (string, error) {
+	body, err := constants.method(file, "c *Conn", "parseHeader", "func() error")
 	if err != nil {
 		return "", err
 	}
@@ -81,6 +137,9 @@ func frameAdmission(fset *token.FileSet, file *ast.File, constants *goConstants)
 		}
 		if deferred := receiverDefer(body[:i]); deferred != nil {
 			return "", fmt.Errorf("%s: parseHeader defer before frame admission can change the state on return", fset.Position(deferred.Defer))
+		}
+		if err := constants.frameReceiver(body[:i]); err != nil {
+			return "", err
 		}
 		data, ok := split.Else.(*ast.BlockStmt)
 		if !ok || len(data.List) != 4 {
@@ -115,14 +174,24 @@ func frameAdmission(fset *token.FileSet, file *ast.File, constants *goConstants)
 			return "", err
 		}
 		opcode, err := constants.unsigned(tag.Y)
-		if err != nil || opcode > math.MaxUint8 {
+		if err != nil {
+			return "", fmt.Errorf("continuation opcode: %w", err)
+		}
+		if opcode > math.MaxUint8 {
 			return "", fmt.Errorf("continuation opcode %s must resolve to a constant byte in the supplied files", syntax(tag.Y))
 		}
 		// Match the unchanged control flow around the three extracted operands.
 		tag.Y = &ast.BasicLit{Kind: token.INT, Value: "0"}
 		maxTest.Op, capTest.Op = token.GTR, token.GTR
-		if syntax(&ast.BlockStmt{List: body[i:]}) != syntax(pattern.Decls[0].(*ast.FuncDecl).Body) {
+		suffix := &ast.BlockStmt{List: body[i:]}
+		if syntax(suffix) != syntax(pattern.Decls[0].(*ast.FuncDecl).Body) {
 			break
+		}
+		if err := constants.predeclared(suffix); err != nil {
+			return "", err
+		}
+		if err := constants.frameErrors(suffix); err != nil {
+			return "", err
 		}
 		return strings.NewReplacer("@opcode@", fmt.Sprint(opcode), "@max@", maxOp, "@cap@", capOp).Replace(frameProof), nil
 	}

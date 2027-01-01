@@ -75,29 +75,16 @@ func presence(name string, nonzero bool) string {
 	return "!" + name
 }
 
-func holdShape(f *ast.File) string {
-	for _, decl := range f.Decls {
-		group, ok := decl.(*ast.GenDecl)
-		if !ok || group.Tok != token.TYPE {
-			continue
-		}
-		for _, spec := range group.Specs {
-			t := spec.(*ast.TypeSpec)
-			if t.Name.Name == "controlTargetHold" {
-				return syntax(t)
-			}
-		}
-	}
-	return ""
-}
-
-func controlCustody(stream, file *ast.File) (string, error) {
+func controlCustody(stream, file *ast.File, bindings *goBindings) (string, error) {
 	grammar, err := parser.ParseFile(token.NewFileSet(), "", controlGrammar, 0)
 	if err != nil {
 		return "", err
 	}
-	if file.Name.Name != "urex" || holdShape(file) != holdShape(grammar) {
-		return "", fmt.Errorf("expected the urex signed control count and saved context")
+	if file.Name.Name != "urex" {
+		return "", fmt.Errorf("expected control custody in package urex")
+	}
+	if err := bindings.checkLayout(file, grammar); err != nil {
+		return "", err
 	}
 	var fields custodyProjection
 	for _, decl := range grammar.Decls {
@@ -108,15 +95,15 @@ func controlCustody(stream, file *ast.File) (string, error) {
 		var stmts []ast.Stmt
 		switch {
 		case fn.Recv == nil:
-			body, err := routine(stream, fn.Name.Name, syntax(fn.Type))
+			body, err := bindings.routine(stream, fn.Name.Name, syntax(fn.Type))
 			if err != nil {
 				return "", err
 			}
 			stmts = body.List
 		case fn.Name.Name == "observeCancel":
-			stmts, err = method(stream, "b *StreamBackend", fn.Name.Name, syntax(fn.Type))
+			stmts, err = bindings.method(stream, "b *StreamBackend", fn.Name.Name, syntax(fn.Type))
 		default:
-			stmts, err = method(file, "b *Backend", fn.Name.Name, syntax(fn.Type))
+			stmts, err = bindings.method(file, "b *Backend", fn.Name.Name, syntax(fn.Type))
 		}
 		if err != nil {
 			return "", err
@@ -125,6 +112,9 @@ func controlCustody(stream, file *ast.File) (string, error) {
 		fields.read(fn.Name.Name, body)
 		if syntax(body) != syntax(fn.Body) {
 			return "", fmt.Errorf("unsupported control custody path in %s", fn.Name.Name)
+		}
+		if err := bindings.predeclared(body); err != nil {
+			return "", fmt.Errorf("%s: %w", fn.Name.Name, err)
 		}
 	}
 	return fmt.Sprintf(`

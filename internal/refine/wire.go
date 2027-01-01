@@ -10,8 +10,8 @@ import (
 	"math"
 )
 
-func masking(file *ast.File, constants *goConstants) (string, error) {
-	body, err := routine(file, "MaskPayload", "func(data []byte, key [4]byte)")
+func masking(file *ast.File, constants *goBindings) (string, error) {
+	body, err := constants.routine(file, "MaskPayload", "func(data []byte, key [4]byte)")
 	if err != nil {
 		return "", err
 	}
@@ -56,7 +56,7 @@ theorem source_refines (k : Key) (p : List (BitVec 8)) (i : Nat) :
 `, mask), nil
 }
 
-func method(file *ast.File, receiver, name, signature string) ([]ast.Stmt, error) {
+func (values *goBindings) method(file *ast.File, receiver, name, signature string) ([]ast.Stmt, error) {
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Name.Name != name || fn.Recv == nil || len(fn.Recv.List) != 1 {
@@ -65,7 +65,7 @@ func method(file *ast.File, receiver, name, signature string) ([]ast.Stmt, error
 		recv := fn.Recv.List[0]
 		if len(recv.Names) == 1 && recv.Names[0].Name+" "+syntax(recv.Type) == receiver &&
 			syntax(fn.Type) == signature && fn.Body != nil {
-			return fn.Body.List, nil
+			return fn.Body.List, values.predeclared(fn.Type)
 		}
 	}
 	return nil, fmt.Errorf("unsupported (%s).%s signature or body", receiver, name)
@@ -104,7 +104,7 @@ func guardResult(s ast.Stmt, condition string) (string, error) {
 	return windowStatus(branch)
 }
 
-func windows(file *ast.File, constants *goConstants) (string, error) {
+func windows(file *ast.File, constants *goBindings) (string, error) {
 	hasSize := false
 	for _, decl := range file.Decls {
 		group, ok := decl.(*ast.GenDecl)
@@ -123,16 +123,19 @@ func windows(file *ast.File, constants *goConstants) (string, error) {
 	if !hasSize {
 		return "", fmt.Errorf("expected FlowWindow with a signed int32 size")
 	}
-	debit, err := method(file, "w *FlowWindow", "Consume", "func(n int32) error")
+	debit, err := constants.method(file, "w *FlowWindow", "Consume", "func(n int32) error")
 	if err != nil {
 		return "", err
 	}
-	credit, err := method(file, "w *FlowWindow", "Update", "func(increment int32) error")
+	credit, err := constants.method(file, "w *FlowWindow", "Update", "func(increment int32) error")
 	if err != nil {
 		return "", err
 	}
 	if len(debit) != 4 || len(credit) != 5 || syntax(debit[2]) != "w.size -= n" || syntax(credit[1]) != "newSize := int64(w.size) + int64(increment)" || syntax(credit[3]) != "w.size = int32(newSize)" {
 		return "", fmt.Errorf("unsupported window assignment or integer conversion")
+	}
+	if err := constants.predeclared(debit[3], credit[1], credit[3], credit[4]); err != nil {
+		return "", err
 	}
 	di, err := guardResult(debit[0], "n < 0")
 	if err != nil {
@@ -172,7 +175,10 @@ func windows(file *ast.File, constants *goConstants) (string, error) {
 		return "", fmt.Errorf("expected signed maximum-window comparison")
 	}
 	bound, err := constants.unsigned(cmp.Y)
-	if err != nil || bound > math.MaxInt64 {
+	if err != nil {
+		return "", fmt.Errorf("signed window limit: %w", err)
+	}
+	if bound > math.MaxInt64 {
 		return "", fmt.Errorf("invalid signed window limit")
 	}
 	co, err := windowStatus(branch)

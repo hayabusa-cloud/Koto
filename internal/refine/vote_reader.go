@@ -41,8 +41,8 @@ func (c VoteCursor) Step(first, second []byte) VoteStep {
 	return VoteStep{Next: VoteCursor{missing: uint8(inSecond - len(second))}, Used: len(first) + len(second)}
 }`
 
-func voteReader(file *ast.File, values *goConstants) (string, error) {
-	body, err := method(file, "c VoteCursor", "Step", "func(first, second []byte) VoteStep")
+func voteReader(file *ast.File, values *goBindings) (string, error) {
+	body, err := values.method(file, "c VoteCursor", "Step", "func(first, second []byte) VoteStep")
 	if err != nil {
 		return "", err
 	}

@@ -205,6 +205,16 @@ func TestContinuationOpcodeFiles(t *testing.T) {
 	if _, err := refine.Certificate(t.Context(), "websocket-text", receiver, opcodes); err == nil {
 		t.Fatal("accepted an opcode declaration from another package")
 	}
+	opcodes.Data = []byte("package protocol\nconst OpContinuation = len([...]byte{last: 1}) - 1")
+	if _, err := refine.Certificate(t.Context(), "websocket-text", receiver, opcodes); err == nil ||
+		!strings.Contains(err.Error(), "opcodes.go:2:") || !strings.Contains(err.Error(), "last") {
+		t.Fatalf("missing array index: %v", err)
+	}
+	index := refine.Source{Path: "index.go", Data: []byte("package protocol\nconst last = 1")}
+	proof, err = refine.Certificate(t.Context(), "websocket-text", receiver, opcodes, index)
+	if err != nil || !strings.Contains(proof, "opcode == 1") {
+		t.Fatalf("expected the supplied index to determine the continuation opcode: %v", err)
+	}
 }
 
 func TestTargetConstants(t *testing.T) {
@@ -235,11 +245,174 @@ func TestTargetConstants(t *testing.T) {
 	}
 }
 
+func TestConstantDependencies(t *testing.T) {
+	// Without the index binding go/types infers four elements. The selected
+	// build has five and uses mask 4. An element value leaves the length at 4.
+	const (
+		imports = "import \"unicode/utf8\"\n"
+		indexed = imports + "var lanes = [...]byte{0, 1, 2, utf8.UTFMax: 3}\n"
+		literal = "[...]byte{0, 1, 2, utf8.UTFMax}"
+	)
+	mask := protocolExample(t, "mask.go")
+	for _, tc := range []struct{ name, declarations, operand, missing string }{
+		{"named index", indexed + "const mask = len(lanes)-1", "mask", "UTFMax"},
+		{"repeated initializer", indexed + "const (first = len(lanes)-1; mask)", "mask", "UTFMax"},
+		{"inline index", imports, "(len([...]byte{0, 1, 2, utf8.UTFMax: 3})-1)", "UTFMax"},
+		{"direct dependency", imports + "const mask = utf8.UTFMax-1", "mask", "UTFMax"},
+		{"unrelated array", indexed, "(len(key)-1)", ""},
+		{"sibling constant", imports + "var lanes = " + literal + "\nconst mask, other = len(lanes)-1, utf8.UTFMax", "mask", ""},
+		{"inline length", imports + "const mask = len(" + literal + ")-1", "mask", ""},
+		{"inline capacity", imports, "(cap(" + literal + ")-1)", ""},
+		{"named type", imports + "type Lanes [4]byte", "(len(Lanes{utf8.UTFMax})-1)", ""},
+		{"type alias", imports + "type Lanes = [4]byte", "(cap(Lanes{utf8.UTFMax})-1)", ""},
+		{"generic type", imports + "type Lanes[T any] [4]T\nvar lanes = Lanes[byte]{utf8.UTFMax}", "(len(lanes)-1)", ""},
+		{"named bound", indexed + "type Lanes [len(lanes)]byte", "(len(Lanes{})-1)", "UTFMax"},
+		{"named call", "type Lanes [4]byte", "(len(Lanes{next()})-1)", "next"},
+		{"conversion", imports, "(len([4]byte{byte(utf8.UTFMax)})-1)", ""},
+		{"initialized array", "var lanes = [4]byte{next()}", "(len(lanes)-1)", ""},
+		{"inline call", "", "(len([4]byte{next()})-1)", "next"},
+		{"inline receive", "", "(len([4]byte{<-ch})-1)", "ch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.Replace(mask, "package protocol", "package protocol\n"+tc.declarations, 1)
+			src = strings.Replace(src, "i&3", "i&"+tc.operand, 1)
+			proof, err := refine.Certificate(t.Context(), "websocket", refine.Source{Path: "mask.go", Data: []byte(src)})
+			if tc.missing != "" {
+				if err == nil || !strings.Contains(err.Error(), "mask.go:") || !strings.Contains(err.Error(), "unresolved "+tc.missing) {
+					t.Fatalf("expected a location for %s, got %v", tc.missing, err)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(proof, "i &&& 3") {
+				t.Fatalf("expected the four-byte mask, got %v", err)
+			}
+		})
+	}
+}
+
 func TestFrameHelperDefer(t *testing.T) {
 	source := protocolExample(t, "text.go")
 	source = strings.Replace(source, "x := &c.input", "func() { defer func() {}() }(); x := &c.input", 1)
 	if _, err := refine.Certificate(t.Context(), "websocket-text", refine.Source{Path: "receiver.go", Data: []byte(source)}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFrameReceiverBinding(t *testing.T) {
+	receiver := protocolExample(t, "text.go")
+	check := func(source, prefix string) error {
+		const split = "if x.opcode >= 8"
+		source = strings.Replace(source, split, prefix+"\n"+split, 1)
+		_, err := refine.Certificate(t.Context(), "websocket-text", refine.Source{Path: "receiver.go", Data: []byte(source)})
+		return err
+	}
+
+	// With a three-byte limit, charging a copy lets two two-byte frames pass.
+	for _, write := range []string{
+		"c = &snapshot",
+		"c, n := &snapshot, 1; _ = n",
+		"for _, c = range []*Conn{&snapshot} {}",
+		"func() { c = &snapshot }()",
+		"p := &(c); *p = &snapshot",
+	} {
+		err := check(receiver, "snapshot := *c; "+write)
+		if err == nil || !strings.Contains(err.Error(), "receiver.go:") || !strings.Contains(err.Error(), "parseHeader receiver") {
+			t.Errorf("%s: expected a receiver diagnostic, got %v", write, err)
+		}
+	}
+	for _, local := range []string{
+		"{ c := c; c = &Conn{}; _ = &c }",
+		"func(c *Conn) { c = &Conn{}; _ = &c }(c)",
+	} {
+		if err := check(receiver, local); err != nil {
+			t.Errorf("%s: %v", local, err)
+		}
+	}
+
+	// Conn can be declared in another file. An unresolved range target
+	// can still assign to the receiver in the full package.
+	before, rest, _ := strings.Cut(receiver, "type Conn struct {")
+	_, after, _ := strings.Cut(rest, "\n}")
+	if err := check(before+after, "snapshot := *c; for c = range map[*Conn]int{&snapshot: 0} {}"); err == nil {
+		t.Fatal("accepted a receiver assignment with Conn in an omitted file")
+	}
+}
+
+func TestFrameErrorBindings(t *testing.T) {
+	receiver := protocolExample(t, "text.go")
+	check := func(source, prefix string) error {
+		source = strings.Replace(source, "x := &c.input", prefix+"\nx := &c.input", 1)
+		_, err := refine.Certificate(t.Context(), "websocket-text", refine.Source{Path: "receiver.go", Data: []byte(source)})
+		return err
+	}
+	for _, name := range []string{"ErrPayloadLimit", "ErrProtocolViolation", "ErrMessageTooLong", "ErrBufferFull"} {
+		if err := check(receiver, "var "+name+" error"); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("local %s: got %v", name, err)
+		}
+	}
+
+	// The package errors can live in a separate file outside the fragment.
+	_, body, _ := strings.Cut(receiver, "const OpContinuation")
+	open := "package protocol\nconst OpContinuation" + body
+	if err := check(open, "{ var ErrBufferFull error; _ = ErrBufferFull }"); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(open, "var ErrBufferFull error"); err == nil {
+		t.Fatal("accepted a local error when the package declaration was omitted")
+	}
+}
+
+func TestPredeclaredBindings(t *testing.T) {
+	receiver := protocolExample(t, "text.go")
+	for _, tc := range []struct{ family, name, source string }{
+		{"iox", "iota", iox + "\nconst iota = 0"},
+		{"iox", "nil", iox + "\nvar nil = ErrMore"},
+		{"http2", "nil", protocolExample(t, "window.go") + "\nvar nil = ErrFlowControlError"},
+		{"quic-varint-decode", "len", quic + "\nfunc len([]byte) int { return 0 }"},
+		{"quic-byte-field", "nil", quic + "\nvar nil = []byte{7}"},
+		{"websocket", "len", wordMask + "\nfunc len([]byte) int { return 0 }"},
+		{"websocket-text", "false", receiver + "\nconst false = true"},
+		{"websocket-text", "uint8", receiver + "\ntype uint8 = uint16"},
+		{"websocket-text", "cap", strings.Replace(receiver, "x := &c.input", "cap := func([]byte) int { return 8 }; x := &c.input", 1)},
+	} {
+		_, err := refine.Certificate(t.Context(), tc.family, refine.Source{Path: "input.go", Data: []byte(tc.source)})
+		if err == nil || !strings.Contains(err.Error(), "predeclared "+tc.name) {
+			t.Errorf("%s with shadowed %s: got %v", tc.family, tc.name, err)
+		}
+	}
+
+	// A name in a nested block does not change the later capacity check.
+	source := strings.Replace(receiver, "x := &c.input", "{ cap := 8; _ = cap }; x := &c.input", 1)
+	if _, err := refine.Certificate(t.Context(), "websocket-text", refine.Source{Path: "receiver.go", Data: []byte(source)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSignatureBindings(t *testing.T) {
+	const width = `package zqic
+//line generated.go:100
+func VarintLen(v uint64) int {
+ switch { case v <= 63: return 1; case v <= 16383: return 2; case v <= 1073741823: return 4; case v <= (1<<62)-1: return 8; default: return -1 }
+}
+type uint64 = int64`
+	_, err := refine.Certificate(t.Context(), "quic", refine.Source{Path: "width.go", Data: []byte(width)})
+	if err == nil || !strings.Contains(err.Error(), "width.go:3:18: expected predeclared uint64") ||
+		!strings.Contains(err.Error(), "width.go:6:6") {
+		t.Errorf("expected the parameter and its declaration in the supplied file, got %v", err)
+	}
+
+	mask := protocolExample(t, "mask.go")
+	for _, tc := range []struct{ family, source, name string }{
+		{"websocket", mask + "\ntype byte = uint16", "byte"},
+		{"http2", protocolExample(t, "window.go") + "\ntype error = any", "error"},
+	} {
+		_, err := refine.Certificate(t.Context(), tc.family, refine.Source{Path: "input.go", Data: []byte(tc.source)})
+		if err == nil || !strings.Contains(err.Error(), "predeclared "+tc.name) {
+			t.Errorf("%s accepted a different %s type: %v", tc.family, tc.name, err)
+		}
+	}
+	if _, err := refine.Certificate(t.Context(), "websocket", refine.Source{Path: "mask.go", Data: []byte(mask + "\ntype byte = uint8")}); err != nil {
+		t.Fatalf("identical byte alias: %v", err)
 	}
 }
 
@@ -317,6 +490,8 @@ func TestControlContextIdentity(t *testing.T) {
 		file     int
 		from, to string
 	}{
+		{0, "package urex", "package urex\nfunc len(any) int { return 0 }"},
+		{0, "package urex", "package urex\ntype int = uint8"},
 		{4, "hold.terminal = ext", "hold.terminal = b.controlSQE"},
 		{4, "b.returnPolledContext(hold.terminal)", "b.returnPolledContext(b.controlSQE)"},
 		{4, "b.releaseControlTarget(target)", "b.releaseControlTarget(loadToken(ext))"},

@@ -18,7 +18,7 @@ var receiptProof string
 
 // receiptArithmetic admits only unsigned arithmetic with total remainders.
 // Read each constant at its use site after the Go package has type checked.
-func receiptArithmetic(expr ast.Expr, inputs map[string]string, values *goConstants) (string, error) {
+func receiptArithmetic(expr ast.Expr, inputs map[string]string, values *goBindings) (string, error) {
 	expr = ast.Unparen(expr)
 	if n, err := values.unsigned(expr); err == nil {
 		return strconv.FormatUint(n, 10), nil
@@ -81,16 +81,16 @@ func receiptEndExpr(stmt ast.Stmt) (ast.Expr, error) {
 	return receiptCast(field.Value, "uint8")
 }
 
-func voteReceipt(file *ast.File, values *goConstants) (string, error) {
-	end, err := method(file, "s VoteStep", "EndAt", "func(offset uint64) (VoteEnd, bool)")
+func voteReceipt(file *ast.File, values *goBindings) (string, error) {
+	end, err := values.method(file, "s VoteStep", "EndAt", "func(offset uint64) (VoteEnd, bool)")
 	if err != nil {
 		return "", err
 	}
-	rem, err := method(file, "e VoteEnd", "Remaining", "func(offset uint64) int")
+	rem, err := values.method(file, "e VoteEnd", "Remaining", "func(offset uint64) int")
 	if err != nil {
 		return "", err
 	}
-	cursor, err := method(file, "e VoteEnd", "Cursor", "func(offset uint64) (VoteCursor, bool)")
+	cursor, err := values.method(file, "e VoteEnd", "Cursor", "func(offset uint64) (VoteCursor, bool)")
 	if err != nil {
 		return "", err
 	}

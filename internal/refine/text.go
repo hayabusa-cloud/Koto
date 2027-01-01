@@ -80,7 +80,7 @@ func byteLiteralPattern(subject string, pattern, actual *ast.BlockStmt) (*string
 	}
 }
 
-func websocketText(fset *token.FileSet, files []*ast.File, constants *goConstants) (string, error) {
+func websocketText(fset *token.FileSet, files []*ast.File, constants *goBindings) (string, error) {
 	file := files[0]
 	for _, other := range files[1:] {
 		if other.Name.Name != file.Name.Name {
@@ -91,23 +91,18 @@ func websocketText(fset *token.FileSet, files []*ast.File, constants *goConstant
 	if err != nil {
 		return "", err
 	}
-	layout := syntax(pattern.Decls[0].(*ast.GenDecl).Specs[0])
-	found := false
-	for _, decl := range file.Decls {
-		if group, ok := decl.(*ast.GenDecl); ok && group.Tok == token.TYPE {
-			for _, spec := range group.Specs {
-				found = found || syntax(spec) == layout
-			}
-		}
+	if err := constants.checkLayout(file, pattern); err != nil {
+		return "", err
 	}
-	if !found {
-		return "", fmt.Errorf("expected the three unsigned byte fields of utf8State")
-	}
-	body, err := method(file, "s *utf8State", "feed", "func(p []byte) bool")
+	body, err := constants.method(file, "s *utf8State", "feed", "func(p []byte) bool")
 	if err != nil {
 		return "", err
 	}
-	values, err := byteLiteralPattern("utf8State.feed", pattern.Decls[1].(*ast.FuncDecl).Body, &ast.BlockStmt{List: body})
+	feed := &ast.BlockStmt{List: body}
+	if err := constants.predeclared(feed); err != nil {
+		return "", err
+	}
+	values, err := byteLiteralPattern("utf8State.feed", pattern.Decls[1].(*ast.FuncDecl).Body, feed)
 	if err != nil {
 		return "", err
 	}

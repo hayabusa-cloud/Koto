@@ -56,8 +56,8 @@ func completionCalls(stmts []ast.Stmt) (string, error) {
 	return strings.Join(parts, " ++ "), nil
 }
 
-func completionFlag(extended, flags, linux *ast.File, constants *goConstants) (string, error) {
-	body, err := method(extended, "c *ExtCQE", "HasMore", "func() bool")
+func completionFlag(extended, flags, linux *ast.File, constants *goBindings) (string, error) {
+	body, err := constants.method(extended, "c *ExtCQE", "HasMore", "func() bool")
 	if err != nil {
 		return "", err
 	}
@@ -65,7 +65,7 @@ func completionFlag(extended, flags, linux *ast.File, constants *goConstants) (s
 	if err != nil || call != "cqeHasMore(c.Flags)" {
 		return "", fmt.Errorf("expected ExtCQE.HasMore to project its flags")
 	}
-	flagBody, err := routine(flags, "cqeHasMore", "func(flags uint32) bool")
+	flagBody, err := constants.routine(flags, "cqeHasMore", "func(flags uint32) bool")
 	if err != nil {
 		return "", err
 	}
@@ -93,7 +93,10 @@ func completionFlag(extended, flags, linux *ast.File, constants *goConstants) (s
 		return "", fmt.Errorf("CQE mask %s must resolve to a constant in the Linux flag file", name.Name)
 	}
 	value, err := constants.unsigned(name)
-	if err != nil || value > math.MaxUint32 {
+	if err != nil {
+		return "", fmt.Errorf("CQE flag: %w", err)
+	}
+	if value > math.MaxUint32 {
 		return "", fmt.Errorf("invalid uint32 CQE flag %s", name.Name)
 	}
 	op := "!="
@@ -103,7 +106,7 @@ func completionFlag(extended, flags, linux *ast.File, constants *goConstants) (s
 	return fmt.Sprintf("(f &&& %d) %s 0", value, op), nil
 }
 
-func stream(files []*ast.File, constants *goConstants) (string, error) {
+func stream(files []*ast.File, constants *goBindings) (string, error) {
 	backend, extended, flags, linux := files[0], files[1], files[2], files[3]
 	if backend.Name.Name != "urex" || extended.Name.Name != "uring" || flags.Name.Name != "uring" || linux.Name.Name != "uring" {
 		return "", fmt.Errorf("urex expects the stream backend followed by the uring extended CQE, flags and Linux constants")
@@ -112,7 +115,9 @@ func stream(files []*ast.File, constants *goConstants) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	write, err := method(backend, "b *StreamBackend", "writeStreamCompletion", "func(dst *takt.StreamCompletion[CQEResult], cqe *uring.ExtCQE) bool")
+	// Only the first and optional fifth inputs belong to the backend package.
+	bindings, _ := resolveGo(constants.fset, append([]*ast.File{backend}, files[4:]...), nil)
+	write, err := bindings.method(backend, "b *StreamBackend", "writeStreamCompletion", "func(dst *takt.StreamCompletion[CQEResult], cqe *uring.ExtCQE) bool")
 	if err != nil {
 		return "", err
 	}
@@ -126,7 +131,7 @@ func stream(files []*ast.File, constants *goConstants) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cleanup, err := method(backend, "b *StreamBackend", "releaseControlCQE", "func(cqe *uring.ExtCQE)")
+	cleanup, err := bindings.method(backend, "b *StreamBackend", "releaseControlCQE", "func(cqe *uring.ExtCQE)")
 	if err != nil {
 		return "", err
 	}
@@ -154,7 +159,7 @@ theorem source_refines (loans : Loans) (q : Key) (s : State) (live : q ∈ s.liv
 #koto_audit source_refines
 `, flag, dataCalls, controlCalls)
 	if len(files) == 5 {
-		custody, err := controlCustody(backend, files[4])
+		custody, err := controlCustody(backend, files[4], bindings)
 		if err != nil {
 			return "", err
 		}

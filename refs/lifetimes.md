@@ -40,7 +40,7 @@ For a stream CQE, the lookup uses its token. A hit passes that token and the sto
 
 ### When storage can return
 
-In `backend.go`, the reader checks the retain, release, retirement and hand-back bodies, the route ID returned in a published completion, and the cancellation observer's access to the route table. It extracts the counter operations and decision guards. The two's-complement counter uses the maximum value of the host's signed `int`.
+The reader checks how `backend.go` retains, releases, retires and returns contexts. It also checks the route ID in each published completion and how the cancellation observer accesses the route table. When extracting the counter operations and guards, Koto checks both supplied `urex` files to ensure that `pending` has Go's signed `int` type and `len(b.controlTargets)` uses the built-in `len`. The two's-complement counter proof uses the maximum value of the host's `int`.
 
 Consider one incarnation of a token. Each accepted tracked control adds one incoming reference and its terminal delivery removes one. A target that finishes with outstanding references stays in the table with its actual context. When that count reaches zero, the saved context is handed back. A control that is also a target discharges its outgoing reference first. Lean proves the returned context and its unique hand-back for every admitted order. If outstanding controls can complete individually, an observer can distinguish any two positive counts by delivering as many completions as the smaller count. At equal counts, delivering all the completions distinguishes different saved contexts.
 

@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-func varintDecode(file *ast.File, scope string) (string, error) {
+func varintDecode(file *ast.File, constants *goBindings, scope string) (string, error) {
 	standardBinary := false
 	for _, imp := range file.Imports {
 		if imp.Path.Value == `"encoding/binary"` && (imp.Name == nil || imp.Name.Name == "binary") {
@@ -21,8 +21,11 @@ func varintDecode(file *ast.File, scope string) (string, error) {
 	if file.Name.Name != "zqic" || !standardBinary {
 		return "", fmt.Errorf("expected package zqic with the standard encoding/binary import")
 	}
-	body, err := routine(file, "ConsumeVarint", "func(b []byte) (uint64, int)")
+	body, err := constants.routine(file, "ConsumeVarint", "func(b []byte) (uint64, int)")
 	if err != nil {
+		return "", err
+	}
+	if err := constants.predeclared(body); err != nil {
 		return "", err
 	}
 	s := body.List
@@ -116,13 +119,16 @@ end Koto.Protocol.QUIC.` + scope + "\n", nil
 }
 
 // varintBytes checks the callee from the same Go input as the borrowing operation.
-func varintBytes(file *ast.File) (string, error) {
-	prefix, err := varintDecode(file, "ConsumeVarintBytes.Prefix")
+func varintBytes(file *ast.File, constants *goBindings) (string, error) {
+	prefix, err := varintDecode(file, constants, "ConsumeVarintBytes.Prefix")
 	if err != nil {
 		return "", err
 	}
-	body, err := routine(file, "consumeVarintBytes", "func(b []byte) ([]byte, int)")
+	body, err := constants.routine(file, "consumeVarintBytes", "func(b []byte) ([]byte, int)")
 	if err != nil {
+		return "", err
+	}
+	if err := constants.predeclared(body); err != nil {
 		return "", err
 	}
 	s := body.List
