@@ -138,17 +138,16 @@ func validate(root string, static, proofs bool, lobby string, timeout time.Durat
 	if module.Module == nil || module.Module.Path != "code.hybscloud.com/koto" {
 		return fmt.Errorf("-root must name a Koto source distribution")
 	}
-	if !proofs {
-		if err := runGo(ctx, root, env, os.Stdout, "vet", "./..."); err != nil {
-			return err
-		}
-	}
 	var doctor bytes.Buffer
 	if err := runGo(ctx, root, env, io.MultiWriter(os.Stdout, &doctor), "run", "./cmd/koto", "doctor", "-json"); err != nil {
 		return err
 	}
 	if !proofs {
+		// A stale generated call can fail vet before we can show how to rebuild it.
 		if err := checkExampleProofs(ctx, root, env, &doctor); err != nil {
+			return err
+		}
+		if err := runGo(ctx, root, env, os.Stdout, "vet", "./..."); err != nil {
 			return err
 		}
 	}

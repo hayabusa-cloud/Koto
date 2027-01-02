@@ -136,7 +136,7 @@ func runPort(ctx context.Context, p *lang.Protocol, cmd, path, out, host, bindin
 		if cmd == "check" {
 			return reportf("verified %s\n", out)
 		}
-		meta, err := r.bytes()
+		meta, err := r.CanonicalBytes()
 		if err != nil {
 			return err
 		}

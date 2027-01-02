@@ -133,6 +133,9 @@ func (e goExample) compare(ctx context.Context, root string, env []string, selec
 		return "", fmt.Errorf("read %s: %w\n    Restore the matching record before recompiling.", name, err)
 	}
 	var changes []string
+	if err := saved.CheckEmbeddedReport(data); err != nil {
+		changes = append(changes, err.Error())
+	}
 	switch {
 	case saved.Proof.Toolchain != selected.proof.Toolchain:
 		changes = append(changes, "Lean toolchain changed")
@@ -286,8 +289,17 @@ func (e goExample) selectHost(ctx context.Context, root string, env []string, ho
 			changes = append(changes, e.host+"/"+name+" removed from "+kind)
 		}
 	}
-	compare("Go sources", pkg.GoFiles, host.Sources, map[string]string{path.Base(e.target()): ""})
+	base := path.Base(e.target())
+	compare("Go sources", pkg.GoFiles, host.Sources, map[string]string{base: ""})
 	compare("embedded files", pkg.EmbedFiles, host.Embedded, host.EmbeddedOutputs)
+	// The staged build has no symlinks or Go overlays. Each embedded
+	// output must therefore have the file name for its recorded role.
+	outputs := map[string]string{"target": base, "certificate": base + ".proof.lean", "report": base + ".json"}
+	for file, role := range host.EmbeddedOutputs {
+		if outputs[role] != file {
+			changes = append(changes, fmt.Sprintf("embedded file %s does not match output %q", file, role))
+		}
+	}
 	slices.Sort(changes)
 	return &hostSelection{inputs: inputs, changes: changes}, nil
 }

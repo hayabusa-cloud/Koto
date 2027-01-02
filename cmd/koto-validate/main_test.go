@@ -110,6 +110,15 @@ func TestUsageWithoutToolchains(t *testing.T) {
 	}
 }
 
+const exampleDoctor = `package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("{\"lean_toolchain\":\"selected\",\"proof_inputs_sha256\":\"current\"}")
+}
+`
+
 func TestModuleIdentity(t *testing.T) {
 	binary := validatorBinary(t)
 	for _, tc := range []struct{ name, module, want string }{
@@ -124,10 +133,14 @@ func TestModuleIdentity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			files := map[string]string{
-				"go.mod":    tc.module,
-				"README.md": "# Example\n[Source](source.go)\n",
-				// A type error stops acceptance after module parsing and static checks.
+				"go.mod":           tc.module,
+				"README.md":        "# Example\n[Source](source.go)\n",
+				"cmd/koto/main.go": exampleDoctor,
+				// With no stale examples, vet must still catch a type error.
 				"source.go": "package example\n\nvar _ = moduleCheckReached\n",
+			}
+			if err := os.MkdirAll(filepath.Join(root, "cmd/koto"), 0700); err != nil {
+				t.Fatal(err)
 			}
 			for name, contents := range files {
 				if err := os.WriteFile(filepath.Join(root, name), []byte(contents), 0600); err != nil {
@@ -191,7 +204,7 @@ import "embed"
 var Rooms embed.FS
 `
 	const asset = "gate\n"
-	const target = "package example\n"
+	const target = "package example\n\nvar _ = Rooms\n"
 	const certificate = "import Proof\n"
 	digest := func(s string) string { return verify.Digest([]byte(s)) }
 	record := map[string]any{
@@ -206,16 +219,9 @@ var Rooms embed.FS
 		},
 	}
 	files := map[string]string{
-		"go.mod":    "module code.hybscloud.com/koto\ngo 1.27\n",
-		"README.md": "# Example\n",
-		"cmd/koto/main.go": `package main
-
-import "fmt"
-
-func main() {
-	fmt.Println("{\"lean_toolchain\":\"selected\",\"proof_inputs_sha256\":\"current\"}")
-}
-`,
+		"go.mod":           "module code.hybscloud.com/koto\ngo 1.27\n",
+		"README.md":        "# Example\n",
+		"cmd/koto/main.go": exampleDoctor,
 	}
 	for _, stem := range []string{
 		"compiler/exchange", "branching/echo", "framed/gate/gate", "framed/send",
@@ -239,8 +245,18 @@ func main() {
 			typing.GOARCH = "other-arch"
 		}
 		if stem == "framed/gate/gate" {
-			typing.Sources["maps.go"] = digest(target)
-			files[dir+"/maps.go"] = target
+			// Only this host embeds its compact JSON record. The other
+			// examples can use the same encoding without changing Go inputs.
+			const maps = `package example
+
+import _ "embed"
+
+//go:embed gate_koto.go.json
+var Report []byte
+`
+			typing.Sources["maps.go"] = digest(maps)
+			typing.EmbeddedOutputs = map[string]string{"gate_koto.go.json": "report"}
+			files[dir+"/maps.go"] = maps
 		}
 		record["host_typing"] = typing
 		data, err := json.Marshal(record)
@@ -305,6 +321,7 @@ func TestSavedProofInputs(t *testing.T) {
 	}
 	check([]string{
 		"branching/echo_koto.go.json (proof inputs changed)",
+		"gate_koto.go.json (embedded compilation report differs from its canonical bytes",
 		"Go package changed from code.hybscloud.com/koto/examples/framed/gate to example.com/moved/gate",
 		"examples/framed/gate/extra.go added to Go sources",
 		"examples/framed/gate/assets/second.txt added to embedded files",
@@ -336,7 +353,19 @@ func TestSavedProofInputs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(asset, "tile"), []byte("gate\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	// Only the Go host changed for exchange. Its binding lives one level up.
+	// The embedded name still matches if the record calls the report
+	// a Go target. That must not bypass the check on embedded outputs.
+	gate := filepath.Join(gateDir, "gate_koto.go.json")
+	data, err := os.ReadFile(gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = bytes.Replace(data, []byte(`"report"`), []byte(`"target"`), 1)
+	if err := os.WriteFile(gate, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Removing Rooms leaves the saved exchange referring to an undefined
+	// name. The validator should still show the command to regenerate it.
 	host := filepath.Join(root, "examples/compiler/exchange/host.go")
 	if err := os.WriteFile(host, []byte("package example\n\nconst Open = false\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -362,6 +391,7 @@ func TestSavedProofInputs(t *testing.T) {
 		"examples/framed/gate/terrain.go added to Go sources",
 		"examples/framed/gate/assets/room.txt removed from embedded files",
 		"examples/framed/gate/assets/room.txt/tile added to embedded files",
+		`embedded file gate_koto.go.json does not match output "target"`,
 		"-host examples/framed/gate examples/framed/gate/gate.koto",
 		"send_koto.go.json is missing",
 		"role_koto.go.proof.lean missing",
@@ -371,11 +401,6 @@ func TestSavedProofInputs(t *testing.T) {
 
 	// A default rebuild reads the entire record before touching its outputs.
 	// One broken record must not hide problems in the other packages.
-	gate := filepath.Join(gateDir, "gate_koto.go.json")
-	data, err := os.ReadFile(gate)
-	if err != nil {
-		t.Fatal(err)
-	}
 	data = bytes.Replace(data, []byte(`"host_typing":{`), []byte(`"host_typing":{"comment":"review",`), 1)
 	if err := os.WriteFile(gate, data, 0600); err != nil {
 		t.Fatal(err)

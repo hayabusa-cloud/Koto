@@ -612,7 +612,7 @@ func runEndpoint(command string, args []string) error {
 		}
 		return reportf("verified %s: %d %s; current artifacts, Lean, and Go checks passed\n", output, count, unit)
 	}
-	metadata, err := record.bytes()
+	metadata, err := record.CanonicalBytes()
 	if err != nil {
 		return err
 	}

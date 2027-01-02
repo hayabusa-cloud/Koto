@@ -458,8 +458,8 @@ The validator runs the checks in this order.
 
 1. Go/Koto formatting and local documentation checks. Koto formatting checks frontend syntax; it does not imply source typing or proof acceptance.
 2. Module identity through `go mod edit -json`, which parses the staged `go.mod` without rewriting it. The module must be `code.hybscloud.com/koto`; comments, directive order, and quoted paths follow Go's module syntax.
-3. `go vet ./...`.
-4. `koto doctor -json` checks the installed Go and pinned Lean/Lake tools. Before the race suite, the validator compares the [saved Go records](#refresh-a-saved-go-example) with that compiler's proof inputs and the files in the selected distribution. This covers the exchange, echo, framed sender, gate and four lobby roles.
+3. `koto doctor -json` checks the installed Go and pinned Lean/Lake tools. The validator compares the [saved Go records](#refresh-a-saved-go-example) for the exchange, echo, framed sender, gate and four lobby roles with the selected compiler's proof inputs and the files in the distribution.
+4. `go vet ./...` runs once the records match. If a host method was renamed, the previous step can show how to regenerate the affected code before vet encounters the old call.
 5. `go test -race -count=1 ./...` with Lean required and the remaining validation time as the test timeout. CLI tests pass their remaining test budget to each fresh proof build.
 6. `koto infer` on a pair of injections and `koto check -json` on the sequencing and branching examples.
 7. `koto check -target` on both saved compiler examples and `koto ir -check` on the saved echo image and proof against its current source. The [named execution example](examples/branching/Named.lean) imports that certificate to check a blocked send across a worker change, a wrong payload and a premature release.
@@ -481,13 +481,15 @@ The pinned Lean toolchain must already be installed. Child checks disable Go wor
 
 ### Refresh a saved Go example
 
-Changing a Go host method can leave the generated endpoint unchanged. Before the race tests, the validator compares each `_koto.go.json` record with the selected compiler's Lean toolchain and proof inputs. It checks the Koto source and binding, the recorded Go sources and embedded files, and the generated Go file and Lean certificate.
+Changing a Go host method can leave the generated endpoint unchanged. Before running vet, the validator compares each `_koto.go.json` record with the selected compiler's Lean toolchain and proof inputs. It checks the Koto source and binding, the recorded Go sources and embedded files, and the generated Go file and Lean certificate.
 
 The validator compares the saved target with `go env GOOS GOARCH`. For matching targets, it uses `go list -find` to check each host's import path, selected Go sources and embedded files. A module rename can change the import path even when the files stay the same.
 
 If you replace a map with a directory of tiles under `//go:embed maps`, the validator lists the old map as removed and the tiles as added. If the generated machine is the only Go file left, the validator checks whether the endpoint now supplies the host in a [Go block](compiler.md#embedding-go).
 
 The validator and `koto compile` use the same JSON reader for saved records. If a record is truncated or contains an unknown field, the validator names the record and continues checking the other examples. Restore the matching record before rebuilding.
+
+If the host embeds its own record through `//go:embed *.json`, even an extra newline changes the bytes in the Go program. The validator and `koto check -target` both check the exact encoding in this case. They also distinguish the report, the generated Go file and the Lean certificate when the host embeds any of them.
 
 If the OS or architecture differs, check which target you intended before regenerating anything. For an intentional package or input change, review the suggested rebuild and run it from the root of the selected distribution.
 

@@ -5,7 +5,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -73,14 +72,6 @@ func checkRecordedPair(target string) error {
 	return nil
 }
 
-func (record evidence) bytes() ([]byte, error) {
-	data, err := json.MarshalIndent(record.GoRecord, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(data, '\n'), nil
-}
-
 // All three inputs also occur in the bound method certificate. Report
 // which file changed before diagnosing a change to the proof itself.
 func (got evidence) checkArtifacts(source, binding, target string) error {
@@ -135,20 +126,7 @@ func (got evidence) matches(want evidence) error {
 	if changed != "" {
 		return evidenceMismatch(changed + " changed")
 	}
-	for _, role := range want.Host.EmbeddedOutputs {
-		if role != "report" {
-			continue
-		}
-		data, err := want.bytes()
-		if err != nil {
-			return err
-		}
-		if !bytes.Equal(data, got.raw) {
-			return fmt.Errorf("embedded compilation report differs from its canonical bytes")
-		}
-		break
-	}
-	return nil
+	return want.CheckEmbeddedReport(got.raw)
 }
 
 func evidenceMismatch(detail string) error {
@@ -188,7 +166,7 @@ func (want evidence) checkProtocolReport(path, certificate string) error {
 	if err != nil {
 		return err
 	}
-	canonical, err := want.bytes()
+	canonical, err := want.CanonicalBytes()
 	if err != nil {
 		return err
 	}

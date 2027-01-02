@@ -6,6 +6,8 @@ package verify
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 
 	"code.hybscloud.com/koto/internal/gogen"
 	"code.hybscloud.com/koto/internal/jsoninput"
@@ -23,6 +25,34 @@ type GoRecord struct {
 	Residual      lang.Residual      `json:"residual"`
 	Guarantees    []string           `json:"checked"`
 	Assumptions   []string           `json:"assumptions"`
+}
+
+// CanonicalBytes returns the report as written beside the Go target.
+func (r GoRecord) CanonicalBytes() ([]byte, error) {
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
+// CheckEmbeddedReport checks the exact bytes when the Go host embeds the
+// report. The report cannot contain a digest of itself.
+func (r GoRecord) CheckEmbeddedReport(data []byte) error {
+	for _, role := range r.Host.EmbeddedOutputs {
+		if role != "report" {
+			continue
+		}
+		want, err := r.CanonicalBytes()
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(data, want) {
+			return errors.New("embedded compilation report differs from its canonical bytes")
+		}
+		break
+	}
+	return nil
 }
 
 // DecodeGoRecord checks the same schema for validation, rebuild and replay.
