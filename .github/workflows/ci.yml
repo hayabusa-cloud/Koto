@@ -233,6 +233,7 @@ jobs:
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/revision.sh
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/port.sh
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/round.sh
+          GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/exchange.sh
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/award.sh
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/prize.sh
           GOMODCACHE="$RUNNER_TEMP/framed-modcache" sh examples/framed/native.sh
@@ -263,13 +264,17 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/receipt"
           TMPDIR="$RUNNER_TEMP/receipt" sh examples/framed/proof.sh "$RUNNER_TEMP/urex"
+          KOTO_EXCHANGE_EXPORT="$RUNNER_TEMP/Exchange.export" TMPDIR="$RUNNER_TEMP/receipt" \
+            sh examples/framed/exchange.sh "$RUNNER_TEMP/urex"
           cp "$RUNNER_TEMP"/receipt/*/Receipt.export "$RUNNER_TEMP/Receipt.export"
       - name: Save the receipt proof for independent replay
         if: matrix.check == 'receipt'
         uses: actions/upload-artifact@v7
         with:
           name: framed-receipt-proof
-          path: ${{ runner.temp }}/Receipt.export
+          path: |
+            ${{ runner.temp }}/Receipt.export
+            ${{ runner.temp }}/Exchange.export
           if-no-files-found: error
           retention-days: 7
 
@@ -301,3 +306,4 @@ jobs:
             sudo apt-get install -y bubblewrap
           fi
           elan run "$(cat "$GITHUB_WORKSPACE/lean-toolchain")" lake check --from-export Receipt.export --paranoid
+          elan run "$(cat "$GITHUB_WORKSPACE/lean-toolchain")" lake check --from-export Exchange.export --paranoid

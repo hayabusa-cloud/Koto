@@ -77,16 +77,17 @@ func (t *Tree) LeanSpecialization(indexed bool, source, residual, admitted strin
 	return program, fmt.Sprintf("SharedReceive.source (p := %s) (r := %s) (by decide)", source, residual)
 }
 
-func BranchCertificate(p Program, tree *Tree, out BranchResult, code []Instruction) string {
+func BranchCertificate(e Endpoint, tree *Tree, out BranchResult, code []Instruction) string {
 	var b strings.Builder
 	b.WriteString("import Proof\n" + branchOpens)
-	writeBranchCertificate(&b, "Koto.BranchCertificate", p, tree, out, code, true)
+	writeBranchCertificate(&b, "Koto.BranchCertificate", e, tree, out, code, true)
 	return b.String()
 }
 
 const branchOpens = "open Koto.Sequence (State Result)\nopen Koto.Branch\n"
 
-func writeBranchCertificate(b *strings.Builder, namespace string, p Program, tree *Tree, out BranchResult, code []Instruction, includeLaws bool) {
+func writeBranchCertificate(b *strings.Builder, namespace string, e Endpoint, tree *Tree, out BranchResult, code []Instruction, includeLaws bool) {
+	p := e.Program
 	fmt.Fprintf(b, "namespace %s\n", namespace)
 	b.WriteString("set_option maxRecDepth 16384\nset_option maxHeartbeats 4000000\n")
 	indexed := tree.NeedsIndexedProof()
@@ -106,14 +107,8 @@ func writeBranchCertificate(b *strings.Builder, namespace string, p Program, tre
 	} else {
 		fmt.Fprintf(b, "def target : Code := %s\n", p.LeanCode(code))
 	}
-	b.WriteString("def reserved : List String := [")
-	for i, resource := range p.Resources {
-		if i != 0 {
-			b.WriteString(", ")
-		}
-		b.WriteString(LeanName(resource.Name))
-	}
-	b.WriteString("]\n")
+	fmt.Fprintf(b, "def reserved : List String := %s\n", p.leanResourceNames())
+	e.WriteSourceCheck(b, "witness", "reserved", "initial", "source", "expected")
 	admission := branchAdmission
 	if indexed {
 		admission = indexedAdmission
@@ -242,7 +237,7 @@ func TargetCertificate(e Endpoint, tree *Tree, out BranchResult, code []Instruct
 
 func imageCertificate(e Endpoint, tree *Tree, out BranchResult, code []Instruction, render bool) string {
 	var b strings.Builder
-	b.WriteString(BranchCertificate(e.Program, tree, out, code))
+	b.WriteString(BranchCertificate(e, tree, out, code))
 	replay := "Koto.EndpointImage.replay"
 	if render {
 		b.WriteString(driverLaws)
@@ -250,10 +245,11 @@ func imageCertificate(e Endpoint, tree *Tree, out BranchResult, code []Instructi
 		if e.Image == nil {
 			replay = "Koto.EndpointRender.replaySource"
 		}
+		replay = "Koto.EndpointReceipt.replay Koto.BranchCertificate.witness Koto.BranchCertificate.target " + replay
+	} else {
+		replay += " Koto.BranchCertificate.witness Koto.BranchCertificate.target"
 	}
-	fmt.Fprintf(&b, "def main (args : List String) : IO UInt32 := %s ", replay)
-	WriteSourceBytes(&b, e.Source)
-	b.WriteString(" Koto.BranchCertificate.target args\n")
+	fmt.Fprintf(&b, "def main (args : List String) : IO UInt32 := %s args\n", replay)
 	return b.String()
 }
 

@@ -1,0 +1,47 @@
+type provider = urex.ByteStream
+
+// Each peer must receive before sending again. At most the current
+// reply and the next turn's send can arrive before the next read.
+type input struct {
+	data [2*width]byte
+	next, used int
+	eof bool
+}
+
+func (h *owner) install(opts *urex.RuntimeOptions) error {
+	s, err := urex.NewByteStream(urex.ByteStreamOptions{
+		Residents: residents, Records: 1, Blocks: blocks, MaxRecord: width, InputBlocks: 1,
+		OnData: func(ep urex.Endpoint, chunk urex.StreamChunk) {
+			in := &h.input
+			data := chunk.Bytes()
+			if ep != h.peers[0] || len(data) > len(in.data)-in.used {
+				h.fault = urex.ErrInvalidParam
+				return
+			}
+			at := (in.next+in.used)%len(in.data)
+			n := copy(in.data[at:], data)
+			in.used += n + copy(in.data[:], data[n:])
+		},
+		OnEnd: func(ep urex.Endpoint, d urex.Direction) {
+			if ep == h.peers[0] && d == urex.Input {
+				h.input.eof = true
+			}
+		},
+	})
+	h.wire, opts.Stream = s, s
+	return err
+}
+
+func (h *owner) read() ([]byte, error) {
+	in := &h.input
+	if in.used < width {
+		if in.eof {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return nil, iox.ErrWouldBlock
+	}
+	data := in.data[in.next:in.next+width]
+	in.next = width-in.next
+	in.used -= width
+	return data, nil
+}

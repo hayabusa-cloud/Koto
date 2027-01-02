@@ -120,15 +120,20 @@ func wait(t *testing.T, rt *urex.Runtime, event string, ready func() bool) {
 
 func connectSender(t *testing.T) (*urex.Runtime, *urex.Policy[int], *framed.Host, *net.TCPConn) {
 	t.Helper()
+	return connectSenderSlots(t, 1)
+}
+
+func connectSenderSlots(t *testing.T, slots int) (*urex.Runtime, *urex.Policy[int], *framed.Host, *net.TCPConn) {
+	t.Helper()
 	p, err := urex.NewPolicy(urex.PolicyOptions[int]{
 		Residents: 1, Inbound: 1, Outbound: 1, Reservations: 8, ControlReservations: 1, Observations: 16,
-		Budget:         urex.Resources{Bytes: 24584, Blocks: 3, Records: 1, Receipts: 1, Spans: 3, Requests: 4},
+		Budget:         urex.Resources{Bytes: 8192 + slots*16392, Blocks: 1 + slots*2, Records: slots, Receipts: slots, Spans: slots * 3, Requests: 4},
 		ControlReserve: urex.Resources{Requests: 2},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := urex.NewFramed(urex.FramedOptions{Residents: 1, Blocks: 2, Records: 1})
+	f, err := urex.NewFramed(urex.FramedOptions{Residents: 1, Blocks: slots * 2, Records: slots})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +181,36 @@ func connectSender(t *testing.T) (*urex.Runtime, *urex.Policy[int], *framed.Host
 		peer.Close()
 	})
 	return rt, p, h, peer
+}
+
+// Two accepted sends share an endpoint. An inventory built from only
+// the first receipt disagrees with the provider before the first poll.
+func TestQueuedBorrowers(t *testing.T) {
+	rt, p, first, peer := connectSenderSlots(t, 2)
+	second := &framed.Host{Frames: first.Frames, Endpoint: first.Endpoint}
+	initial := p.Stats()
+	if _, err := first.SendBool(true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.SendBool(false); err != nil {
+		t.Fatal(err)
+	}
+	if used := p.Stats().Used; first.Receipt() == second.Receipt() || used.Receipts != 2 || used.Records != 2 || used.Blocks != initial.Used.Blocks+4 {
+		t.Fatalf("expected two queued borrowers, got %+v", used)
+	}
+	for i, h := range []*framed.Host{first, second} {
+		waitForSettlement(t, rt, h.Receipt(), payloadSize, nil)
+		readFrame(t, peer, byte(1-i))
+		if _, err := h.ReleasePayload(); err != nil {
+			t.Fatal(err)
+		}
+		if used := p.Stats().Used; used.Receipts != 1-i || used.Records != 1-i {
+			t.Fatalf("returned receipt %d, reservations %+v", i, used)
+		}
+	}
+	if final := p.Stats(); final.ReleasedBlocks-initial.ReleasedBlocks != 4 || final.Used.Blocks != initial.Used.Blocks {
+		t.Fatalf("expected four block returns, got %+v", final)
+	}
 }
 
 func readFrame(t *testing.T, peer *net.TCPConn, bit byte) {

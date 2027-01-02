@@ -50,7 +50,7 @@ func validateProofs(ctx context.Context, root string, env []string) error {
 	}
 	// These witnesses need only the shipped files and the preceding modules.
 	witnesses := []string{
-		"branching/layout", "branching/echo.kir.proof", "branching/Named",
+		"branching/layout", "branching/echo.kir.proof", "branching/Named", "joins/ReleaseOrder",
 		"execution/RoleText", "execution/RoleGo", "execution/Retirement", "execution/Broadcast",
 		"execution/Segments", "execution/handoff", "execution/ownership", "execution/referee-cut", "execution/retry",
 		"execution/Pending", "execution/Migration", "execution/retry-policy", "execution/Observers",
@@ -84,7 +84,7 @@ func runExamples(ctx context.Context, root string, env []string, lobby string, e
 		switch example {
 		case "causal", "retirement", "facet-run":
 			args = append(args, "--run")
-		case "execution/RoleText", "execution/RoleGo", "execution/Retirement", "execution/History", "execution/Broadcast",
+		case "execution/Retirement", "execution/History", "execution/Broadcast",
 			"lobby/testdata/views/Order":
 			args = append(args, "-o", ".lake/build/lib/lean/"+filepath.Base(example)+".olean")
 		case "participation":

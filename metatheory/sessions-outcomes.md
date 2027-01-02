@@ -368,7 +368,7 @@ e∈E ∧ o_nf∈{ok,wouldBlock,errMore}
 
 `⊔_cf^Π` is total. Generic `⊔ₒ^Π` requires `W_E`; source `⊔ₒ` uses the type-indexed instance `W_J` without identifying Object_K with either Meta_K join.
 
-For the source rule, `W_J : OutcomeJoinWitness_Π[τ_e]` names the payload algebra selected by the policy declaration. At a closed type its carrier is `Val_K(τ_e)`. For an open type the declaration supplies the algebra at each admitted closing type substitution. Reduction and compilation use the same selection. Two algebras on Boolean errors, for example conjunction and disjunction, can both satisfy the algebraic laws and give different answers.
+For the source rule, `W_J : OutcomeJoinWitness_Π[τ_e]` names the payload algebra selected by the policy declaration. At a closed type its carrier is `Val_K(τ_e)`. For an open type the declaration supplies the algebra at each admitted closing type substitution. Reduction and compilation use the same selection. Two algebras on Boolean errors, for example conjunction and disjunction, can both satisfy the algebraic laws and give different answers. Resolve `W_J` at the instantiated payload type of each join before erasing that type. Implementations may share a selection across instances when the resulting joins agree for the observations of every permitted continuation. A specialized join needs no runtime type argument.
 
 Policy admission for the source also checks what a caller can observe. Fix any admissible instantiation and proof world. Let `R` be the value relation for the payload at that world. Write `⊔₁` and `⊔₂` for the selected payload merges in the two executions, and `m₁` and `m₂` for their results on `wouldBlock` joined with `errMore`. The two obligations are
 

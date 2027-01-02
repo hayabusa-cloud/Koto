@@ -97,7 +97,7 @@ func selectedHost(path string) ([]byte, error) {
 
 // Both recognizers read Go's selected files, including overlays. Take their
 // expected hashes independently from the release that supplied the verifier.
-func receiptProvider(selected, release string) (receiptProgram, error) {
+func providerHashes(release string) (map[string]string, error) {
 	hashes := make(map[string]string)
 	for _, name := range slices.Concat(receiptFiles, framedFiles) {
 		key := "urex/" + name
@@ -106,9 +106,17 @@ func receiptProvider(selected, release string) (receiptProgram, error) {
 		}
 		b, err := os.ReadFile(filepath.Join(release, name))
 		if err != nil {
-			return receiptProgram{}, err
+			return nil, err
 		}
 		hashes[key] = fmt.Sprintf("%x", sha256.Sum256(b))
+	}
+	return hashes, nil
+}
+
+func receiptProvider(selected, release string) (receiptProgram, error) {
+	hashes, err := providerHashes(release)
+	if err != nil {
+		return receiptProgram{}, err
 	}
 	if _, err := framedSource(selected, hashes); err != nil {
 		return receiptProgram{}, err

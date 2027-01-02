@@ -117,7 +117,7 @@ The lower bound covers histories that settle requests early. Count the original 
 
 ## Scope and Trust
 
-The Go specializer proposes a tree; its semantic correctness is checked for each accepted program. Source parsing, direct syntax encoding, the Go target recognizer/compiler and physical host correspondence remain trusted boundaries. The Go frontend supplies diagnostics; Lean independently checks all-arm static admission of the encoded source. Parsing and resource-name encoding remain correspondence obligations.
+The Go specializer proposes a tree. The [finite reader](../Proof/FiniteText.lean) starts from the submitted bytes, reconstructs the resource names and checks both arms before specialization. Lean then checks the proposed tree against that program. The [compiler contract](../compiler.md#evidence-and-trust-boundary) describes which checks use the evaluator and what the host must provide.
 
 These theorems cover finite runs. [Coupled traces](execution.md) and [conditional polling bounds](progress.md) extend that model. They supply no physical-host refinement, unconditional progress result or physical cost theorem. The [construction budget](branching.md#go-realization) counts a lexically shared continuation once. Two environments that agree on the free value names specialize to the same closed program, including sent and returned values. The certificate expands a shared receive to its two equal source branches. It checks the suffix once when both edges name the same target address and checks both destinations when an existing layout uses separate addresses. The compiler performs this work before execution. [Exact specialization, graph matching and coverage](../Proof/SharedReceive.lean)
 

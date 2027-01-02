@@ -103,6 +103,7 @@ go build -o "$out/koto" ./cmd/koto
 | `koto check -binding host.json -host directory -target target.go [flags] source.koto` | Saved artifacts against current inputs, Go, and Lean | Text summary |
 | `koto link -protocol -role name -o endpoint.ts [-check] network.json` | The role, its peers and register allocation in the [linked protocol](realization/ports.md#portable-linked-endpoints) | Go, C++, C#, TypeScript or WebAssembly and a Lean companion |
 | `koto link -protocol -role name -transport provider [-package name] -o main.go [-check] network.json` | Linked actions, peer names, operands and record capacity for a [native role](realization/ports.md#compile-a-linked-role) | Go command or [importable service](realization/ports.md#run-a-role-inside-a-go-service) and a Lean companion. `-check` compares both files. |
+| `koto link -repeat -role name -transport provider -package name [-record-bytes n] -o role.go [-check] room.json` | Both sources and their routes in a [recurring Boolean exchange](realization/roles.md#compile-a-recurring-exchange) | Go service with a resident owner and a Lean companion |
 | `koto trace -events trace.json [flags] source.koto` | Reported execution prefix and exact source/loan residuals with Lean | JSON report |
 | `koto help [command]` | Command lookup | Usage and flags |
 
@@ -190,7 +191,7 @@ The following diagnostics point to other common causes.
 | `TypeScript treats ... as a declaration file` | [Generate the implementation](tooling.md#generate-code) with `-o player.ts`. TypeScript reserves names containing `.d.` for declarations. |
 | `output filename is excluded by the active Go build environment` | Choose a filename admitted by the selected GOOS, GOARCH, and build tags. |
 | `saved Go target ... differs from current target ...` | Run `go env GOOS GOARCH` in the host directory. Restore the original target to verify the saved evidence, or recompile for the new target. |
-| `Lean toolchain changed` or `proof inputs changed` | Compare `koto doctor -json` with `proof.toolchain` and `proof.inputs_sha256` in the saved Go record. Use the intended compiler to regenerate all three artifacts with `compile`, then rerun `check -target`. |
+| `Lean toolchain changed` or `proof inputs changed` | Compare `koto doctor -json` with `proof.toolchain` and `proof.inputs_sha256` in the saved Go record. Use the intended compiler to [regenerate all three artifacts](validation.md#refresh-a-saved-go-example), then rerun `check -target`. |
 | `certificate digest changed` or `certificate does not match ...` | Check that the Go file, Lean certificate and JSON record came from the same compilation. Regenerate them together and rerun `check -target`. |
 | Other `evidence mismatch` errors | Compare the named field with the saved report. Restore the inputs for that build or regenerate the artifacts together. |
 | `release ... blocked by live request ...` | Inspect that full request key. The captured execution must show every borrower's actual terminal event before successful release; see the [trace contract](realization/execution.md#capture-and-trust-boundary). |
@@ -345,7 +346,7 @@ Each compilation builds the embedded proof library in a fresh temporary director
 
 The fourth theorem gives the recovered target's [conditional polling bound](realization/progress.md) for any supplied noncommit limit and admitted run satisfying it. It does not assert that the concrete host meets that limit.
 
-For `F_branch` source, evidence uses `koto/F_branch/3`. Its certificate checks all-arm named-source admission, specialization, tree typing, the recovered graph, same-reply tree and surface executions, residual preservation and exact return semantics. It also derives a conditional polling bound using maximum path length. Lean checks the proposed tree against a separate source encoding and checks the graph relation independently of the Go emitter. Parsing and direct source encoding remain trusted frontend steps. [Surface theorems](realization/specialization.md#checked-connection) · [Graph theorems](realization/branching.md#control-graph-and-proofs)
+For `F_branch` source, evidence uses `koto/F_branch/3`. Its certificate checks all-arm named-source admission, specialization, tree typing, the recovered graph, same-reply tree and surface executions, residual preservation and exact return semantics. It also derives a conditional polling bound using maximum path length. Lean checks the proposed tree against a separate source encoding and checks the graph relation independently of the Go emitter. The [finite reader](Proof/FiniteText.lean) reconstructs the named program from the original source, including the unselected arms. [Surface theorems](realization/specialization.md#checked-connection) · [Graph theorems](realization/branching.md#control-graph-and-proofs)
 
 Compiling a [sequence or branching graph](realization/endpoint-ir.md#compile-trace-and-link) produces `koto/ir-go/1`, even for an image exported from a straight-line sequence. Koto also checks that the recovered Go graph matches the supplied addresses and that every instruction is reachable. Use the same image with `check -target`. The source digest covers the entire input file.
 
@@ -353,6 +354,18 @@ For a [finite protocol](realization/ports.md#go-and-client-execution), both sour
 
 For a [recurring role](realization/roles.md), evidence uses `koto/role-go/1`. Each reachable state and argument tuple has an entry in the certificate. Several entries may share an address in a compact image. The certificate checks the normalized body against the recovered graph, including both replies and the invariant at each reachable entry. The report's terminal residual is empty because exit requires close and release. During recurrence the resources remain with the running role. Inspect `koto check -json` for those bindings and the public wire schema.
 
-The trusted correspondence includes the source parser and Lean encoding, fragment-specific Go emitter or recognizer, Go type checker/compiler, host contract, and caller ownership discipline. The recognizer itself remains unmechanized. Hashes identify inputs; they are not signatures or proof of an unchanged future host. Recompile after changing any source, binding, host, compiler, or proof library. Editing output invalidates its evidence.
+For finite endpoints and recurring roles, a second [Go printer](Proof/EndpointGo.lean) reads the supplied binding and resolves each method from its action and the original resource names. It compares the complete generated file, including the formatted declarations of any embedded Go block. To check the included exchange independently, run the saved certificate with the matching Lean library.
+
+```sh
+lake build Proof
+dir=examples/compiler
+file=$dir/exchange/exchange_koto.go
+lake env lean --run "$file.proof.lean" --check "$dir/exchange.koto" "$dir/host.json" "$file"
+koto check -binding "$dir/host.json" -host "$dir/exchange" -target "$file" "$dir/exchange.koto"
+```
+
+Lean compares the original source, binding and emitted bytes. For an installed graph, insert its `.kir` path after the source to check its addresses too. The Koto command also rebuilds the claim from the inputs, checks the concrete host signatures and compares the saved build record. When the build used an image, supply that image to Koto.
+
+The proof kernel checks the general theorems. The executable reader and printer comparisons use Lean's evaluator. The Go toolchain still validates identifiers, parses and formats embedded declarations, resolves imports and compiles the program. The proof assumes the target executes the specified operations and the host fulfills the call and ownership contracts. The separate finite protocol compiler retains its [schema and host assumptions](realization/ports.md). Recompile after changing the source, binding, host, compiler or proof library.
 
 The proved cost is additive logical action cost for the flat lowering. [Example measurements](examples/compiler/README.md) compare the same polling plan on the same toolchain. Neither establishes general physical cost preservation, kernel retirement, network conformance, or deadlines.

@@ -1,0 +1,124 @@
+func (h *owner) poll(ctx context.Context, backoff *iox.Backoff) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	err := h.runtime.Poll()
+	if h.fault != nil {
+		return h.fault
+	}
+	if err == iox.ErrWouldBlock {
+		backoff.Wait()
+		return nil
+	}
+	backoff.Reset()
+	return err
+}
+
+// Connection order never selects a peer. Bind the named address before
+// exposing its endpoint to a worker.
+func openSession(ctx context.Context, addresses map[string]string, announce func(string) error/*options*/) (*owner, error) {
+	if len(addresses) != residents {
+		return nil, urex.ErrInvalidParam
+	}
+	// Bind each route once. The announce callback can reuse the caller's map.
+	var routes [len(lanes)]string
+	listening := -1
+	for i, l := range lanes {
+		if l.name == "" {
+			continue
+		}
+		address := addresses[l.name]
+		if address == "" {
+			return nil, fmt.Errorf("missing address for %q", l.name)
+		}
+		if strings.HasPrefix(address, "listen://") {
+			if listening >= 0 {
+				return nil, fmt.Errorf("only one peer can use the listener")
+			}
+			listening = i
+		}
+		routes[i] = address
+	}
+	h := &owner{issued: make(map[urex.Record]struct{}, 2*sends)}
+	p, err := urex.NewPolicy(urex.PolicyOptions[int]{})
+	if err != nil {
+		return nil, err
+	}
+	h.policy = p
+	opts := urex.DefaultRuntimeOptions()
+	opts.Policy = p
+	opts.Options = []func(*uring.Options){func(o *uring.Options) { o.Entries, o.LockedBufferMem = uring.EntriesPico, 1<<18 }}
+	if err := h.install(&opts); err != nil {
+		return nil, err
+	}
+	mux := new(urex.ServeMux)
+	mux.OnError(func(_ context.Context, err error) { h.fault = err })
+	var connecting int
+	bind := func(c urex.Conn, peer int) {
+		ep, ok := h.runtime.Endpoint(c)
+		if !ok || h.peers[peer] != (urex.Endpoint{}) {
+			h.fault = urex.ErrClosed
+			return
+		}
+		h.peers[peer] = ep
+	}
+	mux.OnConnect(func(_ context.Context, c urex.Conn) { bind(c, connecting) })
+	mux.OnAccept(func(_ context.Context, c urex.Conn, _ urex.Listener) { bind(c, listening) })
+	var bound string
+	mux.OnListen(func(_ context.Context, l urex.Listener) {
+		fd := iofd.FD(l)
+		addr, err := sock.GetSockname(&fd)
+		if err != nil {
+			h.fault = err
+			return
+		}
+		bound = sock.SockaddrToTCPAddr(addr).String()
+	})
+	h.runtime, err = urex.NewRuntime(mux, opts)
+	if err != nil {
+		return nil, err
+	}
+	if err = h.runtime.Start(ctx); err != nil {
+		return nil, errors.Join(err, h.shutdown())
+	}
+	// Announce the inbound route before waiting for any outbound route.
+	// An accept can now interleave with a connect to a different peer.
+	if listening >= 0 {
+		err = h.runtime.Listen("tcp4", strings.TrimPrefix(routes[listening], "listen://"))
+		if err == nil && h.fault == nil && announce != nil {
+			err = announce(bound)
+		}
+		if err != nil || h.fault != nil {
+			return nil, errors.Join(err, h.fault, h.shutdown())
+		}
+	}
+	var backoff iox.Backoff
+	wait := func(i int) error {
+		for h.peers[i] == (urex.Endpoint{}) {
+			if err := h.poll(ctx, &backoff); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for i := range routes {
+		if routes[i] == "" || i == listening {
+			continue
+		}
+		connecting = i
+		_, err = h.runtime.Connect("tcp4", routes[i])
+		if err != nil || h.fault != nil {
+			return nil, errors.Join(err, h.fault, h.shutdown())
+		}
+		if err = wait(i); err != nil {
+			return nil, errors.Join(err, h.shutdown())
+		}
+	}
+	if listening >= 0 {
+		if err = wait(listening); err != nil {
+			return nil, errors.Join(err, h.shutdown())
+		}
+	}
+	h.attach()
+	return h, nil
+}

@@ -148,7 +148,7 @@ func validate(root string, static, proofs bool, lobby string, timeout time.Durat
 		return err
 	}
 	if !proofs {
-		if err := checkExampleProofs(root, &doctor); err != nil {
+		if err := checkExampleProofs(ctx, root, env, &doctor); err != nil {
 			return err
 		}
 	}
@@ -168,12 +168,12 @@ func validate(root string, static, proofs bool, lobby string, timeout time.Durat
 		{"run", "./cmd/koto", "link", "-protocol", "-max-noncommitting", "2", "-calls", "examples/ports/routes.json", "examples/ports/pair.json"},
 		{"run", "./cmd/koto", "trace", "-events", "examples/ports/history.json", "examples/ports/player.koto"},
 		{"run", "./cmd/koto", "check", "-json", "examples/compiler/exchange.koto"},
-		{"run", "./cmd/koto", "check", "-binding", "examples/compiler/host.json", "-host", "examples/compiler/exchange", "-target", "examples/compiler/exchange/exchange_koto.go", "examples/compiler/exchange.koto"},
+		exchange.args("check"),
 		{"run", "./cmd/koto", "check", "-json", "examples/branching/echo.koto"},
 		{"run", "./cmd/koto", "link", "-fifo", "examples/branching/trap.json"},
 		{"run", "./cmd/koto", "ir", "-check", "-o", "examples/branching/echo.kir", "examples/branching/echo.koto"},
 		{"run", "./cmd/koto", "check", "-json", "examples/branching/echo.kir"},
-		{"run", "./cmd/koto", "check", "-binding", "examples/branching/host.json", "-host", "examples/branching", "-target", "examples/branching/echo_koto.go", "examples/branching/echo.koto"},
+		echo.args("check"),
 		{"run", "./cmd/koto", "trace", "-events", "examples/execution/release.json", "examples/execution/release.koto"},
 		{"run", "./cmd/koto", "trace", "-events", "examples/execution/round.json", "examples/execution/round.koto"},
 		{"run", "./cmd/koto", "trace", "-events", "examples/execution/independent.json", "-proof", "examples/execution/History.lean", "examples/execution/round.koto"},

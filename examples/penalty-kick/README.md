@@ -28,7 +28,7 @@ For a save, copy `round.json` in the same directory, set the keeper’s `source`
 
 Read `messages` and `participants` together. The first records what each player received. The second records what each program returned. In the [conflicting verdicts example](../../README.md#compare-the-verdicts), the referee returns the correct answer and sends the striker the wrong one.
 
-To check all four combinations of shot and dive, run `GOWORK=off go test -v ./examples/penalty-kick` from the repository root. The test compares both replies and all three return values with the expected verdict.
+To check all four combinations of shot and dive, run `GOWORK=off go test -v ./examples/penalty-kick` from the repository root. The [test](round_test.go) compares both replies and all three return values with the expected verdict. It also reverses only the keeper’s reply. Both messages still type-check and link, but the agreement check rejects the round.
 
 The players need only send one choice and wait for one decision. You can reuse both programs in [a two-room puzzle](gate.md), where the bit means Sun or Moon. Change the gate’s rule and check all four pairs again with the original clients.
 

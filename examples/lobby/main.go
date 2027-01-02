@@ -173,7 +173,7 @@ func (pipes roomStreams) route(ctx context.Context, r role, transport string, re
 			}
 			pipes[key], pipes[[2]string{peer, r.Name}] = left, right
 		}
-		peers = append(peers, wire.StreamPeer{Name: peer, Conn: pipes[key], Receipt: receipts})
+		peers = append(peers, wire.StreamPeer{Name: peer, Conn: pipes[key], Receipt: receipts, OneShot: transport == "sess"})
 	}
 	return peers, nil
 }

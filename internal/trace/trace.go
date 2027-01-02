@@ -379,7 +379,7 @@ func Check(endpoint lang.Endpoint, data []byte, options Options) (Result, error)
 		}
 		result.Certificate = branchCertificate(endpoint, cursor, out, in.Requests, loans, encoded, state, result, decision)
 	} else {
-		result.Certificate = certificate(p, out.Residual, in.Requests, loans, encoded, state, result)
+		result.Certificate = certificate(endpoint, out.Residual, in.Requests, loans, encoded, state, result)
 	}
 	if decision {
 		check, err := decisionCertificate(endpoint, result, policy, options.Edit, options.EditPath)

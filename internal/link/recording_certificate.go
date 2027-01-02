@@ -11,7 +11,7 @@ import (
 )
 
 func writeSamples(b *strings.Builder, net network, roles []*lang.Role, logs []Recording) {
-	b.WriteString("import Proof.RoleComposition\nimport Proof.RoleReceipts\nimport Proof.RoleContract\nimport Proof.RoleMinimum\nopen Koto Koto.Link Koto.Link.Buffered\nset_option maxRecDepth 32768\nset_option maxHeartbeats 16000000\n")
+	b.WriteString("import Proof.RoleComposition\nimport Proof.RoleReceipts\nimport Proof.RoleText\nimport Proof.RoleMinimum\nopen Koto Koto.Link Koto.Link.Buffered\nset_option maxRecDepth 32768\nset_option maxHeartbeats 16000000\n")
 	writeRecurringMembers(b, net, roles)
 	var files strings.Builder
 	ids := make(map[string]int, len(net.roles))

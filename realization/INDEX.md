@@ -4,6 +4,8 @@ Start with the [compiler](../compiler.md) to generate code, or the [execution gu
 
 ## Source and generated code
 
+[What can a peer or an I/O owner observe?](finite-contract.md) shows how to distinguish two endpoints with identical messages by keeping one buffer on loan.
+
 [From local observations to a shared protocol](atlas.md) gives the exact criterion for hiding a bounded message behind small tests.
 
 [Choosing a least reader](lookout.md) derives adaptive requests, exact read cost and the information required after a handoff.

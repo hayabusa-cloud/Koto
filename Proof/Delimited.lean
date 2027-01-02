@@ -408,8 +408,11 @@ theorem frames_expand {ds p q} (ok : expand ds p = some q) : frames p = some q :
     folding, join selection, or specialization of a receive. -/
 def admitted (ds : OwnedSurface.Inputs) (p : Term) (ok : (expand ds p).isSome = true) :
     {q : Source // frames p = some q ∧ quiet q = p.quiet} := by
-  refine ⟨(expand ds p).get ok, frames_expand (Option.some_get ok).symm, ?_⟩
-  have h := (Option.some_get ok).symm
+  have h : expand ds p = some ((expand ds p).getD (.ret (.literal .unit))) := by
+    cases e : expand ds p with
+    | none => rw [e] at ok; contradiction
+    | some => rfl
+  refine ⟨_, frames_expand h, ?_⟩
   simp only [expand, Option.map_eq_some_iff] at h
   obtain ⟨_, hl, eq⟩ := h
   exact (congrArg quiet eq.symm).trans (by simpa [canStop] using quiet_lower p hl)

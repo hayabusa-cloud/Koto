@@ -120,6 +120,24 @@ GOWORK=off go run ./cmd/koto link examples/joins/network.json
 GOWORK=off go run ./cmd/koto trace -events examples/joins/trace.json /tmp/vote.kir
 ```
 
+### When the release order matters
+
+Compare [the vote](../examples/joins/vote.koto) with [a shorter echo](../examples/joins/echo.koto). The echo sends the received bit directly and always releases `left` first. The player gets the same answer either way. Replay the same recording against the echo.
+
+```sh
+GOWORK=off go run ./cmd/koto ir -o /tmp/echo.kir examples/joins/echo.koto
+GOWORK=off go run ./cmd/koto trace -events examples/joins/trace.json /tmp/echo.kir
+```
+
+Expect the last command to reject **event 8**. The recording reports a successful release while request 9 still borrows `left`. The original endpoint can release `right` at that point. The echo must wait for `left`.
+
+The [Lean example](../examples/joins/ReleaseOrder.lean) reads both source files, checks that they have the same input resources and result type, and derives a [shorter test](finite-contract.md#how-much-must-the-owner-reveal) from the programs alone. It needs just the successful receive, send and first release. Run it from the repository root.
+
+```sh
+lake build Proof.OwnerTests Proof.FiniteText
+lake env lean -DwarningAsError=true examples/joins/ReleaseOrder.lean
+```
+
 ## Semantic Model
 
 The frontend specializes immutable values into this finite source model:

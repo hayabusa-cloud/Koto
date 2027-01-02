@@ -91,9 +91,9 @@ func FuzzSource(f *testing.F) {
 			t.Fatal("checker minted obligations")
 		}
 		if tree != nil {
-			_ = lang.BranchCertificate(p.Program, tree, out, p.Graph(tree))
+			_ = lang.BranchCertificate(p, tree, out, p.Graph(tree))
 		} else {
-			_ = lang.Certificate(p.Program, out.Residual, p.Actions)
+			_ = lang.Certificate(p, out.Residual, p.Actions)
 		}
 	})
 }

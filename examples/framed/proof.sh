@@ -43,7 +43,9 @@ cp "$here/testdata/native_source_test.go" "$work/checker/koto_native_test.go"
     go test -count=1 -run '^TestKotoReceipt' .)
 (cd "$koto" && elan run "$pin" lake build Proof)
 lib=$(cd "$koto" && elan run "$pin" lake env printenv LEAN_PATH)
-cp "$here/send_koto.go.proof.lean" "$work/EndpointProgram.lean"
+# The bridge imports two executable certificates. Keep the native entry
+# point for --run and give the already checked endpoint its own name.
+sed 's/^def main := /def Koto.HostCertificate.replay := /' "$here/send_koto.go.proof.lean" > "$work/EndpointProgram.lean"
 cp "$here/receipt.lean" "$work/ReceiptBridge.lean"
 cp "$work/table.go.proof.lean" "$work/NativeProgram.lean"
 cp "$here/table.lean" "$work/TableBridge.lean"

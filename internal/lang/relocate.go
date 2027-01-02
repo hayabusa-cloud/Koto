@@ -260,18 +260,18 @@ func revisionName(i, last int) string {
 func writeReplacementHeader(b *strings.Builder, layouts ...relocationLayout) {
 	b.WriteString("import Proof.Audit\n" + branchOpens)
 	for i, l := range layouts {
-		writeBranchCertificate(b, "Koto."+revisionName(i, len(layouts)-1), l.Program, l.tree, l.out, l.code, false)
+		writeBranchCertificate(b, "Koto."+revisionName(i, len(layouts)-1), l.Endpoint, l.tree, l.out, l.code, false)
 	}
 	b.WriteString("open Koto Koto.EndpointReplacement\nset_option maxRecDepth 16384\nset_option maxHeartbeats 4000000\n")
 }
 
 func writeReplacementWitnesses(b *strings.Builder, layouts ...relocationLayout) {
-	for i, l := range layouts {
+	for i := range layouts {
 		if i != 0 {
 			b.WriteByte('\n')
 		}
-		fmt.Fprintf(b, "def %sWitness : ByteArray := ", strings.ToLower(revisionName(i, len(layouts)-1)))
-		WriteSourceBytes(b, l.Source)
+		name := revisionName(i, len(layouts)-1)
+		fmt.Fprintf(b, "def %sWitness := Koto.%s.witness", strings.ToLower(name), name)
 	}
 }
 

@@ -30,7 +30,8 @@ koto compile [-block stem|period|round] -bind module.wasm -o bindings.json utili
 koto compile -block resume -bind module.wasm [-phase n | -routes policy.json] -o bindings.json utility.kir`
 	linkUsage = `koto link [flags] network.json
 koto link -protocol -role NAME -o target [-check] network.json
-koto link -protocol -role NAME [-transport framed|stream] [-package NAME] -o role.go [-check] network.json`
+koto link -protocol -role NAME [-transport framed|stream] [-package NAME] -o role.go [-check] network.json
+koto link -repeat -role NAME -transport framed|stream -package NAME [-record-bytes N] -o role.go [-check] network.json`
 	endpointInput   = "source.koto | endpoint.kir | -"
 	irUsage         = "koto ir [-compact] [-check] -o endpoint.kir [flags] " + endpointInput
 	specializeUsage = `koto specialize [-check] [-prefix|-cycle|-profile|-budget] [-fuel n] -o result.json program.kir | -

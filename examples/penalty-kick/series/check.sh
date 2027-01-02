@@ -12,7 +12,7 @@ koto trace -events "$series/keeper.json" -proof "$work/Keeper.lean" "$series/kee
 koto link -repeat -fifo -calls "$series/cut.json" -emit-lean "$series/series.json" > "$work/Delivery.lean"
 koto ir -compact -o "$work/referee.kir" "$series/referee.koto"
 cp "$work/referee.kir.proof.lean" "$work/Referee.lean"
-lake build Proof.RoleComposition Proof.RoleReceipts Proof.RoleContract Proof.RoleMinimum Proof.KernelRefinement Proof.RoleCompact
+lake build Proof.RoleComposition Proof.RoleReceipts Proof.RoleText Proof.RoleMinimum Proof.KernelRefinement Proof.RoleCompact
 export LEAN_PATH="$work${LEAN_PATH:+:$LEAN_PATH}"
 for name in Keeper Series Delivery Referee; do
   lake env lean -DwarningAsError=true --root="$work" -o "$work/$name.olean" "$work/$name.lean"

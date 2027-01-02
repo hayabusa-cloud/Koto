@@ -17,7 +17,8 @@ if [ -d vendor ]; then
   cp -R vendor "$work/"
 fi
 source=../execution/round.koto
-binding=testdata/round/binding.json
+binding="$work/binding.json"
+cp testdata/round/binding.json "$binding"
 cp "$source" testdata/round/player.koto testdata/round/room.json "$src/"
 koto compile -binding "$binding" -host "$src" -o "$src/round_koto.go" "$source"
 koto check -binding "$binding" -host "$src" -target "$src/round_koto.go" "$source"
@@ -29,11 +30,11 @@ done
 # Replay the complete match in the typed kernel, including close and release.
 koto link -repeat -fifo -calls "$src/done.index.json" -emit-lean "$src/room.json" > "$work/Room.lean"
 cd ../..
-lake build Proof.RoleComposition Proof.RoleReceipts Proof.RoleContract Proof.RoleMinimum Proof.KernelRefinement
-cp examples/execution/Segments.lean examples/execution/RoleText.lean examples/execution/RoleGo.lean "$work/"
+lake build Proof.RoleComposition Proof.RoleReceipts Proof.EndpointGo Proof.RoleMinimum Proof.KernelRefinement
+cp examples/execution/Segments.lean "$work/"
 cp examples/framed/testdata/round/Emitted.lean "$work/"
 export LEAN_PATH="$work${LEAN_PATH:+:$LEAN_PATH}"
-for module in RoleText RoleGo Segments Room Emitted; do
+for module in Segments Room Emitted; do
   lake env lean -DwarningAsError=true --root="$work" -o "$work/$module.olean" "$work/$module.lean"
 done
 lake env lean -DwarningAsError=true examples/framed/testdata/round/Play.lean

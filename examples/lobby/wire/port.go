@@ -5,6 +5,7 @@
 package wire
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
@@ -60,12 +61,16 @@ var (
 	mayRelease = cove.All[observation](ownsBallot, func(s observation) bool { return s.Left.closed })
 )
 
+// ErrLiveTail leaves further completions with the provider for draining.
+var ErrLiveTail = errors.New("one-shot session received a multishot completion")
+
 // StreamPeer can use any duplex byte stream, including a bounded session endpoint.
 // Both peers must agree whether each ballot needs a receipt.
 type StreamPeer struct {
 	Name    string
 	Conn    io.ReadWriter
 	Receipt bool
+	OneShot bool // Require a single terminal completion per operation.
 }
 
 type Frame struct {
@@ -159,7 +164,7 @@ func (p *Port) exchange(send, value bool) (received bool, progress uint64, err e
 		return false, 0, fmt.Errorf("retry the pending ballot with its original direction and value")
 	}
 	if p.phase == needPayload {
-		n, err := transferByte(peer.Conn, p.buffer[:1:1], send)
+		n, err := peer.transfer(p.buffer[:1:1], send)
 		if n == 1 {
 			progress = 1
 			if p.buffer[0] > 1 {
@@ -178,7 +183,7 @@ func (p *Port) exchange(send, value bool) (received bool, progress uint64, err e
 		if !send {
 			p.buffer[1] = 0xa5
 		}
-		n, err := transferByte(peer.Conn, p.buffer[1:], !send)
+		n, err := peer.transfer(p.buffer[1:], !send)
 		if n == 1 {
 			p.phase = readyToCommit
 			if p.buffer[1] != 0xa5 {
@@ -203,16 +208,22 @@ func (p *Port) report(err error) error {
 	return err
 }
 
-func transferByte(conn io.ReadWriter, b []byte, write bool) (int, error) {
+func (p StreamPeer) transfer(b []byte, write bool) (int, error) {
+	var n int
+	var err error
 	if write {
-		n, err := conn.Write(b)
-		if n != 1 && err == nil {
-			return 0, io.ErrShortWrite
-		}
-		return n, err
+		n, err = p.Conn.Write(b)
+	} else {
+		n, err = p.Conn.Read(b)
 	}
-	n, err := conn.Read(b)
 	switch {
+	case p.OneShot && iox.IsMore(err):
+		// A joined WouldBlock can mask More. Keep the byte count in either case.
+		return n, ErrLiveTail
+	case write && n != 1 && err == nil:
+		return 0, io.ErrShortWrite
+	case write:
+		return n, err
 	case n == 1 && !iox.IsSemantic(err):
 		// Match io.ReadFull for an ordinary read that filled the byte.
 		return 1, nil

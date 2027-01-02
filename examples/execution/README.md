@@ -89,13 +89,13 @@ In [this one-round game](independent.json), the first attempt to release the ban
 
 Four polls and four owner events can proceed independently. The release takes one joint step. The report gives `service_span` as five units, and the proof covers every ordering that preserves the two local histories. To relate the reported completions to the runtime, the sender can also supply a provider counter.
 
-To check the role's source as well, run the [independent reader](RoleText.lean) against the same recording.
+To check the role's source as well, run the [independent reader](../../Proof/RoleText.lean) against the same recording.
 
 ```sh
 sh examples/execution/check-role.sh examples/execution/round.koto examples/execution/independent.json
 ```
 
-The [script](check-role.sh) asks Koto for a certificate and replays it against both input files. [Lean checks](Checked.lean) that the source yields the declarations and resource names used in the certificate. Then it compares the source with the [switch arms](RoleGo.lean) for every finite sequence of polls. You can reuse the script with other [Boolean state roles](../../correspondence.md#from-role-text-to-a-host-call) and their traces. An unsupported source form fails the independent check.
+The [script](check-role.sh) asks Koto for a certificate and replays it against both input files. [Lean checks](Checked.lean) that the source yields the declarations and resource names used in the certificate. Then it compares the source with the [switch arms](../../Proof/EndpointGo.lean) for every finite sequence of polls. You can reuse the script with other [Boolean state roles](../../correspondence.md#from-role-text-to-a-host-call) and their traces. An unsupported source form fails the independent check.
 
 One result, `unnamed`, replays the owner history after erasing the name on every release marker. The owner knows which buffer comes next because a checked role [releases resources in declaration order](Retirement.lean). It still needs the marker in the right place relative to the final completion. Keep the resource names in the JSON so the reader can check them against the declarations.
 

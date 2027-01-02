@@ -1,0 +1,58 @@
+type worker struct {
+	host *owner
+	last pollReport
+}
+
+func (h *owner) attach() *worker {
+	h.current = &worker{host: h}
+	return h.current
+}
+
+func (w *worker) move(keep *owner) (*worker, error) {
+	if w.host != keep || keep.current != w {
+		return nil, urex.ErrClosed
+	}
+	next := keep.attach()
+	next.last = w.last
+	return next, nil
+}
+
+func (w *worker) step() (uint64, uint32, bool, error) {
+	if w.host.current != w {
+		return 0, 0, false, urex.ErrClosed
+	}
+	// @step
+}
+
+// A trusted supervisor binds one connection to the current worker. Only
+// the ordinal crosses that connection. Neither a grant nor a receipt can
+// be reconstructed from it. Keep drive and local step in separate runs.
+type pollReport struct {
+	Number, Progress      uint64
+	Value                 uint32
+	Done, Blocked, Failed bool
+}
+
+// The owner records every attempt, including a blocked one, before the
+// transport can lose its reply. A successor may ask for that reply once
+// or many times. There is at most one request awaiting acknowledgement.
+func (w *worker) drive(n uint64) (pollReport, bool) {
+	h := w.host
+	if h.current != w || n == 0 {
+		return pollReport{}, false
+	}
+	if n == w.last.Number {
+		return w.last, true
+	}
+	if n-1 != w.last.Number || w.last.Done || w.last.Failed || h.fault != nil {
+		return pollReport{}, false
+	}
+	progress, value, done, err := w.step()
+	blocked := err == iox.ErrWouldBlock
+	failed := err != nil && !blocked
+	if failed {
+		h.fault = err
+	}
+	w.last = pollReport{n, progress, value, done, blocked, failed}
+	return w.last, true
+}

@@ -478,7 +478,7 @@ func runEndpoint(command string, args []string) error {
 			certificate = graphCertificate(endpoint, tree, out, graph)
 			count, unit = len(graph), "graph instruction"
 		} else {
-			certificate = lang.Certificate(program, residual, program.Actions)
+			certificate = lang.Certificate(endpoint, residual, program.Actions)
 		}
 		proof, err := verify.CheckImage(ctx, certificate, image)
 		if err != nil {
@@ -537,9 +537,9 @@ func runEndpoint(command string, args []string) error {
 			return fmt.Errorf("Go target differs from the checked endpoint graph")
 		}
 		if role != nil {
-			certificate = role.Certificate(recovered, role.Image, false)
+			certificate = role.Certificate(recovered, false, false)
 		} else {
-			certificate = graphCertificate(endpoint, tree, out, recovered)
+			certificate = lang.BranchCertificate(endpoint, tree, out, recovered)
 		}
 		count, unit = len(recovered), "graph instructions"
 	} else {
@@ -547,24 +547,28 @@ func runEndpoint(command string, args []string) error {
 		if err != nil {
 			return err
 		}
-		certificate, count = lang.Certificate(program, residual, actions), len(actions)
+		certificate, count = lang.Certificate(endpoint, residual, actions), len(actions)
 	}
 	code, err = binding.WithHost(code)
 	if err != nil {
 		return err
 	}
+	certificate = endpoint.HostCertificate(certificate, role, graph != nil, useDirect, bindingData, code)
 	var saved evidence
 	if replay {
 		stored, err := os.ReadFile(output + ".proof.lean")
 		if err != nil {
 			return err
 		}
-		if string(stored) != certificate {
-			return fmt.Errorf("certificate does not match the canonical source/target claim")
-		}
 		saved, err = readEvidence(output + ".json")
 		if err != nil {
 			return err
+		}
+		if string(stored) != certificate {
+			if err := saved.checkArtifacts(verify.Digest(data), verify.Digest(bindingData), verify.Digest(code)); err != nil {
+				return err
+			}
+			return fmt.Errorf("certificate does not match the canonical source/target claim")
 		}
 	}
 	typed, err := gogen.CheckHost(ctx, host, output, code, binding)
@@ -575,19 +579,19 @@ func runEndpoint(command string, args []string) error {
 	if role != nil {
 		record.Format = "koto/role-go/1"
 		record.Guarantees = append(roleChecks(role), "direct Go graph recovered from the artifact", "concrete Go host signatures")
-		record.Assumptions = append(record.Assumptions, roleAssumption)
 	} else if graph != nil {
 		record.Format = "koto/F_branch/3"
 		record.Guarantees = []string{"all-arm source typing and uniform residuals", "checked surface specialization", "recovered control graph represents the specialized source", "same-reply surface execution and exact returned values", "abstract machine preservation and returned type/residual", "conditional polling bound by maximum path length", "direct Go control skeleton", "concrete Go host signatures"}
 		if program.HasDelimitedControl() {
 			record.Guarantees = append(record.Guarantees, frameCheck)
 		}
-		record.Assumptions = append(record.Assumptions, "source parser and direct surface encoding correspondence")
 		if image != nil {
 			record.Format = "koto/ir-go/1"
 		}
 		record.Guarantees = appendLayoutChecks(record.Guarantees, graph, image != nil)
 	}
+	record.Guarantees = append(record.Guarantees, "independent Lean replay of source bytes and bound Go method")
+	record.Assumptions = append(record.Assumptions, sourceAssumption)
 	record.recordGoBlock()
 	if replay {
 		record.Proof, err = verify.Identity(certificate)
@@ -623,7 +627,7 @@ func graphCertificate(e lang.Endpoint, t *lang.Tree, out lang.BranchResult, code
 	if e.Image != nil {
 		return lang.ImageCertificate(e, t, out, code)
 	}
-	return lang.BranchCertificate(e.Program, t, out, code)
+	return lang.BranchCertificate(e, t, out, code)
 }
 
 type artifact struct {

@@ -24,7 +24,7 @@ lake build Proof
 lake env lean -DwarningAsError=true --run "$out/echo.kir.proof.lean" "$out/echo.kir" "$src"
 ```
 
-Lean checks the theorems, reads the saved JSON and compares every instruction and the embedded source bytes with the proved values. Omit the final `"$src"` argument if you only have the image and certificate. With that argument, Lean also checks that the source file matches byte for byte.
+Lean reads the embedded source, reconstructs the program and checks the proposed instructions against it. Supplying `"$src"` also compares the original file byte for byte. Omit that argument if you only have the image and certificate. The JSON reader permits equivalent whitespace and escapes.
 
 ### Check an installed layout
 
@@ -111,7 +111,7 @@ For a finite endpoint, `check`, `ir`, `compile`, `trace`, `link -replace` and `r
 
 A link manifest may name `.kir` and `.koto` roles together. The link certificate instantiates the shared history on each selected graph. Reports and compiled evidence hash the exact input file selected for each role.
 
-The proof relies on the textual source parser and its encoding into the Lean surface syntax. Concrete host methods supply the specified resource and session behavior. [Source correspondence](specialization.md) · [Checked multiplayer execution](../examples/lobby/README.md)
+The [finite reader](../Proof/FiniteText.lean) resolves names, ownership transfers, joins and delimited control. The [role reader](../Proof/RoleText.lean) reconstructs declarations, entry arguments, helpers and service laws. Both check the program before accepting its specialized graph. A host still has to implement the resource and session behavior of each call. [Source correspondence](specialization.md) · [Checked multiplayer execution](../examples/lobby/README.md)
 
 ## Project to a host-driven target
 
@@ -136,7 +136,14 @@ lake env lean --run "$out/referee.ts.proof.lean" "$source" "$out/referee.go"
 go build "$out/referee.go"
 ```
 
-Two inputs can produce identical code and different certificates. A source certificate checks the original source bytes. An image certificate checks the embedded source and instruction rows. When running `koto check -target`, supply the same kind of input used to generate the files. The translation from source to terms uses the Koto parser.
+Two layouts may implement the same source. When running `koto check -target`, supply the same kind of input used to generate the files. To inspect an existing delivery without writing a new target, give the saved projection certificate the source, image and installed file together.
+
+```sh
+koto ir -o "$out/referee.kir" "$source"
+lake env lean --run "$out/referee.ts.proof.lean" --check "$source" "$out/referee.kir" "$out/referee.ts"
+```
+
+The [delivery check](../Proof/EndpointReceipt.lean) compares the complete file with the selected renderer. A changed retry instruction fails even if all table entries still agree. Use a trusted certificate and the matching proof library. Use `koto check -target` to reconstruct the certificate before checking an unfamiliar delivery. A Lean file is executable code.
 
 The driver owns the current address, starting at zero, and the complete host observation. The artifact exposes two functions over signed 32-bit integers.
 
@@ -145,9 +152,17 @@ The driver owns the current address, starting at zero, and the complete host obs
 | `KotoOffer(pc)` | Returns the pending action or final value. Tags 0, 1 and 2 return Unit, false and true. Tags 3, 4 and 5 send Unit, false and true. Tags 6 and 7 receive Unit and Bool. Tag 8 closes the session. Tag `9 + i` releases the resource declared at index `i`. |
 | `KotoNext(pc, committed, received)` | Zero commitment keeps the current address. On commitment, a nonzero received Boolean selects the true successor. A terminal row keeps its address. Either function returns `-1` for an invalid address. |
 
-Poll the offered operation once. Retain its progress and complete control or error payload. In the finite endpoint contract only an `ok` commitment advances the session and authority state. A terminal offer already contains the return value. The table has three cells per instruction. C# and TypeScript initialize an array at type or module load. Wasm keeps the table in private linear memory.
+Poll the offered operation once. Retain its progress and complete control or error payload. In the finite endpoint contract only an `ok` commitment advances the session and authority state. A terminal offer already contains the return value. The renderer accepts 1 through 4,096 instructions. Each row contains an offer below 2³¹ and two in-range successors. Use signed 32-bit inputs on every target, including TypeScript. Any nonzero flag is true.
 
-The portable Go projection uses package `endpoint`. If the source contains a Go block, add `-portable` to both `compile` and `check -target` to use this interface. C# exposes static methods on `KotoEndpoint`, and the C++17 header defines functions in namespace `koto`. A browser client can import the JavaScript built from the TypeScript output or instantiate the WebAssembly binary directly. [One player compiled for each client](../examples/penalty-kick/README.md#compile-the-striker-for-a-client)
+| Target | Interface and storage |
+|---|---|
+| Go | Package `endpoint` exposes two functions over an `int32` array. |
+| C++17 | Namespace `koto` contains the functions and a constant table local to the translation unit. |
+| C# | Static methods on `KotoEndpoint` read an array initialized with the type. |
+| TypeScript | Module exports read an array initialized at load time. The caller supplies integer arguments in range. |
+| WebAssembly | Two `i32` functions read private linear memory. Each row occupies twelve bytes, with three little-endian words. |
+
+If the source contains a Go block, add `-portable` to both `compile` and `check -target` to use this interface. A browser client can import the JavaScript built from the TypeScript output or instantiate the WebAssembly binary directly. [One player compiled for each client](../examples/penalty-kick/README.md#compile-the-striker-for-a-client)
 
 To link multiple C++ players or revisions into one executable, include each endpoint header in its own `.cpp` file and expose a host function for that player or revision. The generated functions and their table are local to the translation unit. Use the host function when callers need a shared function address.
 
@@ -161,7 +176,7 @@ lake env lean --run "$out/echo.wasm.proof.lean" examples/branching/echo.kir "$ou
 
 The last command independently reads the image and generates TypeScript from it. Lean checks how the generated functions use the rows. For example, if a receive would block, `KotoNext` keeps the current counter without reading either successor. When the receive commits, the function reads just the successor for the received value.
 
-The [driver proofs](../correspondence.md#source-fragment) interpret the generated text templates and WebAssembly instructions. They connect the result to the source program and check which cells each call reads. The host still supplies the right peer’s reply and tracks outstanding loans. Target compilers, engines and physical host actions require separate checks. The direct Go compiler also checks a concrete Go host binding. [Row correspondence](../Proof/EndpointTarget.lean) · [Target emitter](../Proof/EndpointRender.lean) · [WebAssembly binary modules](https://webassembly.github.io/spec/core/binary/modules.html)
+The [driver proofs](../correspondence.md#source-fragment) interpret the generated text templates and WebAssembly instructions. They connect the result to the source program and check which cells each call reads. The [native probes](../examples/targets/delivery_test.go) also run the same Round histories on all five targets. A caller compares each requested operation with the pending offer before advancing. The two functions receive no sender identity. The [link check](../internal/verify/call_history_test.go) can detect two swapped senders even when both return `true`. Target compilers, engines and physical host actions require separate checks. [Row correspondence](../Proof/EndpointTarget.lean) · [Target emitter](../Proof/EndpointRender.lean) · [WebAssembly binary modules](https://webassembly.github.io/spec/core/binary/modules.html)
 
 At a fixed layout, a Boolean branch with two edges to the same address has the same offer and successor cells as a Boolean receive that discards its value. Rewriting all such rows yields byte-for-byte identical output from the five host-driven renderers. The result compares the complete target artifact, including the Wasm binary. [Byte equality theorem](../Proof/SharedReceive.lean)
 

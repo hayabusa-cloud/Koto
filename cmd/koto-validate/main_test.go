@@ -5,13 +5,17 @@ package main_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"code.hybscloud.com/koto/internal/gogen"
 	"code.hybscloud.com/koto/internal/verify"
 )
 
@@ -172,13 +176,35 @@ func TestNestedTemporaryDirectory(t *testing.T) {
 	}
 }
 
-func TestSavedProofInputs(t *testing.T) {
-	binary := validatorBinary(t)
+func savedExampleDistribution(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
 	// The selected distribution has its own compiler and proof library.
-	// The target reader accepts case variants and checks the other fields separately.
-	const current = `{"format":"koto/F_seq/1","Proof":{"toolchain":"selected","Inputs_SHA256":"current"}}`
-	const stale = `{"proof":{"toolchain":"selected","inputs_sha256":"old"}}`
+	// Match the target reader's handling of case variants in the record.
+	const source = "session none;\nreturn ();\n"
+	const binding = "{}\n"
+	const host = `package example
+
+import "embed"
+
+//go:embed assets host.go
+var Rooms embed.FS
+`
+	const asset = "gate\n"
+	const target = "package example\n"
+	const certificate = "import Proof\n"
+	digest := func(s string) string { return verify.Digest([]byte(s)) }
+	record := map[string]any{
+		"format":         "koto/F_seq/1",
+		"source_sha256":  digest(source),
+		"binding_sha256": digest(binding),
+		"target_sha256":  digest(target),
+		"Proof": map[string]string{
+			"toolchain":          "selected",
+			"Inputs_SHA256":      "current",
+			"certificate_sha256": digest(certificate),
+		},
+	}
 	files := map[string]string{
 		"go.mod":    "module code.hybscloud.com/koto\ngo 1.27\n",
 		"README.md": "# Example\n",
@@ -190,11 +216,60 @@ func main() {
 	fmt.Println("{\"lean_toolchain\":\"selected\",\"proof_inputs_sha256\":\"current\"}")
 }
 `,
-		"examples/compiler/exchange/exchange_koto.go.json": current,
-		"examples/branching/echo_koto.go.json":             stale,
-		"examples/framed/gate/gate_koto.go.json":           stale,
-		"examples/lobby/away/role_koto.go.json":            `{"proof":{"toolchain":"other","inputs_sha256":"current"}}`,
 	}
+	for _, stem := range []string{
+		"compiler/exchange", "branching/echo", "framed/gate/gate", "framed/send",
+		"lobby/away/role", "lobby/ready/role", "lobby/referee/role", "lobby/table/role",
+	} {
+		base := "examples/" + stem
+		files[base+".koto"] = source
+		files[path.Dir(base)+"/host.json"] = binding
+		if stem == "compiler/exchange" {
+			base += "/exchange"
+		}
+		dir := path.Dir(base)
+		typing := gogen.HostEvidence{
+			Package:  "code.hybscloud.com/koto/" + dir,
+			GOOS:     runtime.GOOS,
+			GOARCH:   runtime.GOARCH,
+			Sources:  map[string]string{"host.go": digest(host)},
+			Embedded: map[string]string{"host.go": digest(host), "assets/room.txt": digest(asset)},
+		}
+		if stem == "lobby/ready/role" {
+			typing.GOARCH = "other-arch"
+		}
+		if stem == "framed/gate/gate" {
+			typing.Sources["maps.go"] = digest(target)
+			files[dir+"/maps.go"] = target
+		}
+		record["host_typing"] = typing
+		data, err := json.Marshal(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[dir+"/host.go"] = host
+		files[dir+"/assets/room.txt"] = asset
+		files[base+"_koto.go"] = target
+		files[base+"_koto.go.proof.lean"] = certificate
+		files[base+"_koto.go.json"] = string(data)
+	}
+	const echo = "examples/branching/echo_koto.go.json"
+	const away = "examples/lobby/away/role_koto.go.json"
+	files[echo] = strings.Replace(files[echo], "current", "old", 1)
+	files[away] = strings.Replace(files[away], "selected", "other", 1)
+	files["examples/framed/go.mod"] = "module example.com/moved\ngo 1.27\n"
+	// Neither addition changes a digest in the gate's record. Go selects
+	// both, but excludes the extra files in the exchange package.
+	files["examples/framed/gate/extra.go"] = "package example\n"
+	files["examples/framed/gate/assets/second.txt"] = "tower\n"
+	files["examples/compiler/exchange/extra_test.go"] = "package example\n"
+	files["examples/compiler/exchange/ignored.go"] = "//go:build ignore\n\npackage example\n"
+	files["examples/compiler/exchange/assets/.hidden"] = "hidden\n"
+	files["examples/framed/send.koto"] = "session none;\nreturn true;\n"
+	files["examples/framed/assets/room.txt"] = "square\n"
+	files["examples/lobby/ready/host.json"] = "{ }\n"
+	files["examples/lobby/referee/role_koto.go"] += "\nconst Changed = true\n"
+	files["examples/lobby/table/role_koto.go.proof.lean"] += "-- edited\n"
 	for name, contents := range files {
 		path := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -204,20 +279,122 @@ func main() {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.CommandContext(t.Context(), binary, "-root", root)
-	out, err := cmd.CombinedOutput()
-	if err == nil || bytes.Contains(out, []byte("RUN go test")) || bytes.Contains(out, []byte("exchange_koto.go.json")) {
-		t.Fatalf("expected rejection before race tests using the selected compiler: %v\n%s", err, out)
-	}
-	for _, name := range []string{
-		"branching/echo_koto.go.json (proof inputs changed)",
-		"framed/gate/gate_koto.go.json (proof inputs changed)",
-		"lobby/away/role_koto.go.json (Lean toolchain changed)",
-	} {
-		if !bytes.Contains(out, []byte(name)) {
-			t.Errorf("missing stale record %s in %s", name, out)
+	return root
+}
+
+func TestSavedProofInputs(t *testing.T) {
+	binary := validatorBinary(t)
+	root := savedExampleDistribution(t)
+	check := func(want, absent []string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), binary, "-root", root)
+		out, err := cmd.CombinedOutput()
+		if err == nil || bytes.Contains(out, []byte("RUN go test")) {
+			t.Fatalf("expected rejection before race tests: %v\n%s", err, out)
+		}
+		for _, text := range want {
+			if !bytes.Contains(out, []byte(text)) {
+				t.Errorf("missing %q in %s", text, out)
+			}
+		}
+		for _, text := range absent {
+			if bytes.Contains(out, []byte(text)) {
+				t.Errorf("unexpected %q in %s", text, out)
+			}
 		}
 	}
+	check([]string{
+		"branching/echo_koto.go.json (proof inputs changed)",
+		"Go package changed from code.hybscloud.com/koto/examples/framed/gate to example.com/moved/gate",
+		"examples/framed/gate/extra.go added to Go sources",
+		"examples/framed/gate/assets/second.txt added to embedded files",
+		"-host examples/framed/gate examples/framed/gate/gate.koto",
+		"lobby/away/role_koto.go.json (Lean toolchain changed)",
+		"examples/framed/send.koto changed",
+		"examples/framed/assets/room.txt changed",
+		"examples/lobby/ready/host.json changed",
+		"saved Go target " + runtime.GOOS + "/other-arch differs from current target " + runtime.GOOS + "/" + runtime.GOARCH,
+		"Check GOOS and GOARCH before recompiling",
+		"examples/lobby/referee/role_koto.go changed",
+		"examples/lobby/table/role_koto.go.proof.lean changed",
+		"GOWORK=off go run ./cmd/koto compile -binding examples/branching/host.json -host examples/branching examples/branching/echo.koto",
+	}, []string{"exchange_koto.go.json", "-o ", "-host examples/lobby/referee", "-host examples/lobby/table", "-host examples/lobby/ready"})
+
+	// Rename a Go input and split an embedded map into tiles. The old
+	// asset path is now a directory. The generated gate and proof are intact.
+	gateDir := filepath.Join(root, "examples/framed/gate")
+	if err := os.Rename(filepath.Join(gateDir, "maps.go"), filepath.Join(gateDir, "terrain.go")); err != nil {
+		t.Fatal(err)
+	}
+	asset := filepath.Join(gateDir, "assets/room.txt")
+	if err := os.Remove(asset); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(asset, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(asset, "tile"), []byte("gate\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Only the Go host changed for exchange. Its binding lives one level up.
+	host := filepath.Join(root, "examples/compiler/exchange/host.go")
+	if err := os.WriteFile(host, []byte("package example\n\nconst Open = false\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{
+		"examples/framed/send_koto.go.json",
+		"examples/lobby/ready/role_koto.go.proof.lean",
+		"examples/lobby/away/host.go",
+		"examples/lobby/table/role_koto.go",
+		"examples/lobby/table/role_koto.go.proof.lean",
+		"examples/lobby/table/role_koto.go.json",
+	} {
+		if err := os.Remove(filepath.Join(root, file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check([]string{
+		"examples/compiler/exchange/host.go changed",
+		"examples/compiler/exchange/host.go removed from embedded files",
+		"examples/compiler/exchange/assets/room.txt removed from embedded files",
+		"-binding examples/compiler/host.json -host examples/compiler/exchange examples/compiler/exchange.koto",
+		"examples/framed/gate/maps.go removed from Go sources",
+		"examples/framed/gate/terrain.go added to Go sources",
+		"examples/framed/gate/assets/room.txt removed from embedded files",
+		"examples/framed/gate/assets/room.txt/tile added to embedded files",
+		"-host examples/framed/gate examples/framed/gate/gate.koto",
+		"send_koto.go.json is missing",
+		"role_koto.go.proof.lean missing",
+		"examples/lobby/away/host.go missing",
+		"examples/lobby/table/role_koto.go.json is missing",
+	}, []string{"-o ", "-host examples/framed ", "-host examples/lobby/ready ", "-host examples/lobby/away ", "-host examples/lobby/table "})
+
+	// A default rebuild reads the entire record before touching its outputs.
+	// One broken record must not hide problems in the other packages.
+	gate := filepath.Join(gateDir, "gate_koto.go.json")
+	data, err := os.ReadFile(gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = bytes.Replace(data, []byte(`"host_typing":{`), []byte(`"host_typing":{"comment":"review",`), 1)
+	if err := os.WriteFile(gate, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "examples/lobby/ready/role_koto.go.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// The away role now supplies its missing host in the Koto source.
+	const inline = "session none;\nreturn ();\n\ngo {\n  type Host struct{}\n}\n"
+	if err := os.WriteFile(filepath.Join(root, "examples/lobby/away/role.koto"), []byte(inline), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check([]string{
+		"branching/echo_koto.go.json (proof inputs changed)",
+		`read examples/framed/gate/gate_koto.go.json: unknown field at "/host_typing/comment"`,
+		"read examples/lobby/ready/role_koto.go.json",
+		"-host examples/lobby/away examples/lobby/away/role.koto",
+		"examples/lobby/table/role_koto.go.json is missing",
+	}, []string{"-host examples/framed/gate ", "-host examples/lobby/ready "})
 
 	// A proof replay can run before regenerating the Go records. It must
 	// still check the selected distribution's examples before starting Lake.

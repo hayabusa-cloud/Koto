@@ -1,0 +1,20 @@
+func (o *output) settle() error {
+	r, ok := o.receipt.Observe()
+	if !ok {
+		return urex.ErrClosed
+	}
+	if !r.Done || !r.Released {
+		return iox.ErrWouldBlock
+	}
+	if err := o.receipt.Return(); err != nil {
+		return err
+	}
+	o.receipt = urex.Receipt{}
+	if r.Err != nil {
+		return r.Err
+	}
+	if r.Written != width {
+		return io.ErrShortWrite
+	}
+	return nil
+}

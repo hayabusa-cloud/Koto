@@ -110,8 +110,8 @@ func TestImageSharedContinuation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compactProof := lang.BranchCertificate(e.Program, tree, out, e.Image)
-	flatProof := lang.BranchCertificate(flat.Program, tree, out, flat.Image)
+	compactProof := lang.BranchCertificate(e, tree, out, e.Image)
+	flatProof := lang.BranchCertificate(flat, tree, out, flat.Image)
 	for _, claim := range []string{"theorem image_minimum", "theorem image_round_trip", "theorem image_quotient"} {
 		if !strings.Contains(compactProof, claim) || strings.Contains(flatProof, claim) {
 			t.Fatalf("only the shared layout supports %s", claim)
@@ -176,7 +176,7 @@ else { recv Bool as extra; close; return (); }`
 		t.Fatal(err)
 	}
 	code := e.Graph(tree)
-	cert := lang.BranchCertificate(e.Program, tree, out, code)
+	cert := lang.BranchCertificate(e, tree, out, code)
 	if !strings.Contains(cert, "theorem image_quotient") {
 		t.Fatal("different receive instructions still have distinct source residuals")
 	}

@@ -17,7 +17,11 @@ compare_code() {
     go test -trimpath -c -o inspect -gcflags=-S . 2>object || { tail -20 object >&2; exit 1; }
     for symbol in '(*machine).Step' '(*direct).step'; do
         awk -v fn=".$symbol" '
-            $2=="STEXT" { active=(substr($1,length($1)-length(fn)+1)==fn); if(active) hits++; next }
+            $2=="STEXT" {
+                active=(substr($1,length($1)-length(fn)+1)==fn)
+                if (active) { hits++; print $3 }
+                next
+            }
             /^[^[:space:]]/ { active=0 }
             active && $1~/^0x[[:xdigit:]]+$/ && length($2)==2 { code++; print }
             active && $1=="rel" { reloc++; print }
@@ -26,6 +30,22 @@ compare_code() {
     done
     cmp '(*machine).Step' '(*direct).step'
     echo "$provider table instruction bytes and relocations match on $(go env GOVERSION)/$(go env GOARCH)"
+    # Count static call sites separately from dynamic poll attempts. The
+    # linked executable includes resolved addresses and possible padding.
+    package=$(go list -f '{{.ImportPath}}' .)
+    go tool objdump -s '\(\*machine\)\.Step$|\(\*direct\)\.step$' inspect > methods
+    for symbol in '(*machine).Step' '(*direct).step'; do
+        awk -v fn="$package.$symbol(SB)" '
+            $1=="TEXT" { active=($2==fn); if(active) hits++; next }
+            active && $2~/^0x/ { instructions++; if($4~/^(CALL|CALLQ|BL|BLR|JAL|JALR)$/) calls++ }
+            END {
+                if (hits!=1 || !instructions) exit 1
+                print instructions, "disassembled instructions,", calls+0, "call sites"
+            }
+        ' methods > "$symbol.counts"
+        echo "$provider $symbol $(cat "$symbol.counts"), $(grep -c "^[[:space:]]*rel " "$symbol") relocations"
+    done
+    cmp '(*machine).Step.counts' '(*direct).step.counts'
 }
 
 sh link-clients.sh

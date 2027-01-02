@@ -20,6 +20,18 @@ import (
 //go:embed native/owner.go.txt
 var ownerSource string
 
+//go:embed native/worker.go.txt
+var workerSource string
+
+//go:embed native/connection.go.txt
+var connectionSource string
+
+//go:embed native/settle.go.txt
+var settleSource string
+
+//go:embed native/retry.go.txt
+var retrySource string
+
 //go:embed native/command.go.txt
 var commandSource string
 
@@ -306,11 +318,15 @@ func nativeOperands(machine []byte, p *lang.Protocol, b Binding) ([]*lang.Word, 
 // reservation. Framed assembly can also hold a message across polls.
 // The proof companion independently renders these fields from the plan.
 func nativePolicy(residents, outputs int, framed bool) string {
-	inputBlocks, messages, header, spans := 1, 0, 0, 1
+	return recordPolicy(residents, outputs, 1, 2, framed)
+}
+
+func recordPolicy(residents, outputs, capacity, envelope int, framed bool) string {
+	inputBlocks, messages, header, spans := 1, 0, 0, capacity
 	if framed {
-		inputBlocks, messages, header, spans = 2, residents, 8, 2
+		inputBlocks, messages, header, spans = envelope, residents, 8, capacity+1
 	}
-	blocks := residents*inputBlocks + outputs
+	blocks := residents*inputBlocks + outputs*capacity
 	return fmt.Sprintf(`urex.PolicyOptions[int]{
 		Residents: %d, Outbound: %d, Inbound: %d,
 		Reservations: %d, ControlReservations: %d,
@@ -323,6 +339,17 @@ func nativePolicy(residents, outputs int, framed bool) string {
 	}`, residents, residents, residents, 2*residents+messages+outputs, residents,
 		8192*blocks+header*outputs, blocks, messages+outputs, outputs, messages,
 		spans*outputs+inputBlocks*messages, 4*residents, 2*residents)
+}
+
+func resident(source, step, budget, options string) string {
+	worker := strings.Replace(workerSource, "// @step", step, 1)
+	connect := strings.Replace(connectionSource, "urex.PolicyOptions[int]{}", budget, 1)
+	connect = strings.Replace(connect, "/*options*/", options, 1)
+	return strings.NewReplacer(
+		"// @worker", strings.TrimSpace(worker),
+		"// @connection", strings.TrimSpace(connect),
+		"// @settle", strings.TrimSpace(settleSource),
+	).Replace(source)
 }
 
 // CheckPackage applies the same naming rule to portable and native libraries.
@@ -380,7 +407,7 @@ func Native(p *lang.Protocol, peers []int, names []string, role int, provider, p
 	if !ok {
 		return nil, "", fmt.Errorf("missing machine body")
 	}
-	owner := strings.Replace(ownerSource, "urex.PolicyOptions[int]{}", nativePolicy(residents, plan.outputs, provider == "framed"), 1)
+	owner := resident(ownerSource, "return w.host.cursor.Step(w.host)", nativePolicy(residents, plan.outputs, provider == "framed"), "")
 	var api string
 	if plan.cells > 0 {
 		fields := fmt.Sprintf("type owner struct {\n\tframes [%d]buffer", plan.cells)
@@ -399,7 +426,7 @@ func Native(p *lang.Protocol, peers []int, names []string, role int, provider, p
 			owner = strings.Replace(owner, `"code.hybscloud.com/iox"`, "\"code.hybscloud.com/iox\"\n\t\"code.hybscloud.com/koto/custody\"", 1)
 			open = fmt.Sprintf(entrySource, role+1, len(p.Inputs))
 		}
-		api = fmt.Sprintf(serviceSource, open)
+		api = fmt.Sprintf(serviceSource, open, strings.TrimSpace(retrySource))
 	}
 	code, err := format.Source([]byte(owner + "\n" + api + "\n" + transport + "\n" + data.String() + string(body)))
 	if err != nil {

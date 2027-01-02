@@ -77,6 +77,7 @@ Browse by task or look up a specific proof in the [theorem map](../correspondenc
 | Example | What to check |
 | --- | --- |
 | [Passing a vote and two buffers](joins/vote.koto) | One continuation for two release orders. [Link both roles and replay a pending loan](../realization/branching.md#passing-arguments-to-a-common-continuation). |
+| [Same vote, different releases](joins/ReleaseOrder.lean) | Compare the vote with [a fixed release order](joins/echo.koto). [Replay the difference](../realization/branching.md#when-the-release-order-matters) with one buffer on loan. |
 | [Owned local bindings](execution/README.md#moving-an-owned-buffer) | A pair of aliases, their original release operands, and a pending loan. |
 | [Execution trace](execution/README.md) | Source release after request and cancellation-control completions. |
 | [Pending loans at a handoff](execution/README.md#pending-loans-at-a-handoff) | A receive chooses which of two borrowed buffers can first block a release. |

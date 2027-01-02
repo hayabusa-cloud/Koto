@@ -241,7 +241,8 @@ func TestVerifySavedArtifacts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		certificate := lang.Certificate(p.Program, out.Residual, actions)
+		certificate := lang.Certificate(p, out.Residual, actions)
+		certificate = p.HostCertificate(certificate, nil, false, true, files["host.json"], wrong)
 		write("machine.go", wrong)
 		write("machine.go.proof.lean", []byte(certificate))
 		// The host embeds its own report. Preserve its canonical byte layout

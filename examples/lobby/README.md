@@ -132,6 +132,8 @@ If a new worker retries a receive from the wrong table, replay identifies the po
 
 Run the same vote over bounded `sess` queues. The command uses Go 1.27 or newer. The [Atomix compiler](https://github.com/hayabusa-cloud/go/releases) is optional. The `-lose-reply` flag drops a worker’s poll acknowledgment after the table has received its first ballot.
 
+The [port](wire/port.go) counts payload bytes separately from the decision to advance. A stream can report one byte and `iox.ErrMore` together. The bounded session adapter requires one terminal completion per operation. If a provider leaves a multishot tail, the port reports the byte count and `ErrLiveTail`, keeps the session at the same instruction and leaves the provider responsible for draining the tail. The [boundary test](wire/port_test.go) covers both directions, including a result that also carries `iox.ErrWouldBlock`.
+
 ```bash
 GOWORK=off go run ./cmd/koto link examples/lobby/inferred.json > /tmp/koto-lobby-split.json
 GOWORK=off go -C examples/lobby run -mod=vendor -tags koto_sess . -transport sess -network inferred.json -expect /tmp/koto-lobby-split.json -rooms 32 -lose-reply

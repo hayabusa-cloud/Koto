@@ -130,9 +130,7 @@ func (r *Role) ServiceRelocation(next, required *Role, pc int) (int, string, err
 	r.writeFacts(&b, "Old", r.Code)
 	next.writeFacts(&b, "New", next.Code)
 	required.writeReference(&b)
-	b.WriteString("\ndef witness : ByteArray := ")
-	WriteSourceBytes(&b, required.Source)
-	b.WriteString("\nend Required\n")
+	b.WriteString("end Required\n")
 	writeServiceImage(&b, "Old", old)
 	writeServiceImage(&b, "New", revised)
 	b.WriteString(`open Koto.Role.ServiceChange

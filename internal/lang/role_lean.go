@@ -9,7 +9,7 @@ import (
 )
 
 // Emit the open, normalized source separately from the specialized graph.
-// No source-controlled name occurs in the Lean term.
+// Authored names enter the certificate only as data.
 func (e *bitExpr) lean(b *strings.Builder) {
 	switch e.op {
 	case "ite":
@@ -40,7 +40,7 @@ func leanBits(b *strings.Builder, exprs []*bitExpr) {
 
 // Keep the independent contract separate from the transition under test.
 // The shape proof ties the latter to the actual normalized source.
-func (r *Role) writeContracts(b *strings.Builder) {
+func (r *Role) writeReductions(b *strings.Builder) {
 	for i, d := range r.reductions {
 		fmt.Fprintf(b, "def before%d : List Expr := ", i)
 		leanBits(b, d.before)
@@ -56,6 +56,18 @@ theorem size%[1]d : Reduction.NoLarger %[2]d before%[1]d after%[1]d :=
 #print axioms size%[1]d
 `, i, d.width)
 	}
+	b.WriteString("def rewrites : List Koto.Role.Text.Rewrite := [")
+	for i, d := range r.reductions {
+		if i != 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(b, "⟨%d, before%d, after%d⟩", d.width, i, i)
+	}
+	b.WriteString("]\n")
+}
+
+func (r *Role) writeContracts(b *strings.Builder) {
+	r.writeReductions(b)
 	s := r.service
 	if s == nil {
 		return
@@ -84,9 +96,14 @@ func (s *service) writeContract(b *strings.Builder) {
 // or implementation of the reference service is needed.
 func (required *Role) writeReference(b *strings.Builder) {
 	b.WriteString("namespace Required\n")
+	b.WriteString("def witness : ByteArray := ")
+	WriteSourceBytes(b, required.Source)
+	b.WriteByte('\n')
+	required.writeReductions(b)
 	required.service.writeContract(b)
 	b.WriteString("def initial : Key := ")
 	required.entries[0].leanKey(b)
+	fmt.Fprintf(b, "\n#guard ((Koto.Role.Text.document witness %s rewrites).map (fun d => (d.spec.start,d.contract))) = some (initial,some contract)\n", required.Program.hostOffset())
 }
 
 func (required *Role) writeRequirement(b *strings.Builder) {
@@ -216,10 +233,17 @@ theorem decomposition (loans : Koto.Lifetime.Loans) :
 #print axioms decomposition
 `, r.MaxSilent)
 	r.writeContracts(b)
+	contract := "none"
+	if r.service != nil {
+		contract = "some contract"
+	}
+	fmt.Fprintf(b, "def reserved : List String := %s\n", r.Program.leanResourceNames())
+	fmt.Fprintf(b, "#guard Koto.Role.Text.derive witness %s rewrites code entries = some ⟨%s, reserved, spec, %s⟩\n",
+		r.Program.hostOffset(), LeanName(r.Name), contract)
 	fmt.Fprintf(b, "end %s\n", namespace)
 }
 
-const roleHeader = `import Proof.RoleContract
+const roleHeader = `import Proof.RoleText
 import Proof.RoleMinimum
 open Koto.Role
 set_option maxRecDepth 16384
@@ -239,7 +263,7 @@ func (r *Role) Certificate(code []Instruction, image, render bool) string {
 		b.WriteString("import Proof.RoleCompact\n")
 	}
 	if render {
-		b.WriteString("import Proof.EndpointHost\n")
+		b.WriteString("import Proof.EndpointReceipt\n")
 	}
 	b.WriteString(roleHeader)
 	entry := "main"
@@ -276,9 +300,9 @@ func (r *Role) Certificate(code []Instruction, image, render bool) string {
 	}
 	switch {
 	case render && image:
-		fmt.Fprintf(&b, "def %s := Koto.EndpointRender.replay witness code\n", entry)
+		fmt.Fprintf(&b, "def %s := Koto.EndpointReceipt.replay witness code Koto.EndpointRender.replay\n", entry)
 	case render:
-		fmt.Fprintf(&b, "def %s := Koto.EndpointRender.replaySource witness code\n", entry)
+		fmt.Fprintf(&b, "def %s := Koto.EndpointReceipt.replay witness code Koto.EndpointRender.replaySource\n", entry)
 	case image:
 		fmt.Fprintf(&b, "def %s := Koto.EndpointImage.replay witness code\n", entry)
 	}

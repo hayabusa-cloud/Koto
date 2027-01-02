@@ -37,7 +37,7 @@ theorem from_source (i : Fin files.size) (qs : List Poll) :
 /-- Read the server file, derive the turn plan and compare it to the
     switch printed in the Go file, including retries and back edges. -/
 theorem compiled :
-    ∃ arms, render arms = some actual ∧ ∀ qs : List Poll, ∃ ops next dst,
+    ∃ arms, Prints arms ∧ ∀ qs : List Poll, ∃ ops next dst,
       (Text.read (include_str "../../../execution/round.koto").toUTF8).bind
         (fun (_,p) => run (source p) (.again p.start) qs) = some (ops,next) ∧
       run (Switch.poll arms) 0 qs = some (ops,dst) ∧

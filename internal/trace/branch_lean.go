@@ -29,7 +29,7 @@ func branchCertificate(endpoint lang.Endpoint, cursor *sourceCursor, out lang.Br
 	if endpoint.Image != nil && !decision {
 		b.WriteString(lang.ImageCertificate(endpoint, cursor.tree, out, cursor.code))
 	} else {
-		b.WriteString(lang.BranchCertificate(p, cursor.tree, out, cursor.code))
+		b.WriteString(lang.BranchCertificate(endpoint, cursor.tree, out, cursor.code))
 	}
 	b.WriteString("namespace Koto.BranchTraceCertificate\n")
 	b.WriteString("set_option maxRecDepth 16384\nset_option maxHeartbeats 4000000\n")

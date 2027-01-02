@@ -314,7 +314,7 @@ func TestForwardingRounds(t *testing.T) {
 		if sends := strings.Count(ep.LeanTree(tree), "(.send "); sends != 2*rounds {
 			t.Fatalf("%d rounds: continuation contains %d sends, want %d", rounds, sends, 2*rounds)
 		}
-		if cert := lang.BranchCertificate(ep.Program, tree, out, code); !strings.Contains(cert, "ClosedContinuation.closed source") {
+		if cert := lang.BranchCertificate(ep, tree, out, code); !strings.Contains(cert, "ClosedContinuation.closed source") {
 			t.Fatalf("%d rounds: source proof rebuilds the suffix for each reply", rounds)
 		}
 	}

@@ -1,0 +1,158 @@
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"code.hybscloud.com/iofd"
+	"code.hybscloud.com/iox"
+	"code.hybscloud.com/koto/custody"
+	"code.hybscloud.com/sock"
+	"code.hybscloud.com/urex"
+	"code.hybscloud.com/uring"
+)
+
+const residents = 1
+const sends = 1
+const blocks = (width+8191)/8192
+
+type output struct{ receipt urex.Receipt }
+
+type owner struct {
+	runtime *urex.Runtime
+	policy *urex.Policy[int]
+	wire *provider
+	peers [1]urex.Endpoint
+	cursor machine
+	current *worker
+	input input
+	out output
+	accepted uint64
+	requests custody.Admissions
+	issued map[urex.Record]struct{}
+	bit uint32
+	fault error
+}
+
+// @worker
+
+// @connection
+
+// @settle
+
+func (h *owner) settle() error {
+	if h.out.receipt == (urex.Receipt{}) {
+		return nil
+	}
+	return h.out.settle()
+}
+
+func (h *owner) send(value bool) (uint64, error) {
+	// One resident slot. Never recycle it on Done alone.
+	if err := h.settle(); err != nil {
+		return 0, err
+	}
+	next := custody.Request{Token: 1, Generation: h.accepted+1}
+	accepted, err := h.requests.Admit(next, func(custody.Request) (bool, error) {
+		ep := h.peers[0]
+		draft, err := h.wire.Borrow(ep, width)
+		if err != nil {
+			return false, err
+		}
+		var bit byte
+		if value {
+			bit = 1
+		}
+		for i := range blocks {
+			data := draft.Bytes(i)
+			for j := range data {
+				data[j] = bit
+			}
+		}
+		record, err := draft.Commit(width)
+		if err != nil {
+			if abort := draft.Abort(); abort != nil {
+				return false, abort
+			}
+			return false, err
+		}
+		if _, used := h.issued[record]; used {
+			return false, errors.Join(urex.ErrInvalidParam, record.Return())
+		}
+		receipt, err := h.wire.TrySend(ep, record)
+		if err != nil {
+			if give := record.Return(); give != nil {
+				return false, give
+			}
+			return false, err
+		}
+		h.out.receipt = receipt
+		h.issued[record] = struct{}{}
+		return true, nil
+	})
+	if accepted {
+		h.accepted = next.Generation
+	}
+	return 0, err
+}
+
+func (h *owner) recv() (bool, uint64, error) {
+	body, err := h.read()
+	if err != nil {
+		return false, 0, err
+	}
+	if len(body) != width || body[0] > 1 {
+		return false, 0, urex.ErrInvalidParam
+	}
+	for _, b := range body[1:] {
+		if b != body[0] {
+			return false, 0, urex.ErrInvalidParam
+		}
+	}
+	h.bit = uint32(body[0])
+	return body[0] == 1, 1, nil
+}
+
+func (h *owner) end() (uint64, error) {
+	return 0, h.wire.End(h.peers[0], urex.Output)
+}
+
+func (h *owner) release() (uint64, error) {
+	return 0, h.settle()
+}
+
+func (h *owner) shutdown() error {
+	h.current = nil
+	var result error
+	for {
+		err := h.runtime.Shutdown()
+		if e := h.settle(); e != iox.ErrWouldBlock {
+			result = errors.Join(result, e)
+		}
+		if !errors.Is(err, urex.ErrDrainTimeout) {
+			return errors.Join(result, err)
+		}
+	}
+}
+
+// Open binds the named peer. Use listen:// for the peer that calls
+// announce with its bound address. Keep ctx alive through Shutdown.
+func Open(ctx context.Context, addresses map[string]string, announce func(string) error) (Session, Worker, error) {
+	return OpenObserved(ctx, addresses, announce, 0)
+}
+
+// OpenObserved enables a bounded provider observation ring. Open leaves it disabled.
+func OpenObserved(ctx context.Context, addresses map[string]string, announce func(string) error, observations int) (Session, Worker, error) {
+	h, err := openSession(ctx, addresses, announce, observations)
+	if err != nil {
+		return Session{}, Worker{}, err
+	}
+	return Session{h}, Worker{h.current}, nil
+}
+
+// Observe copies provider events into dst. Check Dropped and Overflow before
+// using the stream as a complete account of the interval.
+func (s Session) Observe(dst []urex.Observation) (int, urex.PolicyStats) {
+	return s.h.policy.DrainObservations(dst), s.h.policy.Stats()
+}

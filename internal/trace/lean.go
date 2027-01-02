@@ -46,9 +46,10 @@ func writeFrontier(b *strings.Builder, p lang.Program, rows []ReleaseRow, branch
 	b.WriteString("#print axioms replacement_exact\n")
 }
 
-func certificate(p lang.Program, out lang.Residual, requests []request, loans map[Key][]lang.Resource, events []string, state ledger, result Result) string {
+func certificate(endpoint lang.Endpoint, out lang.Residual, requests []request, loans map[Key][]lang.Resource, events []string, state ledger, result Result) string {
+	p := endpoint.Program
 	var b strings.Builder
-	b.WriteString(lang.Certificate(p, out, p.Actions))
+	b.WriteString(lang.Certificate(endpoint, out, p.Actions))
 	b.WriteString("namespace Koto.TraceCertificate\n")
 	b.WriteString("set_option maxRecDepth 16384\nset_option maxHeartbeats 4000000\n")
 	variable := "q"

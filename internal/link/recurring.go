@@ -139,7 +139,7 @@ func PrepareRecurring(path string) (RecurringReport, string, error) {
 
 func recurringProof(net network, roles []*lang.Role, order []exchange, report RecurringReport) string {
 	var b strings.Builder
-	b.WriteString("import Proof.RoleNetwork\nimport Proof.RoleContract\nimport Proof.RoleMinimum\nopen Koto.Role\nset_option maxRecDepth 16384\nset_option maxHeartbeats 8000000\n")
+	b.WriteString("import Proof.RoleNetwork\nimport Proof.RoleText\nimport Proof.RoleMinimum\nopen Koto.Role\nset_option maxRecDepth 16384\nset_option maxHeartbeats 8000000\n")
 	for i, r := range roles {
 		r.WriteRoleFacts(&b, i)
 	}

@@ -13,31 +13,23 @@ import (
 	"slices"
 
 	"code.hybscloud.com/koto/internal/gogen"
-	"code.hybscloud.com/koto/internal/jsoninput"
 	"code.hybscloud.com/koto/internal/lang"
 	"code.hybscloud.com/koto/internal/verify"
 )
 
 type evidence struct {
-	raw           []byte
-	Format        string             `json:"format"`
-	SourceSHA256  string             `json:"source_sha256"`
-	BindingSHA256 string             `json:"binding_sha256"`
-	TargetSHA256  string             `json:"target_sha256"`
-	Proof         verify.Evidence    `json:"proof"`
-	Host          gogen.HostEvidence `json:"host_typing"`
-	Residual      lang.Residual      `json:"residual"`
-	Guarantees    []string           `json:"checked"`
-	Assumptions   []string           `json:"assumptions"`
+	verify.GoRecord
+	raw []byte
 }
 
 func currentEvidence(source, binding, target []byte, host gogen.HostEvidence, residual lang.Residual) evidence {
-	return evidence{
+	record := verify.GoRecord{
 		Format: "koto/F_seq/1", SourceSHA256: verify.Digest(source), BindingSHA256: verify.Digest(binding), TargetSHA256: verify.Digest(target),
 		Host: host, Residual: residual,
 		Guarantees:  []string{"source typing and residual obligations", "flat target image", "abstract machine preservation", "conditional polling bound in the checked model", "direct Go control skeleton", "concrete Go host signatures"},
 		Assumptions: []string{"host methods refine the action contracts", "single owner; no copying after use or concurrent polling", "same host and resource identities across polls", "Go compiler and target recognizer correspondence"},
 	}
+	return evidence{GoRecord: record}
 }
 
 func readEvidence(path string) (evidence, error) {
@@ -49,12 +41,11 @@ func readEvidence(path string) (evidence, error) {
 }
 
 func decodeEvidence(path string, data []byte) (evidence, error) {
-	var record evidence
-	if err := jsoninput.Read(bytes.NewReader(data), &record); err != nil {
-		return record, fmt.Errorf("evidence %s: %w", path, err)
+	record, err := verify.DecodeGoRecord(data)
+	if err != nil {
+		return evidence{}, fmt.Errorf("evidence %s: %w", path, err)
 	}
-	record.raw = data
-	return record, nil
+	return evidence{GoRecord: record, raw: data}, nil
 }
 
 // A default rebuild may change the source, binding or compiler. Compare the
@@ -83,24 +74,36 @@ func checkRecordedPair(target string) error {
 }
 
 func (record evidence) bytes() ([]byte, error) {
-	data, err := json.MarshalIndent(record, "", "  ")
+	data, err := json.MarshalIndent(record.GoRecord, "", "  ")
 	if err != nil {
 		return nil, err
 	}
 	return append(data, '\n'), nil
 }
 
+// All three inputs also occur in the bound method certificate. Report
+// which file changed before diagnosing a change to the proof itself.
+func (got evidence) checkArtifacts(source, binding, target string) error {
+	switch {
+	case got.SourceSHA256 != source:
+		return evidenceMismatch("source changed")
+	case got.BindingSHA256 != binding:
+		return evidenceMismatch("binding changed")
+	case got.TargetSHA256 != target:
+		return evidenceMismatch("target changed")
+	}
+	return nil
+}
+
 func (got evidence) matches(want evidence) error {
+	if got.Format != want.Format {
+		return evidenceMismatch("format changed")
+	}
+	if err := got.checkArtifacts(want.SourceSHA256, want.BindingSHA256, want.TargetSHA256); err != nil {
+		return err
+	}
 	var changed string
 	switch {
-	case got.Format != want.Format:
-		changed = "format"
-	case got.SourceSHA256 != want.SourceSHA256:
-		changed = "source"
-	case got.BindingSHA256 != want.BindingSHA256:
-		changed = "binding"
-	case got.TargetSHA256 != want.TargetSHA256:
-		changed = "target"
 	case got.Proof.Toolchain != want.Proof.Toolchain:
 		changed = "Lean toolchain"
 	case got.Proof.InputsSHA256 != want.Proof.InputsSHA256:

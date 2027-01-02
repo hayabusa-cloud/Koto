@@ -1,4 +1,4 @@
-import RoleGo
+import Proof.EndpointGo
 import History
 import Retirement
 import Proof.RoleWorker

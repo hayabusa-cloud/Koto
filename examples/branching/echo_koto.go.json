@@ -5,8 +5,8 @@
   "target_sha256": "72ab844612d3cbdb86b1a4153e558dac6ca27fa2a235fe6812c42c186485f327",
   "proof": {
     "toolchain": "leanprover/lean4:v4.35.0",
-    "inputs_sha256": "86912bf88d04f971007a63dc331958ee9cb883de04e6ec581b9794f45286a371",
-    "certificate_sha256": "82d370685882f3df04ad3b64108d873437470cb19785697738e8880556bc5836"
+    "inputs_sha256": "1b3026bcb860b4e00877c859ae159403d9b71b751a043f1b8a0a0db13e4819d7",
+    "certificate_sha256": "a7c7ab963df3308b783643b03652a68d91ab14fe45c0e4d3e8060c3fc93dab47"
   },
   "host_typing": {
     "package": "code.hybscloud.com/koto/examples/branching",
@@ -40,13 +40,14 @@
     "all graph addresses reachable",
     "minimum instruction count and unique history-preserving address map from every covered layout of the same specialized program",
     "minimum instruction count among finite endpoints with the same offers and returns",
-    "reversing a successful address relocation before the next poll restores the original address"
+    "reversing a successful address relocation before the next poll restores the original address",
+    "independent Lean replay of source bytes and bound Go method"
   ],
   "assumptions": [
     "host methods refine the action contracts",
     "single owner; no copying after use or concurrent polling",
     "same host and resource identities across polls",
     "Go compiler and target recognizer correspondence",
-    "source parser and direct surface encoding correspondence"
+    "Go lexical validation of identifiers and execution of the independent Lean reader"
   ]
 }

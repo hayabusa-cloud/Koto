@@ -142,3 +142,49 @@ func TestObservedCallsWithRepeatedBallots(t *testing.T) {
 		}
 	}
 }
+
+func TestIdenticalRepliesFromDistinctPeers(t *testing.T) {
+	requireLean(t)
+	const sender = "session !Bool.end; send true; close; return ();"
+	const reader = "session ?Bool.?Bool.end; recv Bool; recv Bool; close; return ();"
+	dir := t.TempDir()
+	for file, content := range map[string]string{
+		"player.koto":  sender,
+		"referee.koto": reader,
+		"room.json": `{"format":"koto/link/1","roles":[
+			{"name":"referee","source":"referee.koto","peers":["striker","keeper"]},
+			{"name":"striker","source":"player.koto","peers":["referee"]},
+			{"name":"keeper","source":"player.koto","peers":["referee"]}]}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cert, err := link.PrepareCalls(filepath.Join(dir, "room.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both sends overlap both receives. Only the receiver's two observed
+	// peer names change. Keep the very same link certificate for both runs.
+	observed := func(first, second string) []byte {
+		return fmt.Appendf(nil, `{"format":"koto/calls/1","rooms":[[
+			{"role":"referee","source_sha256":%[1]q,"result":null,"polls":[
+				{"enter":3,"leave":4,"request":["recv",%[3]q,"Bool"],"reply":["ok",true]},
+				{"enter":5,"leave":6,"request":["recv",%[4]q,"Bool"],"reply":["ok",true]},
+				{"enter":9,"leave":10,"request":["close"],"reply":["ok",null]}]},
+			{"role":"striker","source_sha256":%[2]q,"result":null,"polls":[
+				{"enter":1,"leave":7,"request":["send","referee",true],"reply":["ok",null]},
+				{"enter":11,"leave":12,"request":["close"],"reply":["ok",null]}]},
+			{"role":"keeper","source_sha256":%[2]q,"result":null,"polls":[
+				{"enter":2,"leave":8,"request":["send","referee",true],"reply":["ok",null]},
+				{"enter":13,"leave":14,"request":["close"],"reply":["ok",null]}]}
+		]]}`, verify.Digest([]byte(reader)), verify.Digest([]byte(sender)), first, second)
+	}
+	if _, err := verify.CheckImage(t.Context(), cert, observed("striker", "keeper")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verify.CheckImage(t.Context(), cert, observed("keeper", "striker")); err == nil ||
+		!strings.Contains(err.Error(), "expected receive true from striker, got receive true from keeper") {
+		t.Fatalf("same-payload swap: %v", err)
+	}
+}

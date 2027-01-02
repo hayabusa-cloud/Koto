@@ -81,9 +81,48 @@ func (p Program) LeanProgram() string {
 	return b.String()
 }
 
+// HostCertificate checks the Go printer against the actual binding and file.
+// Only go/format's rendition of foreign declarations is an opaque input.
+func (e Endpoint) HostCertificate(base string, role *Role, graph, direct bool, binding, file []byte) string {
+	var b strings.Builder
+	scope, entry := "Koto.Certificate", "main"
+	code, result := "(Koto.EndpointGo.directCode Koto.Certificate.target)", "(Koto.Certificate.expected.type == .bool)"
+	if role != nil {
+		b.WriteString("import Proof.EndpointGo\n")
+		scope, result = "Recurring", "false"
+		if role.Reference() != nil {
+			scope, entry = "Candidate", "Candidate.replay"
+		}
+		code = scope + ".code"
+	} else if graph {
+		scope = "Koto.BranchCertificate"
+		code, result = "Koto.BranchCertificate.target", "(Koto.BranchCertificate.expected.type == .bool)"
+	}
+	b.WriteString(base)
+	b.WriteString("\nnamespace Koto.HostCertificate\n")
+	writeBytes := func(name, data string) {
+		fmt.Fprintf(&b, "def %s : ByteArray := ", name)
+		WriteSourceBytes(&b, data)
+		b.WriteByte('\n')
+	}
+	writeBytes("binding", string(binding))
+	decls := ""
+	if e.GoHost != nil {
+		decls = e.GoHost.Declarations
+	}
+	writeBytes("declarations", decls)
+	writeBytes("file", string(file))
+	fmt.Fprintf(&b, "#guard EndpointGo.accepts binding %s.reserved declarations %s %t %s file\n",
+		scope, result, direct, code)
+	b.WriteString("end Koto.HostCertificate\n")
+	fmt.Fprintf(&b, "def %s := Koto.EndpointGo.replay %s.witness Koto.HostCertificate.binding Koto.HostCertificate.file %s\n", entry, scope, code)
+	return b.String()
+}
+
 // Certificate rechecks the source result and the independently recognized
 // target action order. It contains no source-controlled Lean identifiers.
-func Certificate(p Program, out Residual, target []Action) string {
+func Certificate(e Endpoint, out Residual, target []Action) string {
+	p := e.Program
 	var b strings.Builder
 	b.WriteString("import Proof\nopen Koto.Sequence\nnamespace Koto.Certificate\n")
 	b.WriteString("set_option maxRecDepth 16384\nset_option maxHeartbeats 4000000\n")
@@ -99,6 +138,8 @@ func Certificate(p Program, out Residual, target []Action) string {
 		b.WriteString(p.LeanAction(action))
 	}
 	fmt.Fprintf(&b, "], %s⟩\n", LeanValue(p.Result))
+	fmt.Fprintf(&b, "def reserved : List String := %s\n", p.leanResourceNames())
+	e.WriteSourceCheck(&b, "witness", "reserved", "initial", "(Koto.FiniteText.linear program)", "expected")
 	b.WriteString("theorem accepted : check program initial = some expected := by decide\n")
 	b.WriteString("theorem emitted : lower program = target := by decide\n")
 	b.WriteString("theorem preserves {os last} (run : MachineRun ⟨target, 0, initial⟩ os last) :\n  last.state.WF ∧ Typed last.view.program last.state expected := by\n  apply checked_machine_preserves accepted\n  simpa only [start, emitted] using run\n")

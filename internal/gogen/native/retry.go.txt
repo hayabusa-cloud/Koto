@@ -1,0 +1,13 @@
+// Retry republishes a lost answer once on its bound FIFO. Peer is the
+// one-based manifest role. Index counts local outputs from zero, including
+// transfers. A transfer is never retryable. Finish a blocked retry before
+// advancing the cursor.
+func (w Worker) Retry(peer uint32, index uint32) error {
+	if w.w == nil || w.w.host.current != w.w || peer == 0 || w.w.last.Done {
+		return urex.ErrClosed
+	}
+	if err := w.w.host.fault; err != nil {
+		return err
+	}
+	return w.w.lost(int(peer)-1, int(index))
+}

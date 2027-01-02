@@ -14,10 +14,8 @@ cd "$(dirname "$0")/../.."
 export GOWORK=off
 go run ./cmd/koto trace -events "$work/events.json" -proof "$work/History.lean" "$work/round.koto"
 lake -q build Proof.Audit
-cp examples/execution/RoleText.lean examples/execution/RoleGo.lean examples/execution/Retirement.lean examples/execution/Checked.lean "$work/"
+cp examples/execution/Retirement.lean examples/execution/Checked.lean "$work/"
 export LEAN_PATH="$work${LEAN_PATH:+:$LEAN_PATH}"
-for module in RoleText RoleGo Retirement; do
-  lake env lean -DwarningAsError=true --root="$work" -o "$work/$module.olean" "$work/$module.lean"
-done
+lake env lean -DwarningAsError=true --root="$work" -o "$work/Retirement.olean" "$work/Retirement.lean"
 lake env lean -DwarningAsError=true --root="$work" -o "$work/History.olean" --run "$work/History.lean" "$work/round.koto" "$work/events.json"
 lake env lean -DwarningAsError=true "$work/Checked.lean"

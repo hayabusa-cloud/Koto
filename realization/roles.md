@@ -221,7 +221,7 @@ The finite data fragment lowers to Boolean slots. A closed entry expands to a fi
 
 The [role proof](../Proof/Role.lean) establishes equality of offered operations for every finite sequence of poll outcomes in the normalized source and the target. The state relation at a back edge must reestablish the successor's invariant. This is a safety condition. Fair service, delivery, clock accuracy and settlement of physical loans require host evidence.
 
-The parser, nominal type checking, flattening to Boolean expressions, and correspondence of the generated Lean terms to the input text remain trust assumptions. The target uses the [endpoint ABI](endpoint-ir.md).
+The [independent reader](../Proof/RoleText.lean) checks the declarations, their Boolean encoding and the proposed entries against the source bytes. [Target replay](endpoint-ir.md#project-to-a-host-driven-target) binds those entries to the delivered file. Go declarations and the behavior of a concrete host retain their [own contract](../compiler.md#evidence-and-trust-boundary).
 
 The [compiler](../internal/lang/role_graph.go) reserves one address per distinct reachable state and argument tuple, then emits its turn. The expanded graph and each expanded Boolean expression have a limit of 4,096 nodes. A record holds at most 4,096 bits. Specialization can grow exponentially with the number of received bits. The graph limit applies before address sharing. The number of turns is unrestricted.
 
@@ -419,9 +419,17 @@ If a prefix reaches vector \(v\) and a nonempty sequence of complete rounds retu
 
 `koto link -repeat` uses the [link manifest](linking.md) with one peer slot per message. To infer a missing peer, Koto checks the hints and compares the message types down to each field. Type names, field names, field order and enum case order must agree. For example, `type Event = In | Out` and `type Event = Out | In` both use one bit, but they give that bit opposite meanings. If more than one peer still fits across complete matchings, name the peer in the manifest.
 
-All members must be recurring roles. A cycle must be found within 4,096 bit transfers. An exit along the selected path, a blocked rendezvous or exhaustion of the search budget prevents admission. The JSON result contains the prefix, period and cycle entry positions. Use `-emit-lean` to inspect the certificate. [Network proof](../Proof/RoleNetwork.lean)
+All members must be recurring roles. In the default synchronous search, a cycle must be found within 4,096 bit transfers. An exit along the selected path, a blocked rendezvous or exhaustion of the search budget prevents admission. The JSON result contains the prefix, period and cycle entry positions. Use `-emit-lean` to inspect the certificate. [Network proof](../Proof/RoleNetwork.lean)
 
 The network certificate checks the normalized per-role graphs, the chosen bit routes and the repeated transfers. The Go reader connects the manifest, peer inference and nominal types to those inputs. The members and their routes stay fixed. Physical time requires a separate contract.
+
+### Compile a recurring exchange
+
+In [Round](../examples/framed/README.md#generate-both-sides-of-round), both participants send before either can receive. Compile each with `koto link -repeat -role NAME -package NAME -transport framed -o role.go room.json`. The linker checks both sources and the directed routes. It can emit an exchange that ends after a finite number of turns. This mode makes no claim that the roles always choose to continue or exit together.
+
+Each participant supplies a `.koto` role with session `!Bool.?Bool.repeat`, at most one buffer and no embedded host. Choose the same transport and record width for both participants. `framed` uses the message inbox. `stream` collects bytes into fixed-width records, with space for the peer’s current message and its next send. `-record-bytes` accepts 1 through 16,384 and defaults to 1. Every byte in a record must be `0` for `false` or `1` for `true`. The receiver rejects mixed values.
+
+The generated package owns one output slot. Acceptance advances the role, even if the provider still holds the bytes. A later send needs that slot back. The worker can move while the [owner and its receipts](lifetime.md#derive-the-inventory-from-the-provider) stay reachable. The Lean companion checks the two sources, the manifest and the emitted method with its host declarations. The separate provider check covers the two Round bindings.
 
 ### Combine independent recordings
 
@@ -469,6 +477,10 @@ The uniform result (`koto/recurring-fifo/1`) needs two slots per route. Its `tur
 These modes accept a fixed group of roles with no reachable exit. The linker matches whole messages in FIFO order on each route, then counts one slot per bit. A sender can pause between fields. A queue bound therefore describes committed bits, independent of the storage a host uses to carry them. The endpoints start at their declared entries with empty queues. A complete run leaves every queue empty.
 
 The [capacity proof](../Proof/RoleFIFO.lean) works for any positive number of turns per player. It replaces bits with unit values for scheduling. One successful schedule can repeat from any valid entries. In the other direction, even a run with overlapping turns can be cut back to each runner's first turn. This keeps the same queue bounds. The proof recovers actual payloads from sender offers and FIFO heads. Every valid prefix within the chosen number of turns has a completion that retains its bits. No shared cycle of private states or barrier between turns is required.
+
+Suppose a player sends `true` twice. The second packet can arrive first. It cannot satisfy the first receive, even though its payload matches. The [transport proof](../Proof/RecurringTransport.lean) assigns an occurrence to each committed send on a directed route. A receive needs both the first occurrence in that queue and the matching delivery. Retrying a packet creates another physical copy. It leaves the number of queued messages unchanged.
+
+The [service proof](../Proof/ServiceLink.lean) compares the progress and control reported at each poll with the selected role’s trace. A commit must also agree on the offer and input. Under this agreement, each admitted finite prefix obeys the service contract through worker changes. The final queue lengths agree with the outstanding occurrences when they agreed at entry. After a stop or failure, the provider can discard undelivered copies and settle loans in either order. Its two lists are empty exactly when the closing events account for each outstanding entry once. A bound on queue slots alone cannot establish this.
 
 The [WebAssembly driver](../examples/relay/play.mjs) changes Bo's implementation with a bit in flight. It also moves a slot from Ada's queue to Bo's after Bo reads the first bit. The [resize proof](../Proof/RoleResize.lean) requires a feasible new layout and enough space for every currently queued bit. Earlier occupancy may have exceeded the new limit. Preserve the current queue contents and role positions at a consistent cut. If every player is within the first `k` turns, the certificate's `lasting` theorem gives an exact test. Once the current bits fit, the new layout can finish turn `k+1` for everyone exactly when it admits one turn from empty. This holds even if the players overlap turns. In the [relay](../examples/relay/testdata/Baton.lean), one slot per route can drain the three remaining reads of turn one. Keeping those widths makes turn two impossible. Which sends would block can change, and eventual service still depends on the host.
 

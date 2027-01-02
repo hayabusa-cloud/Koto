@@ -30,7 +30,7 @@ Ces mêmes programmes servent à [générer le code du serveur et des clients](#
 
 Installez Go 1.27 ou une version ultérieure ainsi qu’[elan](https://lean-lang.org/install/), le gestionnaire de versions de Lean. Ajoutez le répertoire des exécutables Go (`GOBIN` ou, par défaut, `$(go env GOPATH)/bin`) à votre `PATH`.
 
-Koto utilise Lean pour vérifier les certificats des programmes. La première vérification peut prendre plusieurs minutes. Activez le cache dans votre terminal pour réutiliser la bibliothèque de preuves, puis choisissez une méthode d’installation.
+Koto utilise Lean pour vérifier les certificats des programmes. La première vérification peut prendre plusieurs minutes, le temps que Lean compile la bibliothèque de preuves de Koto. Activez le cache pour réutiliser les modules compilés lors des vérifications suivantes.
 
 ```sh
 export LAKE_ARTIFACT_CACHE=true
@@ -304,7 +304,7 @@ return true;
 | 2 | `["release",0,3]` | `host.ReleasePayload()` | `Receipt.Return` |
 | 3 | `["return",true]` | `return 0, true, true, nil` | — |
 
-Quand `Framed.TrySend` accepte une trame, l’hôte obtient un reçu et le conserve jusqu’à ce qu’il puisse restituer le tampon. Si `Step` renvoie `iox.ErrWouldBlock`, [l’adresse enregistrée](examples/framed/README.md#what-to-retry) indique au processus chargé de l’exécution quelle opération reste en attente.
+Quand `Framed.TrySend` accepte une trame, l’hôte obtient un reçu. Une fois que `urex` a libéré le tampon, l’hôte rend le reçu pour libérer l’emplacement de la trame. Si `Step` renvoie `iox.ErrWouldBlock`, [l’adresse enregistrée](examples/framed/README.md#what-to-retry) indique au processus chargé de l’exécution quelle opération reste en attente.
 
 | Adresse | Motif de l’attente | Opération à reprendre |
 | ---: | --- | --- |
@@ -457,6 +457,8 @@ Les mêmes participants peuvent échanger leurs bulletins dans des [files de cap
 ## Lire la spécification
 
 La spécification distingue ce que Koto vérifie de ce que l’hôte doit garantir. Pour les endpoints finis composés de séquences et de branchements, Lean vérifie qu’à réponses identiques, le code source et le graphe proposent les mêmes opérations et renvoient les mêmes valeurs. Pour les [rôles récurrents](realization/roles.md#checking-a-cycle), la comparaison porte sur toute suite finie de scrutations.
+
+Les [deux versions du programme de vote](realization/branching.md#when-the-release-order-matters) renvoient au joueur le vote qu’il a émis. Après un vote `false`, la première libère d’abord le tampon de droite et la seconde celui de gauche. Tant que les E/S utilisent le tampon de gauche, seule la première peut terminer l’opération suivante. [Que peuvent observer le joueur et l’hôte ?](realization/finite-contract.md)
 
 L’hôte planifie l’exécution des participants, gère les E/S et suit les prêts de ressources en cours. La borne sur le nombre d’appels dépend du nombre de tentatives autorisées. Pour garantir un délai réel, il faut aussi borner la durée des appels et le temps d’attente de chaque participant avant son exécution.
 

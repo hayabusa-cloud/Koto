@@ -75,17 +75,22 @@ func write(t *testing.T, dir, name, data string) {
 
 func execute(t *testing.T, dir, ext string, rows []row) {
 	t.Helper()
+	executeProbe(t, dir, ext, func(prefix string) string { return assertions(rows, prefix) })
+}
+
+func executeProbe(t *testing.T, dir, ext string, check func(string) string) {
+	t.Helper()
 	switch ext {
 	case "go":
-		write(t, dir, "endpoint_test.go", "package endpoint\nimport \"testing\"\nfunc TestABI(t *testing.T) { if !("+assertions(rows, "")+") { t.Fatal(\"address or offer\") } }")
+		write(t, dir, "endpoint_test.go", "package endpoint\nimport \"testing\"\nfunc TestABI(t *testing.T) { if !("+check("")+") { t.Fatal(\"address or offer\") } }")
 		run(t, dir, "go", "test", "endpoint.go", "endpoint_test.go")
 	case "hpp":
-		write(t, dir, "probe.cpp", "#include \"endpoint.hpp\"\nint main(){ return ("+assertions(rows, "koto::")+") ? 0 : 1; }")
+		write(t, dir, "probe.cpp", "#include \"endpoint.hpp\"\nint main(){ return ("+check("koto::")+") ? 0 : 1; }")
 		probe := filepath.Join(dir, "probe")
 		run(t, dir, "c++", "-std=c++17", "-Wall", "-Werror", "-o", probe, "probe.cpp")
 		run(t, dir, probe)
 	case "cs":
-		write(t, dir, "Probe.cs", "public class Probe { public static int Main(){ return ("+assertions(rows, "KotoEndpoint.")+") ? 0 : 1; }}")
+		write(t, dir, "Probe.cs", "public class Probe { public static int Main(){ return ("+check("KotoEndpoint.")+") ? 0 : 1; }}")
 		runCSharp(t, dir)
 	case "ts", "wasm":
 		load := "import {KotoOffer,KotoNext} from './endpoint.ts';\n"
@@ -100,7 +105,7 @@ func execute(t *testing.T, dir, ext string, rows []row) {
 				run(t, dir, tsc, "--strict", "--noUncheckedIndexedAccess", "--noEmit", "--target", "ES2022", "endpoint.ts")
 			})
 		}
-		write(t, dir, "probe.mjs", load+"if (!("+assertions(rows, "")+")) process.exit(1);\n")
+		write(t, dir, "probe.mjs", load+"if (!("+check("")+")) process.exit(1);\n")
 		run(t, dir, "node", "probe.mjs")
 	default:
 		t.Fatalf("unknown target extension %q", ext)
@@ -232,6 +237,7 @@ func TestNativeTargets(t *testing.T) {
 			}
 		})
 	}
+	t.Run("delivery", func(t *testing.T) { testDelivery(t, root, extensions) })
 	t.Run("gate-revision", func(t *testing.T) { testGateRevision(t, root, gate) })
 	t.Run("choice", func(t *testing.T) { testChoice(t, root, extensions) })
 	t.Run("linked", func(t *testing.T) { testLinked(t, root, extensions) })

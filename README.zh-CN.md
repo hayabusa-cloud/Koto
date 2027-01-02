@@ -30,7 +30,7 @@ Koto 是一套用于组合多人游戏协议的类型化中间表示（IR）和�
 
 请安装 Go 1.27 或更高版本，以及用于管理 Lean 版本的 [elan](https://lean-lang.org/install/)。将 Go 的可执行文件目录（`GOBIN`，默认为 `$(go env GOPATH)/bin`）加入 `PATH`。
 
-Koto 使用 Lean 检查程序的证书。首次检查可能需要几分钟。先在当前终端启用缓存以便复用证明库，再选择一种安装方式。
+Koto 使用 Lean 验证程序证书。首次检查时，Lean 需要构建 Koto 的证明库，可能耗时几分钟。启用缓存后，后续检查可以复用已编译的模块。
 
 ```sh
 export LAKE_ARTIFACT_CACHE=true
@@ -304,7 +304,7 @@ return true;
 | 2 | `["release",0,3]` | `host.ReleasePayload()` | `Receipt.Return` |
 | 3 | `["return",true]` | `return 0, true, true, nil` | — |
 
-`Framed.TrySend` 接受一帧后，宿主会拿到一张回执，并一直保留到可以归还缓冲区时。若 `Step` 返回 `iox.ErrWouldBlock`，工作协程从[保存的地址](examples/framed/README.md#what-to-retry)就能知道哪一步还没完成。
+`Framed.TrySend` 接受一帧后，宿主会拿到一张回执。待 `urex` 释放缓冲区后，宿主归还回执，腾出记录槽位。若 `Step` 返回 `iox.ErrWouldBlock`，工作协程从[保存的地址](examples/framed/README.md#what-to-retry)就能知道哪一步还没完成。
 
 | 地址 | 等待原因 | 重试的操作 |
 | ---: | --- | --- |
@@ -457,6 +457,8 @@ sh examples/framed/award.sh
 ## 阅读语言规范
 
 规范明确区分了 Koto 能验证的性质和宿主承担的责任。对于由顺序执行和分支组成的有限端点，Lean 检查在收到相同回复时，源码和指令图是否给出相同的后续操作并返回相同的值。对于[循环角色](realization/roles.md#checking-a-cycle)，这项检查涵盖任意有限的轮询序列。
+
+[投票端点的两个版本](realization/branching.md#when-the-release-order-matters)都会把玩家的投票原样发回。收到 `false` 后，一个版本先释放右侧缓冲区，另一个先释放左侧缓冲区。如果 I/O 仍在使用左侧缓冲区，只有前者能完成下一步操作。[玩家和宿主各自能观察到什么？](realization/finite-contract.md)
 
 宿主负责调度参与者、执行 I/O，并跟踪尚未结束的借用。轮询次数的上界取决于宿主允许的重试次数。要保证在实际期限内完成，还要限制每次轮询的耗时和每个参与者等待调度的时间。
 

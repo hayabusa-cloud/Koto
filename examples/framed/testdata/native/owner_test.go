@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -271,9 +272,27 @@ func TestLoss(t *testing.T) {
 			bids, deliver := players(t)
 			h, clients := table(t)
 			var d direct
-			step := func() (uint64, uint32, bool, error) { return h.current.step() }
+			pc := &h.cursor.position
+			poll := func() (uint64, uint32, bool, error) { return h.current.step() }
 			if mode == "direct" {
-				step = func() (uint64, uint32, bool, error) { return d.step(h) }
+				pc = &d.pc
+				poll = func() (uint64, uint32, bool, error) { return d.step(h) }
+			}
+			// Count dispatches by the address actually polled. The kernel
+			// can require different numbers of retries on separate runs.
+			var attempts [7]int
+			step := func() (uint64, uint32, bool, error) {
+				before := *pc
+				attempts[before]++
+				n, v, done, err := poll()
+				want := before
+				if err == nil {
+					want++
+				}
+				if *pc != want {
+					t.Fatalf("poll %d moved to %d, want %d", before, *pc, want)
+				}
+				return n, v, done, err
 			}
 			commit := func(done bool) {
 				t.Helper()
@@ -335,13 +354,33 @@ func TestLoss(t *testing.T) {
 			if s := h.policy.Stats().Used; s.Receipts != 3 || s.Records-s.Waiters != 3 {
 				t.Fatal("unsettled copies", s)
 			}
-			allocs := testing.AllocsPerRun(100, func() {
-				if _, _, done, err := step(); err != iox.ErrWouldBlock || done {
-					t.Fatal("early release", err)
-				}
-			})
-			if allocs != 0 {
-				t.Fatal("pending release allocated", allocs)
+			// Hold the event loop still. Each probe sees the very same
+			// pending receipt. Exclude allocation probes from the workload.
+			if *pc != 6 || len(h.issued) != 3 {
+				t.Fatal("wrong release cut", *pc, len(h.issued))
+			}
+			issued := maps.Clone(h.issued)
+			// Compare the two Step methods on this owner. The probes copy
+			// only the position and ranks. The original worker commits.
+			in := h.cursor.data
+			if mode == "direct" {
+				in = d.bids
+			}
+			m := machine{position: *pc, data: in}
+			ref := direct{pc: *pc, bids: in}
+			measure := func(probe func(*owner) (uint64, uint32, bool, error)) float64 {
+				return testing.AllocsPerRun(100, func() {
+					if n, v, done, err := probe(h); err != iox.ErrWouldBlock || n != 0 || v != 0 || done {
+						t.Fatal("early release", n, v, done, err)
+					}
+				})
+			}
+			generated, handwritten := measure(m.Step), measure(ref.step)
+			if m.position != *pc || ref.pc != *pc || m.data != in || ref.bids != in {
+				t.Fatal("probe changed the release cut")
+			}
+			if generated != 0 || handwritten != 0 {
+				t.Fatal("pending release allocated", generated, handwritten)
 			}
 			commit(true)
 			pump(t, h, func() bool {
@@ -364,7 +403,12 @@ func TestLoss(t *testing.T) {
 			if s := h.policy.Stats().Used; s.Receipts != 0 || s.Records != s.Waiters {
 				t.Fatal("leak", s)
 			}
-			t.Logf("%d-byte machine, three accepted copies, two deliveries, %g allocations per blocked release", unsafe.Sizeof(machine{}), allocs)
+			if !maps.Equal(h.issued, issued) {
+				t.Fatal("lost issued keys after settlement", len(h.issued))
+			}
+			t.Logf("%d-byte machine, %d issued keys, two deliveries, blocked release allocations generated=%g direct=%g",
+				unsafe.Sizeof(machine{}), len(h.issued), generated, handwritten)
+			t.Logf("dispatches by operation [north south borrow sendNorth sendSouth close release] = %v", attempts)
 		})
 	}
 }

@@ -18,7 +18,8 @@ type constructor struct {
 
 // InferConstructor returns a principal scheme and a certificate covering all its ground instances.
 func InferConstructor(input io.Reader) (string, string, error) {
-	p := newParser("expression", input)
+	var source strings.Builder
+	p := newParser("expression", io.TeeReader(input, &source))
 	var variables []string
 	fresh := func() constructor {
 		name := fmt.Sprintf("a%d", len(variables))
@@ -77,6 +78,18 @@ func InferConstructor(input io.Reader) (string, string, error) {
 	if len(variables) > 0 {
 		display = "∀ " + strings.Join(variables, " ") + ". " + display
 	}
-	cert := fmt.Sprintf("import Proof\nopen Koto.Principal\nnamespace Koto.ConstructorCertificate\ndef term : Expr := %s\ndef scheme : Scheme := %s\ntheorem inferred : infer term = scheme := rfl\ntheorem exact_instances (t : Ty) : scheme.fits t = true ↔ Typed term t := inferred ▸ principal term t\n#print axioms exact_instances\nend Koto.ConstructorCertificate\n", expr.term, expr.scheme)
-	return display, cert, nil
+	var cert strings.Builder
+	cert.WriteString("import Proof.SourceText\nopen Koto.Principal\nnamespace Koto.ConstructorCertificate\ndef witness : ByteArray := ")
+	WriteSourceBytes(&cert, source.String())
+	fmt.Fprintf(&cert, `
+def term : Expr := %s
+def scheme : Scheme := %s
+#guard Koto.SourceText.constructorFrom witness = some term
+#guard Koto.SourceText.display scheme = %s
+theorem inferred : infer term = scheme := rfl
+theorem exact_instances (t : Ty) : scheme.fits t = true ↔ Typed term t := inferred ▸ principal term t
+#print axioms exact_instances
+end Koto.ConstructorCertificate
+`, expr.term, expr.scheme, LeanName(display))
+	return display, cert.String(), nil
 }

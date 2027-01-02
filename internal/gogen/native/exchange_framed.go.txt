@@ -1,0 +1,30 @@
+type provider = urex.Framed
+type input [width]byte
+
+func (h *owner) install(opts *urex.RuntimeOptions) error {
+	f, err := urex.NewFramed(urex.FramedOptions{
+		Residents: residents, Records: 1, Blocks: blocks,
+		MaxMessage: width, Messages: 1, InputBlocks: 1+(width+8190)/8192,
+	})
+	h.wire, opts.Framed = f, f
+	return err
+}
+
+func (h *owner) read() ([]byte, error) {
+	inbox, err := h.wire.Inbox(h.peers[0])
+	if err != nil {
+		return nil, err
+	}
+	msg, err := inbox.Take()
+	if err != nil {
+		return nil, err
+	}
+	n := 0
+	for i := range msg.Segments() {
+		n += copy(h.input[n:], msg.Bytes(i))
+	}
+	if err := msg.Return(); err != nil {
+		return nil, err
+	}
+	return h.input[:n], nil
+}

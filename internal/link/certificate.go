@@ -97,6 +97,8 @@ func writeRole(b *strings.Builder, i int, r endpoint, result *lang.Value) {
 	}
 	program, proof := r.tree.LeanSpecialization(indexed, src, fmt.Sprintf("residual%d", i), fmt.Sprintf("admitted%d", i))
 	fmt.Fprintf(b, "def start%d : Endpoint := ⟨%s, %s, [%s]⟩\n", i, program, state, strings.Join(peers, ", "))
+	r.WriteSourceCheck(b, fmt.Sprintf("witness%d", i), "["+strings.Join(names, ", ")+"]",
+		fmt.Sprintf("start%d.state", i), src, fmt.Sprintf("⟨.%s, ⟨[], none⟩⟩", strings.ToLower(string(r.resultType))))
 	if result != nil {
 		fmt.Fprintf(b, "def end%d : Endpoint := ⟨.pure %s, ⟨[], none⟩, []⟩\n", i, lang.LeanValue(*result))
 	}

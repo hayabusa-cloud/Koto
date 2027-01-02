@@ -66,30 +66,10 @@ func ownerReceipt(src []byte, provider string) (nativeReceipt, error) {
 			case "*owner.publish", "*owner.borrow", "answer.Step", "answer.Observe", "*worker.drive", "*worker.move",
 				"*worker.step", "*owner.attach", "*owner.settle", "*owner.shutdown":
 			case "*output.settle":
-				if d.Body == nil || len(d.Body.List) < 3 {
-					return p, fmt.Errorf("missing settlement guard")
+				p.wait, err = settlementGuard(d)
+				if err != nil {
+					return p, err
 				}
-				wait, ok := d.Body.List[2].(*ast.IfStmt)
-				if !ok {
-					return p, fmt.Errorf("missing settlement branch")
-				}
-				// Use the provider's guard parser with the host's local name.
-				var bad bool
-				ast.Inspect(wait.Cond, func(n ast.Node) bool {
-					if field, ok := n.(*ast.SelectorExpr); ok {
-						if syntax(field.X) != "r" {
-							bad = true
-						}
-						field.X = &ast.SelectorExpr{X: ast.NewIdent("x"), Sel: ast.NewIdent("result")}
-						return false
-					}
-					return true
-				})
-				p.wait, err = receiptGuard(wait.Cond)
-				if bad || err != nil {
-					return p, fmt.Errorf("unsupported settlement guard")
-				}
-				wait.Cond = ast.NewIdent("guard")
 			default:
 				continue
 			}
@@ -126,11 +106,36 @@ func ownerReceipt(src []byte, provider string) (nativeReceipt, error) {
 	return p, nil
 }
 
-func TestKotoReceiptOwner(t *testing.T) {
-	code, err := os.ReadFile(os.Getenv("KOTO_TABLE"))
-	if err != nil {
-		t.Fatal(err)
+func settlementGuard(d *ast.FuncDecl) (string, error) {
+	if d.Body == nil || len(d.Body.List) < 3 {
+		return "", fmt.Errorf("missing settlement guard")
 	}
+	wait, ok := d.Body.List[2].(*ast.IfStmt)
+	if !ok {
+		return "", fmt.Errorf("missing settlement branch")
+	}
+	// Use the provider's guard parser with the host's local name.
+	var bad bool
+	ast.Inspect(wait.Cond, func(n ast.Node) bool {
+		if field, ok := n.(*ast.SelectorExpr); ok {
+			if syntax(field.X) != "r" {
+				bad = true
+			}
+			field.X = &ast.SelectorExpr{X: ast.NewIdent("x"), Sel: ast.NewIdent("result")}
+			return false
+		}
+		return true
+	})
+	guard, err := receiptGuard(wait.Cond)
+	if bad || err != nil {
+		return "", fmt.Errorf("unsupported settlement guard")
+	}
+	wait.Cond = ast.NewIdent("guard")
+	return guard, nil
+}
+
+func streamForwarding(t *testing.T) {
+	t.Helper()
 	// ByteStream has its own receive path. Its output methods forward
 	// the same endpoint, size and sealed record to the checked Framed store.
 	path := filepath.Join(os.Getenv("KOTO_RECEIPT_SOURCE"), "byte_stream.go")
@@ -151,6 +156,14 @@ func TestKotoReceiptOwner(t *testing.T) {
 			t.Fatalf("unexpected stream forwarding in %s", name)
 		}
 	}
+}
+
+func TestKotoReceiptOwner(t *testing.T) {
+	code, err := os.ReadFile(os.Getenv("KOTO_TABLE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamForwarding(t)
 	p, err := ownerReceipt(code, "Framed")
 	if err != nil {
 		t.Fatal(err)

@@ -22,8 +22,9 @@ import (
 func linkEndpoints(args []string) error {
 	flags := commandFlags("link")
 	ports := flags.Bool("protocol", false, "compose protocol roles using the declared peers for data and ownership")
-	role := flags.String("role", "", "with -protocol, compile a linked endpoint or native Go backend")
+	role := flags.String("role", "", "compile a linked endpoint with -protocol or a native service with -protocol or -repeat")
 	provider := flags.String("transport", "", "native urex provider for -role (framed or stream)")
+	width := flags.Int("record-bytes", 1, "fixed Boolean record size for both peers of a native -repeat link")
 	pkg := flags.String("package", "", "Go package name for a portable endpoint or native service")
 	out := flags.String("o", "", "file to write for -role (.go, .hpp, .cs, .ts, .wasm)")
 	check := flags.Bool("check", false, "compare the target and its proof with fresh -role output")
@@ -65,25 +66,34 @@ Compile a linked endpoint with -protocol -role NAME -o endpoint.ts.
 Omit -transport to supply your own transport on any target.
 Use -package NAME -o role.go for a portable Go package.
 Add -transport framed|stream for a native Go service, or use
--transport framed|stream -o main.go without -package for a command.`)
+-transport framed|stream -o main.go without -package for a command.
+
+Use -repeat -role NAME -transport framed|stream -package NAME -o role.go
+for a pair that each send one Boolean and receive one per turn. Match
+the transport and -record-bytes at both ends.`)
 	}
 	if flags.NArg() != 1 || *timeout <= 0 {
 		return fmt.Errorf("link requires one network manifest and a positive timeout")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	var compile, extra bool
+	var compile, extra, sized bool
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "role", "o", "check", "transport", "package":
 			compile = true
-		case "protocol", "timeout":
+		case "record-bytes":
+			compile, sized = true, true
+		case "protocol", "timeout", "repeat":
 		default:
 			extra = true
 		}
 	})
 	if compile {
-		if extra || !*ports || *role == "" || *out == "" || strings.HasSuffix(*out, "_test.go") {
+		if *recurring && (extra || *ports || *pkg == "" || *provider == "" || *role == "" || *out == "" || strings.HasSuffix(*out, "_test.go")) {
+			return fmt.Errorf("expected -repeat -role NAME -transport framed|stream -package NAME -o file.go with optional -check")
+		}
+		if !*recurring && (extra || !*ports || sized || *role == "" || *out == "" || strings.HasSuffix(*out, "_test.go")) {
 			return fmt.Errorf("expected -protocol -role NAME -o target with optional -check")
 		}
 		if err := checkTargetName(*out); err != nil {
@@ -102,7 +112,11 @@ Add -transport framed|stream for a native Go service, or use
 			if ext != ".go" {
 				return fmt.Errorf("expected -transport framed|stream -o file.go with optional -package NAME")
 			}
-			b, err = link.PrepareService(path, *role, *provider, *pkg)
+			if *recurring {
+				b, err = link.PrepareExchange(path, *role, *provider, *pkg, *width)
+			} else {
+				b, err = link.PrepareService(path, *role, *provider, *pkg)
+			}
 			if err == nil {
 				_, err = verify.CheckBackend(ctx, b.Proof, path, b.Code)
 			}

@@ -606,7 +606,7 @@ algorithmicDerive(e, Γ, Θ, Σ₀, r) ⇓ (S,D)
 ∧ θ(D) elaborates to a declarative derivation
 ```
 
-The algorithm synthesizes one principal judgment scheme up to renaming fresh metavariables. Variables already fixed by the input stay rigid. An instance must satisfy the scheme's formation, effect and linearity constraints. For `inl ()`, the principal result is `∀α. Unit + α` over formed alternative types. Both `Unit + Unit` and `Unit + Bool` use the same derivation scheme.
+The algorithm synthesizes one principal judgment scheme up to renaming fresh metavariables. Variables already fixed by the input stay rigid. An instance must satisfy the scheme's formation, effect and linearity constraints. For `inl ()`, the principal result is `∀α. Unit + α` over formed alternative types. Both `Unit + Unit` and `Unit + Bool` use the same derivation scheme. At a source join, the ground instance also determines the payload type used to select the policy witness. Elaboration retains that choice in `θ(D)` even when the final tuple omits it. Two derivations of one instantiated judgment must agree on the choice or justify its erasure by observational equivalence.
 
 Algorithmic procedures are admissible only as checking and elaboration evidence. They do not create source syntax, hidden coercions, hidden ownership, hidden handler coverage, hidden runner memory, hidden terminality, or endpoint-control constructors.
 

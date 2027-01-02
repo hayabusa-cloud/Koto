@@ -1021,3 +1021,224 @@ theorem handBack_once (ran : launch a views P g loans p readout time e k ls = so
 #koto_audit handBack_once
 
 end Koto.Examples.Memory
+
+/-! Load a guarded source binding into the existing slab. Guard
+    observations keep their entry world. The pending operation uses
+    slot zero and can move to a later world on resumption. -/
+namespace Koto.Examples.Memory
+open Kernel (Interface Gate Port Label)
+open SourceEntry (Source Inputs Judgment WellFormed Supplies Start Enter Config Linked History)
+variable {C V W : Type} {I : Interface V} {D : SourceEntry.Definitions V}
+  {g : Gate V W} {ambient : W → Prop} {loans : Lifetime.Loans}
+  {e : Source C V V k} {u : Inputs V W} {a : Start V V W} {w : W}
+  {layout : Allocation} {x y : Live layout V W} {m : Config V W}
+  {slots : Installed.Slots} {X : Port V}
+
+def viewsAt (w : W) (a : Start V V W) := a.observations.map (w, ·)
+
+/-- Only the Live record is stored. No source derivation or ownership
+    certificate is an argument to this function. -/
+def install (layout : Allocation) (s : LexicalOwnership.Schema)
+    (e : Source C V V k) (u : Inputs V W) : Option (Live layout V W) := do
+  let plan ← OwnershipPlan.compile e.argument s
+  let .token origin := plan.value
+  let r : Sequence.Resource := ⟨k,u.owners k origin⟩
+  let xs := (e.inspect.run ⟨e.policy,r⟩).1
+  guard (xs.length ≤ layout.extra)
+  let a := SourceEntry.make e u xs r (OwnershipPlan.row u.owners plan.residual)
+  return store (fill layout (viewsAt u.clock.world a)) (Trampoline.lower a.node)
+
+structure Mounted (I : Interface V) (D : SourceEntry.Definitions V) (g : Gate V W)
+    (ambient : W → Prop) (slots : Installed.Slots) (loans : Lifetime.Loans)
+    (X : Port V) (a : Start V V W) (w : W) (m : Config V W) (x : Live layout V W) : Prop where
+  link : Linked I D g ambient slots loans X a m
+  room : a.observations.length ≤ layout.extra
+  cells : retained x.cells = retained (fill layout (viewsAt w a))
+  cursor : ∃ q, read x = some q ∧ Trampoline.read q = m.lower
+
+theorem install_exact (layout : Allocation) (loans : Lifetime.Loans)
+    (d : Judgment I Γ s session e t X) (wf : WellFormed I D)
+    (inputs : Supplies Γ s slots u) (gate : g.Valid I ambient) (world : ambient u.clock.world) :
+    ∃ a, (∀ b, Enter s e u b ↔ b = a) ∧
+      ((∃ x, install layout s e u = some x) ↔ a.observations.length ≤ layout.extra) ∧
+      ∀ x, install layout s e u = some x →
+        Mounted I D g ambient slots loans X a u.clock.world (SourceEntry.start e u a) x := by
+  obtain ⟨a,unique,_,_,⟨origin,out,plan,_⟩,lower,link⟩ :=
+    SourceEntry.soundness loans d wf inputs gate world
+  refine ⟨a,unique,?_⟩
+  cases d with
+  | letOwner _ inspect _ _ =>
+    have eq := (SourceEntry.begin_unique inspect plan u a).mp ((unique a).mpr rfl)
+    subst a
+    let r : Sequence.Resource := ⟨k,u.owners k origin⟩
+    let xs := (e.inspect.run ⟨e.policy,r⟩).1
+    by_cases fits : xs.length ≤ layout.extra
+    · have mounted : install layout s e u = some (store
+          (fill layout (viewsAt u.clock.world (SourceEntry.make e u xs r (OwnershipPlan.row u.owners out))))
+          (Trampoline.lower (SourceEntry.make e u xs r (OwnershipPlan.row u.owners out)).node)) := by
+        unfold install
+        rw [plan]
+        unfold xs r at fits ⊢
+        simp [guard,fits]
+      rw [mounted]
+      refine ⟨⟨fun _ => fits,fun _ => ⟨_,rfl⟩⟩,?_⟩
+      intro x ok
+      cases Option.some.inj ok
+      exact ⟨link,fits,outside _ _,_,snapshot _ _,(Trampoline.read_lower _).trans lower.symm⟩
+    · have fail : install layout s e u = none := by
+        unfold xs r at fits
+        simp [install,plan,guard,fits,failure]
+      exact ⟨⟨by simp [fail],fun h => False.elim (fits h)⟩,by simp [fail]⟩
+
+theorem Mounted.slot (h : Mounted I D g ambient slots loans X a w m x)
+    (i : Nat) (lt : i < a.observations.length) :
+    x.cells[i+1]? = some (some (w,a.observations[i])) := by
+  have bound := Nat.lt_of_lt_of_le lt h.room
+  have eq := at_slot (a := layout) (viewsAt w a) i bound
+  rw [← h.cells] at eq
+  simp only [viewsAt,List.getElem?_map,List.getElem?_eq_getElem lt,Option.map_some,
+    retained,Vector.getElem_ofFn] at eq
+  rw [Vector.getElem?_eq_getElem (by omega)]
+  exact congrArg some eq
+
+/-- Continue from the actual saved cursor for every subsequent input
+    sequence. Neither guard evaluation nor the prefix is repeated. -/
+theorem Mounted.execution (h : Mounted I D g ambient slots loans X a w m x)
+    (ls : List (Label V W)) :
+    ((execute D.lower g loans x ls).bind read).map Trampoline.read =
+      Kernel.execute D.lower g loans m.lower ls := by
+  obtain ⟨q,ok,eq⟩ := h.cursor
+  rw [(exact ok ls).1,Trampoline.steps,eq]
+
+theorem Mounted.run (wf : WellFormed I D) (gate : g.Valid I ambient)
+    (h : Mounted I D g ambient slots loans X a w m x)
+    (ran : execute D.lower g loans x ls = some y) :
+    ∃ n, History (I.frame a.inventory) D g loans m ls n ∧
+      Mounted I D g ambient slots loans X a w n y := by
+  obtain ⟨_,old,_⟩ := h.cursor
+  obtain ⟨q,ok,_⟩ := readable old ran
+  have eq := h.execution ls
+  rw [ran,Option.bind_some,ok,Option.map_some] at eq
+  obtain ⟨n,hist,lower⟩ := (h.link.accepts _ _).mp eq.symm
+  exact ⟨n,hist,h.link.after wf gate hist,h.room,(unchanged ran).trans h.cells,q,ok,lower.symm⟩
+
+theorem Mounted.replay (wf : WellFormed I D) (gate : g.Valid I ambient)
+    (h : Mounted I D g ambient slots loans X a w m x)
+    (hist : History (I.frame a.inventory) D g loans m ls n) :
+    ∃ y, execute D.lower g loans x ls = some y ∧
+      Mounted I D g ambient slots loans X a w n y := by
+  have eq := (h.execution ls).trans ((h.link.accepts _ n.lower).mpr ⟨n,hist,rfl⟩)
+  obtain ⟨q,r,lower⟩ := Option.map_eq_some_iff.mp eq
+  obtain ⟨y,ran,ok⟩ := Option.bind_eq_some_iff.mp r
+  exact ⟨y,ran,h.link.after wf gate hist,h.room,(unchanged ran).trans h.cells,q,ok,lower⟩
+
+theorem Mounted.refused (h : Mounted I D g ambient slots loans X a w m x)
+    (ls : List (Label V W)) :
+    execute D.lower g loans x ls = none ↔
+      ¬ ∃ n, History (I.frame a.inventory) D g loans m ls n := by
+  rw [← h.link.rejects,← h.execution]
+  cases run : execute D.lower g loans x ls with
+  | none => simp
+  | some y =>
+    obtain ⟨_,old,_⟩ := h.cursor
+    obtain ⟨q,r,_⟩ := readable old run
+    simp [r]
+
+theorem Mounted.parked (h : Mounted I D g ambient slots loans X a w m x)
+    (saved : m.control = .saved o v ks) :
+    x.state = .parked o (ks.map SourceEntry.Wrapper.lower) m.time.generation m.time.credit ∧
+      x.cells[0] = some (m.time.world,v) ∧ x.host = m.host := by
+  obtain ⟨q,ok,eq⟩ := h.cursor
+  simp only [SourceEntry.Config.lower,saved,SourceEntry.Control.lower] at eq
+  cases state : x.state with
+  | running =>
+    simp only [read,state,Option.some.injEq] at ok
+    subst q
+    simp [Trampoline.read,Trampoline.Control.read] at eq
+  | parked =>
+    simp only [read,state,Option.map_eq_some_iff] at ok
+    obtain ⟨⟨world,arg⟩,cell,rfl⟩ := ok
+    simp only [Trampoline.read,Trampoline.Control.read,Kernel.Node.mk.injEq,
+      Kernel.Focus.parked.injEq] at eq
+    obtain ⟨⟨rfl,rfl,rfl⟩,clock,owner⟩ := eq
+    rw [← clock]
+    exact ⟨rfl,cell,owner⟩
+
+private theorem completed_iff (P : Kernel.Program V) (c : Trampoline.Cursor V)
+    (typed : Kernel.Typed I [] d s (Trampoline.reflect c) B t) :
+    (∃ v, Trampoline.step P c = .done v) ↔
+      OwnedContext.Returned (.active (Trampoline.reflect c)) := by
+  have eq : (∃ v, Trampoline.step P c = .done v) ↔
+      ∃ v, Kernel.inspect P (Trampoline.reflect c) = .done v := by
+    rw [← Trampoline.step_reflect]
+    cases Trampoline.step P c <;> simp [Trampoline.View.read]
+  rw [eq]
+  generalize Trampoline.reflect c = p at typed ⊢
+  constructor
+  · rintro ⟨v,ok⟩
+    cases (Kernel.inspect_exact typed).mp ok
+    trivial
+  · intro returned
+    cases typed <;> try contradiction
+    rename_i atom
+    obtain ⟨v,raw,_⟩ := atom.closed
+    exact ⟨v,by simp [Kernel.inspect,raw]⟩
+
+theorem Mounted.drain (h : Mounted I D g ambient slots loans X a w m x) :
+    (∃ z packet, handBack D.lower (.live x) = some (z,packet)) ↔
+      OwnedContext.Returned m.lower.focus ∧ m.host.ledger.live = [] := by
+  have safe := h.link.target.live.safe
+  obtain ⟨q,ok,eq⟩ := h.cursor
+  have host : m.host = q.host := (congrArg Kernel.Node.host eq).symm
+  rw [← eq,host]
+  rw [← eq] at safe
+  obtain ⟨world,s,hosted,typed⟩ := safe
+  have drained : (∃ z packet, handBack D.lower (.live x) = some (z,packet)) ↔
+      ∃ z released, Memory.drain D.lower (.live x) = some (z,released) := by
+    constructor
+    · rintro ⟨z,packet,exit⟩
+      rw [handBack,Option.map_eq_some_iff] at exit
+      obtain ⟨⟨r,alloc⟩,done,_⟩ := exit
+      exact ⟨r,alloc,done⟩
+    · rintro ⟨z,released,done⟩
+      exact ⟨z,_,by rw [handBack,done,Option.map_some]⟩
+  rw [drained]
+  rcases q with ⟨(_|_),t,b⟩
+  · rename_i c
+    change Kernel.Typed _ [] _ _ (Trampoline.reflect c) _ _ at typed
+    change _ ↔ OwnedContext.Returned (.active (Trampoline.reflect c)) ∧ b.ledger.live = []
+    rw [← completed_iff D.lower c typed]
+    constructor
+    · rintro ⟨z,released,done⟩
+      obtain ⟨_,_,_,v,seen,finished,empty,_⟩ := drain_iff.mp done
+      cases Option.some.inj (ok.symm.trans seen)
+      exact ⟨⟨v,finished⟩,empty⟩
+    · rintro ⟨⟨v,finished⟩,empty⟩
+      exact ⟨_,_,drain_iff.mpr ⟨c,t,b,v,ok,finished,empty,rfl,rfl⟩⟩
+  · simp [drain_iff,ok,Trampoline.read,Trampoline.Control.read,OwnedContext.Returned]
+
+theorem Mounted.closed (h : Mounted I D g ambient slots loans X a w m x)
+    (exit : handBack D.lower (.live x) = some (z,packet)) :
+    packet = some (retained (fill layout (viewsAt w a))) ∧
+      handBack D.lower z = some (z,none) ∧
+      m.host.held = a.caller.map Prod.snd ∧ m.host.ledger.retired = [a.owner] ∧
+      m.host.ledger.live = [] := by
+  obtain ⟨ret,empty⟩ := h.drain.mp ⟨z,packet,exit⟩
+  obtain ⟨_,held,retired⟩ := h.link.owner.1.resolve_right (fun late => late.1 ret)
+  rw [handBack,Option.map_eq_some_iff] at exit
+  obtain ⟨⟨r,alloc⟩,done,eq⟩ := exit
+  obtain ⟨_,_,_,_,_,_,_,rfl,rfl⟩ := drain_iff.mp done
+  cases eq
+  exact ⟨congrArg some h.cells,rfl,held,retired,empty⟩
+
+#koto_audit install_exact
+#koto_audit Mounted.slot
+#koto_audit Mounted.execution
+#koto_audit Mounted.run
+#koto_audit Mounted.replay
+#koto_audit Mounted.refused
+#koto_audit Mounted.parked
+#koto_audit Mounted.drain
+#koto_audit Mounted.closed
+
+end Koto.Examples.Memory

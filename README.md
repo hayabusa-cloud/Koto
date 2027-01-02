@@ -30,7 +30,7 @@ Those same endpoints become [server and client code](#generate-server-and-client
 
 Install Go 1.27 or newer and [elan](https://lean-lang.org/install/), the tool that manages Lean versions. Add Go’s executable directory (`GOBIN`, or `$(go env GOPATH)/bin` by default) to your `PATH`.
 
-Koto uses Lean to check program certificates. The first check can take several minutes. Enable the cache in your shell to reuse the proof library, then choose one installation method.
+Koto uses Lean to verify program certificates. The first check can take several minutes while Lean builds Koto’s proof library. Enable caching to reuse compiled modules in later checks.
 
 ```sh
 export LAKE_ARTIFACT_CACHE=true
@@ -304,7 +304,7 @@ For this program, `koto ir` produces four instructions. With the example’s [bi
 | 2 | `["release",0,3]` | `host.ReleasePayload()` | `Receipt.Return` |
 | 3 | `["return",true]` | `return 0, true, true, nil` | — |
 
-When `Framed.TrySend` accepts a frame, the host gets a receipt. It keeps that receipt until it can return the buffer. If `Step` reports `iox.ErrWouldBlock`, the [saved address](examples/framed/README.md#what-to-retry) tells the worker which operation is still pending.
+When `Framed.TrySend` accepts a frame, the host gets a receipt. Once `urex` releases the buffer, the host returns the receipt to free the record slot. If `Step` reports `iox.ErrWouldBlock`, the [saved address](examples/framed/README.md#what-to-retry) tells the worker which operation is still pending.
 
 | Address | Why the endpoint is waiting | What to retry |
 | ---: | --- | --- |
@@ -457,6 +457,8 @@ The same roles can exchange ballots over [bounded queues](examples/lobby/README.
 ## Read the specification
 
 The specification separates what Koto checks from what the host must provide. For a finite endpoint built from sequences and branches, Lean checks that the source and the graph offer the same actions and return the same values when given the same replies. For [recurring roles](realization/roles.md#checking-a-cycle), the comparison covers every finite sequence of polls.
+
+[Two versions of a voting endpoint](realization/branching.md#when-the-release-order-matters) show why the host matters. Both echo the player's vote. After a `false` vote, one releases the right buffer first and the other starts with the left. If I/O still holds the left buffer, only the first version can complete its next action. [What can each side observe?](realization/finite-contract.md)
 
 The host schedules participants, performs I/O, and tracks outstanding loans. A bound on the number of polls depends on the host’s retry budget. To establish a wall-clock deadline, you also need bounds on how long each poll takes and how long each participant waits to run.
 

@@ -5,8 +5,8 @@
   "target_sha256": "bf9f86e1b13f56a0de567628bd996f574586ecce2b127f263e3d3376af655f18",
   "proof": {
     "toolchain": "leanprover/lean4:v4.35.0",
-    "inputs_sha256": "86912bf88d04f971007a63dc331958ee9cb883de04e6ec581b9794f45286a371",
-    "certificate_sha256": "ff0dde5e688e70d09a4d263928b0d45bec658cef8cccc724936fab52e97121ba"
+    "inputs_sha256": "1b3026bcb860b4e00877c859ae159403d9b71b751a043f1b8a0a0db13e4819d7",
+    "certificate_sha256": "7a45282a7ec887dd61fa7884b45983b41afc956a49486b1baa669794682699f9"
   },
   "host_typing": {
     "package": "code.hybscloud.com/koto/examples/framed/gate",
@@ -35,6 +35,7 @@
     "pure reductions agree at every argument",
     "direct Go graph recovered from the artifact",
     "concrete Go host signatures",
+    "independent Lean replay of source bytes and bound Go method",
     "authored Go declarations included and type-checked with the machine"
   ],
   "assumptions": [
@@ -42,7 +43,7 @@
     "single owner; no copying after use or concurrent polling",
     "same host and resource identities across polls",
     "Go compiler and target recognizer correspondence",
-    "parser, nominal type checking and Boolean normalization correspond to the authored role",
+    "Go lexical validation of identifiers and execution of the independent Lean reader",
     "the Go block implements its host contracts and respects machine ownership"
   ]
 }

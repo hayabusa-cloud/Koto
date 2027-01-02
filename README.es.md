@@ -30,7 +30,7 @@ Los mismos programas sirven para [generar el código del servidor y de los clien
 
 Instala Go 1.27 o posterior y [elan](https://lean-lang.org/install/), el gestor de versiones de Lean. Añade a `PATH` el directorio de ejecutables de Go (`GOBIN` o, por defecto, `$(go env GOPATH)/bin`).
 
-Koto usa Lean para comprobar los certificados de los programas. La primera comprobación puede tardar varios minutos. Activa la caché en tu terminal para reutilizar la biblioteca de pruebas y elige uno de los dos métodos de instalación.
+Koto usa Lean para verificar los certificados de los programas. La primera verificación puede tardar varios minutos mientras Lean compila la biblioteca de pruebas de Koto. Activa la caché para reutilizar los módulos compilados en las siguientes verificaciones.
 
 ```sh
 export LAKE_ARTIFACT_CACHE=true
@@ -304,7 +304,7 @@ return true;
 | 2 | `["release",0,3]` | `host.ReleasePayload()` | `Receipt.Return` |
 | 3 | `["return",true]` | `return 0, true, true, nil` | — |
 
-Cuando `Framed.TrySend` acepta una trama, el anfitrión recibe un comprobante y lo conserva hasta que puede devolver el búfer. Si `Step` devuelve `iox.ErrWouldBlock`, la [dirección guardada](examples/framed/README.md#what-to-retry) indica al trabajador qué operación sigue pendiente.
+Cuando `Framed.TrySend` acepta una trama, el anfitrión obtiene un recibo. Una vez que `urex` libera el búfer, el anfitrión devuelve el recibo para dejar libre el espacio de registro. Si `Step` devuelve `iox.ErrWouldBlock`, la [dirección guardada](examples/framed/README.md#what-to-retry) indica al trabajador qué operación sigue pendiente.
 
 | Dirección | Motivo de la espera | Operación que se reintenta |
 | ---: | --- | --- |
@@ -457,6 +457,8 @@ Los mismos participantes pueden intercambiar votos mediante [colas de capacidad 
 ## Leer la especificación
 
 La especificación distingue lo que comprueba Koto de lo que debe garantizar el anfitrión. Para los extremos finitos con secuencias y bifurcaciones, Lean comprueba que el código fuente y el grafo ofrecen las mismas operaciones y devuelven los mismos valores ante las mismas respuestas. En los [roles recurrentes](realization/roles.md#checking-a-cycle), la comparación abarca cualquier secuencia finita de sondeos.
+
+Las [dos versiones del programa de votación](realization/branching.md#when-the-release-order-matters) devuelven al jugador el voto que emitió. Tras recibir `false`, una empieza por liberar el búfer derecho y la otra, el izquierdo. Mientras la operación de E/S siga utilizando el búfer izquierdo, solo la primera versión podrá completar el siguiente paso. [¿Qué pueden observar el jugador y el anfitrión?](realization/finite-contract.md)
 
 El anfitrión planifica la ejecución de los participantes, realiza las operaciones de E/S y lleva la cuenta de los préstamos pendientes. El límite de sondeos depende de los reintentos permitidos. Para garantizar un plazo real también hay que acotar la duración de los sondeos y la espera de cada participante hasta que pueda ejecutarse.
 

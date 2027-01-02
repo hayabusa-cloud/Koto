@@ -57,7 +57,7 @@ go test -race -count=1 -overlay=overlay.json -timeout 90s -run '^TestPrize$' -v 
 # Replay the interleaved service and owner calls against the generated
 # graphs that produced the installed forward table.
 pin=$(cat "$root/../../lean-toolchain")
-(cd "$root/../.." && elan run "$pin" lake build Proof.ServiceChange Proof.RoleMinimum Proof.KernelEntry)
+(cd "$root/../.." && elan run "$pin" lake build Proof.ServiceChange Proof.RoleText Proof.RoleMinimum Proof.KernelEntry)
 lib=$(cd "$root/../.." && elan run "$pin" lake env printenv LEAN_PATH)
 export LEAN_PATH="$work:$lib"
 cp "$root/flow.lean" Flow.lean

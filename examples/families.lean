@@ -191,4 +191,126 @@ theorem early_erasure :
 #koto_audit with_method
 #koto_audit early_erasure
 
+
+/-- A method can have a well-formed annotation before substituting
+    Self and still fail to implement the declared family at a. -/
+def admitsMethod (F : Family) (κ : Scope) (a : Ty) {t : Ty} (c : Code [] t) : Bool :=
+  (kind a κ).any F.admits && decide (t = Ty.inst F.method a) && check κ c && isValue c.term
+
+theorem method_iff {c : Code [] t} :
+    admitsMethod F κ a c = true ↔
+      ∃ x : Member F κ a, t = Ty.inst F.method a ∧ x.method.term = c.term ∧ Valid κ c := by
+  simp only [admitsMethod,Bool.and_eq_true,decide_eq_true_eq,check_exact,value_iff]
+  constructor
+  · rintro ⟨⟨⟨adm,rfl⟩,ok⟩,value⟩
+    cases he : kind a κ with
+    | none => simp [he] at adm
+    | some u =>
+      rw [he] at adm
+      exact ⟨⟨u,he,adm,c,ok,value⟩,rfl,rfl,ok⟩
+  · rintro ⟨x,eq,raw,ok⟩
+    exact ⟨⟨⟨by rw [x.formed]; exact x.admitted,eq⟩,ok⟩,raw ▸ x.value⟩
+
+section Calls
+variable {t : Ty} {f : Code (shift []) (.arr F.method t)}
+
+def invoke (f : Code (shift []) (.arr F.method t)) (x : Member F κ a) : Term :=
+  .app (.inst (.tabs f.term)) x.method.term
+
+/-- A method call is part of the source. Only the preceding type
+    application disappears when the specialization is erased. -/
+theorem source_call (h : Bound F κ f m) (x : Member F κ a)
+    (formed : (kind (Ty.inst (.arr F.method t) a) κ).isSome = true)
+    (I : Kernel.Interface V) (D : SourceEntry.Definitions V) (s : Sequence.State) :
+    let r := Ty.inst t a
+    let after := Term.app f.term x.method.term
+    let p := SourceEntry.Body.eval (V := V) (invoke f x) .nil r
+    let q := SourceEntry.Body.eval (V := V) after .nil r
+    let X : Kernel.Port V := ⟨SourceEntry.empty,I.eval r,s⟩
+    SourceEntry.Derive I [] s p X ∧ SourceEntry.Contract I D p q ∧
+      SourceEntry.Derive I [] s q X ∧ Kernel.Step D.lower p.lower q.lower ∧
+      erase (invoke f x) = erase after ∧
+      ∀ n y, TargetRun n (erase after) y ↔
+        ∃ z, SourceRun n (invoke f x) z ∧ erase z = y := by
+  intro r after p q X
+  obtain ⟨u,hu⟩ := ((common_iff ..).mp h.stable).1
+  have body := (h.body u (by rw [hu]; rfl)).typed
+  have caller : Typed [] (invoke f x) r :=
+    .app (.inst (.tabs h.value body) a) x.valid.typed
+  have step : SourceEntry.Contract I D p q := .eval rfl (.fn (.typeBeta h.value))
+  obtain ⟨c,eq,ok⟩ := with_method (t := r) h x rfl formed
+  exact ⟨.eval caller .nil,step,.eval (by unfold after; rw [← eq]; exact ok.typed) .nil,step.lower,rfl,
+    fun _ _ => cost_exact caller⟩
+
+/-- The checking results provide the two derivations at the call.
+    There is no assumed implementation witness or successful run. -/
+theorem checked_call {c : Code [] u}
+    (body : accepts F κ f m = true) (method : admitsMethod F κ a c = true)
+    (formed : (kind (Ty.inst (.arr F.method t) a) κ).isSome = true)
+    (I : Kernel.Interface V) (D : SourceEntry.Definitions V) (s : Sequence.State) :
+    let r := Ty.inst t a
+    let p := SourceEntry.Body.eval (V := V) (.app (.inst (.tabs f.term)) c.term) .nil r
+    let q := SourceEntry.Body.eval (V := V) (.app f.term c.term) .nil r
+    let X : Kernel.Port V := ⟨SourceEntry.empty,I.eval r,s⟩
+    SourceEntry.Derive I [] s p X ∧ SourceEntry.Contract I D p q ∧
+      SourceEntry.Derive I [] s q X ∧ Kernel.Step D.lower p.lower q.lower := by
+  obtain ⟨x,_,raw,_⟩ := method_iff.mp method
+  rw [← raw]
+  obtain ⟨first,step,last,lower,_⟩ := source_call (accepts_iff.mp body) x formed I D s
+  exact ⟨first,step,last,lower⟩
+
+/-- The receiver representations may differ. A relation on Self
+    extends through the call if it relates the two actual methods
+    at the substituted signature. -/
+theorem related_call (h : Bound F κ f m) (x : Member F κ a) (y : Member F κ a')
+    (P : Relation.Cost) (A : Relation.Candidate)
+    (methods : Relation.Related (Relation.interp P F.method (Relation.extend A ρ))
+      n x.method.term y.method.term) :
+    Relation.Computes P (Relation.interp P t (Relation.extend A ρ))
+      n (invoke f x) (invoke f y) := by
+  obtain ⟨u,hu⟩ := ((common_iff ..).mp h.stable).1
+  have typed := (h.body u (by rw [hu]; rfl)).typed
+  have env : Relation.Environment P (Relation.extend A ρ) [] n Term.var Term.var :=
+    ⟨fun _ => .var,fun _ => .var,by simp⟩
+  have body : Relation.Computes P (Relation.interp P (.arr F.method t) (Relation.extend A ρ))
+      n (f.term.sub Term.var) (f.term.sub Term.var) :=
+    Relation.fundamental P typed env
+  have sub_id (v : Term) : v.sub Term.var = v := by
+    have idSub : Term.liftSub Term.var = Term.var := by funext i; cases i <;> rfl
+    induction v <;> simp_all only [Term.sub]
+  rw [sub_id] at body
+  intro k z limit run value
+  exact Relation.application
+    (Relation.afterRuns P _ (Relation.one (.typeBeta h.value)) (Relation.one (.typeBeta h.value))
+      (P.refl 0) (fun _ => body))
+    (methods.computes P) limit run value
+
+end Calls
+
+def dispatch : Code (shift []) (.arr reusable.method reusable.method) :=
+  .lam (.lam (.app (.var 1 rfl) (.var 0 rfl)))
+
+theorem selected_method :
+    admitsMethod reusable Identity.emptyScope .unit unitMember.method = true ∧
+    admitsMethod reusable Identity.emptyScope (.arr .unit .unit) unitMember.method = false ∧
+    accepts reusable Identity.emptyScope dispatch .unrestricted = true := by decide
+
+/-- Install a method, supply its receiver and execute the method.
+    The type application costs no additional function call. -/
+theorem dispatch_cost :
+    let call := Term.app (invoke dispatch unitMember) .unit
+    SourceRun 3 call .unit ∧ TargetRun 3 (erase call) .unit := by
+  intro call
+  have run : SourceRun (0 + (1 + (1 + (1 + 0)))) call .unit :=
+    .cons (.fn (.fn (.typeBeta .lam))) (.cons (.fn (.beta .lam))
+      (.cons (.beta .unit) (.cons (.beta .unit) .nil)))
+  exact ⟨run,run.erase_exact⟩
+
+#koto_audit method_iff
+#koto_audit source_call
+#koto_audit checked_call
+#koto_audit related_call
+#koto_audit selected_method
+#koto_audit dispatch_cost
+
 end Koto.RecursiveFunctions.Usage.Families

@@ -109,6 +109,27 @@ func (s *stream) transfer(b []byte, write bool) (int, error) {
 func (s *stream) Read(b []byte) (int, error)  { return s.transfer(b, false) }
 func (s *stream) Write(b []byte) (int, error) { return s.transfer(b, true) }
 
+func TestOneShotRejectsLiveTail(t *testing.T) {
+	for _, send := range []bool{false, true} {
+		for _, control := range []error{iox.ErrMore, errors.Join(iox.ErrMore, iox.ErrWouldBlock)} {
+			s := &stream{t, []byteCall{{send, 1, 1, control}}}
+			p := wire.NewStreams([]wire.StreamPeer{{Name: "peer", Conn: s, OneShot: true}})
+			for _, want := range []uint64{1, 0} {
+				var n uint64
+				var err error
+				if send {
+					n, err = p.SendBool(true)
+				} else {
+					_, n, err = p.ReceiveBool()
+				}
+				if n != want || err != wire.ErrLiveTail || p.Committed() != 0 {
+					t.Fatalf("send=%t: progress=%d control=%v commits=%d", send, n, err, p.Committed())
+				}
+			}
+		}
+	}
+}
+
 func TestEveryBallotCut(t *testing.T) {
 	signals := []error{nil, iox.ErrWouldBlock, iox.ErrMore, errors.Join(iox.ErrMore, iox.ErrWouldBlock)}
 	for _, send := range []bool{false, true} {

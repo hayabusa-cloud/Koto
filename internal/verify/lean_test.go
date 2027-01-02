@@ -121,6 +121,16 @@ func TestIndependentImageReplayRejectsChangedReturn(t *testing.T) {
 	if _, err := verify.CheckImageSource(t.Context(), string(proof), image, append(source, '\n')); err == nil || !strings.Contains(err.Error(), "source file differs from the proved endpoint source") {
 		t.Fatalf("independent Lean source check: %v", err)
 	}
+	// Change the source in all three places, keeping the old elaboration
+	// and graph. Equality of the supplied bytes alone cannot detect this.
+	e.Source = strings.Replace(e.Source, "send reply;", "send false;", 1)
+	if e.Source == string(source) {
+		t.Fatal("fixture needs a send of the received value")
+	}
+	certificate := lang.ImageCertificate(e, tree, out, e.Image)
+	if _, err := verify.CheckImageSource(t.Context(), certificate, lang.EncodeImage(e.Source, e.Image), []byte(e.Source)); err == nil || !strings.Contains(err.Error(), "FiniteText.derive") {
+		t.Fatalf("independent source elaboration: %v", err)
+	}
 }
 
 func requireLean(t *testing.T) {
@@ -511,8 +521,8 @@ func TestCertificateRejectsWrongClaims(t *testing.T) {
 	wrongResidual := out.Residual
 	wrongResidual.Resources = nil
 	for name, certificate := range map[string]string{
-		"altered payload": lang.Certificate(p.Program, out.Residual, wrongTarget),
-		"lost resource":   lang.Certificate(p.Program, wrongResidual, p.Actions),
+		"altered payload": lang.Certificate(p, out.Residual, wrongTarget),
+		"lost resource":   lang.Certificate(p, wrongResidual, p.Actions),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := verify.Check(t.Context(), certificate)
@@ -535,7 +545,7 @@ func TestBranchCertificateRejectsChangedDecision(t *testing.T) {
 	}
 	code := tree.Compact()
 	code[0].Next, code[0].No = code[0].No, code[0].Next
-	if _, err := verify.Check(t.Context(), lang.BranchCertificate(p.Program, tree, out, code)); err == nil || !strings.Contains(err.Error(), "decide") {
+	if _, err := verify.Check(t.Context(), lang.BranchCertificate(p, tree, out, code)); err == nil || !strings.Contains(err.Error(), "decide") {
 		t.Fatalf("accepted a graph that reverses received values: %v", err)
 	}
 }

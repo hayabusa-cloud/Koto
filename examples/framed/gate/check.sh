@@ -14,7 +14,7 @@ koto check -timeout "$timeout" -target "$gate/gate_koto.go" "$gate/gate.koto"
 koto compile -timeout "$timeout" -against "$gate/gate.koto" -o "$work/revised.ts" "$gate/revised.koto"
 # The original gate has offered a denial and still owes the player a key.
 koto relocate -timeout "$timeout" -pc 3 -o "$work/pending.lean" "$gate/gate.koto" "$gate/revised.koto"
-lake build Proof.RoleContract Proof.RoleMinimum Proof.EndpointHost
+lake build Proof.EndpointGo Proof.RoleMinimum Proof.EndpointReceipt
 cp "$gate/gate_koto.go.proof.lean" "$work/GateProgram.lean"
 cp "$gate/turn.lean" "$work/GateClient.lean"
 cp "$work/revised.ts.proof.lean" "$work/GateRevision.lean"

@@ -55,9 +55,8 @@ func validateLinks(ctx context.Context, root string, env []string, transport str
 		if err := runNative("test", "-race", "-count=1", "./..."); err != nil {
 			return err
 		}
-		for _, role := range []string{"ready", "away", "table", "referee"} {
-			d := "examples/lobby/" + role
-			if err := call(root, os.Stdout, "run", "./cmd/koto", "check", "-binding", d+"/host.json", "-host", d, "-target", d+"/role_koto.go", d+"/role.koto"); err != nil {
+		for _, example := range lobbyExamples {
+			if err := call(root, os.Stdout, example.args("check")...); err != nil {
 				return err
 			}
 		}
@@ -232,20 +231,20 @@ func validateBallots(ctx context.Context, root string, env []string) error {
 func validatePortableLobby(ctx context.Context, root string, env []string, runNative func(string, ...string) error) error {
 	const lobby = "examples/lobby"
 	demo := filepath.Join(root, lobby)
-	for _, role := range []string{"ready", "away", "table", "referee"} {
-		dir := lobby + "/" + role
+	for _, example := range lobbyExamples {
+		dir := example.host
 		image := dir + "/role.kir"
-		if role == "referee" {
+		if dir == lobby+"/referee" {
 			if err := runCommand(ctx, root, env, os.Stdout, "lake", "build", "Proof.Audit"); err != nil {
 				return err
 			}
 			if err := runCommand(ctx, root, env, os.Stdout, "lake", "env", "lean", "--run", dir+"/handler.lean", image); err != nil {
 				return err
 			}
-		} else if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "ir", "-o", image, dir+"/role.koto"); err != nil {
+		} else if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "ir", "-o", image, example.source); err != nil {
 			return err
 		}
-		if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "compile", "-binding", dir+"/host.json", "-host", dir, "-o", dir+"/role_koto.go", image); err != nil {
+		if err := runGo(ctx, root, env, os.Stdout, "run", "./cmd/koto", "compile", "-binding", example.binding(), "-host", dir, "-o", example.target(), image); err != nil {
 			return err
 		}
 	}

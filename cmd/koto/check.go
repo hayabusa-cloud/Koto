@@ -18,7 +18,7 @@ import (
 	"code.hybscloud.com/koto/internal/verify"
 )
 
-const roleAssumption = "parser, nominal type checking and Boolean normalization correspond to the authored role"
+const sourceAssumption = "Go lexical validation of identifiers and execution of the independent Lean reader"
 
 const goBlockNotice = "Go block parsed only. Use koto compile or koto check -target to check the host package."
 
@@ -118,7 +118,7 @@ func checkRole(ctx context.Context, path string, data []byte, role *lang.Role, i
 		"wire_fields":       role.WireFields(),
 		"required_bindings": bindings, "go_signatures": gogen.EndpointABI.Signatures(bindings),
 		"proof": proof, "checked": roleChecks(role),
-		"assumptions": checkAssumptions(role.Program.GoHost, roleAssumption, "host owns scheduling, custody and settlement"),
+		"assumptions": checkAssumptions(role.Program.GoHost, sourceAssumption, "host owns scheduling, custody and settlement"),
 	}
 	if role.Contract != nil {
 		report["service"] = role.Contract
@@ -168,7 +168,7 @@ func reportCheck(path string, source []byte, p lang.Program, residual lang.Resid
 		Signatures: gogen.EndpointABI.Signatures(requirements),
 		Residual:   residual, Proof: proof,
 		Checked:     []string{"source typing and exact residual obligations in F_seq", "canonical flat lowering in the checked model", "conditional polling bound in the checked model"},
-		Assumptions: checkAssumptions(p.GoHost, "source parser and Lean encoding correspondence", "no concrete host, physical execution, timing, or cost claim"),
+		Assumptions: checkAssumptions(p.GoHost, sourceAssumption, "no concrete host, physical execution, timing, or cost claim"),
 	})
 }
 
@@ -215,7 +215,7 @@ func reportBranchCheck(path string, source []byte, e lang.Endpoint, out lang.Bra
 		GraphNodes: len(graph), ResultType: out.Type, Requirements: requirements, Residual: out.Residual, Proof: proof,
 		Signatures:  gogen.EndpointABI.Signatures(requirements),
 		Checked:     checked,
-		Assumptions: checkAssumptions(e.GoHost, "source parser and direct surface encoding correspondence", "no concrete host, physical execution, timing, or cost claim"),
+		Assumptions: checkAssumptions(e.GoHost, sourceAssumption, "no concrete host, physical execution, timing, or cost claim"),
 	})
 }
 

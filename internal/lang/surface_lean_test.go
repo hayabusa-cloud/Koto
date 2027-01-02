@@ -114,7 +114,7 @@ func TestSurfaceCertificates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		certificate := lang.BranchCertificate(p.Program, tree, out, tree.Compact())
+		certificate := lang.BranchCertificate(p, tree, out, tree.Compact())
 		if strings.Contains(source, "shift ") && !strings.Contains(certificate, "theorem frame_refines") {
 			t.Fatalf("case %d omitted the proof from the return stack to the graph", i)
 		}
@@ -186,7 +186,7 @@ end Koto.Installed.Probe
 	}
 	rows := endpoint.Graph(forwardTree)
 	rows[rows[0].No].Action.Value.Bool = true
-	wrongSend := lang.BranchCertificate(endpoint.Program, forwardTree, forwardResult, rows)
+	wrongSend := lang.BranchCertificate(endpoint, forwardTree, forwardResult, rows)
 	if _, err := verify.Check(t.Context(), wrongSend); err == nil || !strings.Contains(err.Error(), "checkAt") {
 		t.Fatalf("expected graph rejection for wrong vote, got %v", err)
 	}
@@ -202,7 +202,7 @@ end Koto.Installed.Probe
 		t.Fatal(err)
 	}
 	tree.Next.Value.Bool = false
-	certificate := lang.BranchCertificate(p.Program, tree, out, tree.Compact())
+	certificate := lang.BranchCertificate(p, tree, out, tree.Compact())
 	if _, err := verify.Check(t.Context(), certificate); err == nil || !strings.Contains(err.Error(), "specialize source [] = some residual") || !strings.Contains(err.Error(), "decide") {
 		t.Fatalf("expected source-specialization rejection, got %v", err)
 	}
@@ -215,7 +215,7 @@ end Koto.Installed.Probe
 	}
 	tree = &lang.Tree{Kind: "return", Value: lang.Value{Type: lang.Unit}}
 	out = lang.BranchResult{Type: lang.Unit}
-	certificate = lang.BranchCertificate(p.Program, tree, out, tree.Compact())
+	certificate = lang.BranchCertificate(p, tree, out, tree.Compact())
 	if _, err := verify.Check(t.Context(), certificate); err == nil || !strings.Contains(err.Error(), "Surface.check source reserved initial") || !strings.Contains(err.Error(), "decide") {
 		t.Fatalf("expected all-arm source rejection, got %v", err)
 	}
@@ -235,7 +235,7 @@ end Koto.Installed.Probe
 	if err != nil {
 		t.Fatal(err)
 	}
-	certificate = lang.BranchCertificate(p.Program, tree, out, tree.Compact())
+	certificate = lang.BranchCertificate(p, tree, out, tree.Compact())
 	if _, err := verify.Check(t.Context(), certificate); err == nil || !strings.Contains(err.Error(), "Surface.check source reserved initial") {
 		t.Fatalf("expected original definition to fail admission, got %v", err)
 	}
@@ -251,7 +251,7 @@ end Koto.Installed.Probe
 	if err != nil {
 		t.Fatal(err)
 	}
-	certificate = lang.BranchCertificate(p.Program, tree, out, tree.Compact())
+	certificate = lang.BranchCertificate(p, tree, out, tree.Compact())
 	aVar, bVar := "(.var "+lang.LeanName("a")+")", "(.var "+lang.LeanName("b")+")"
 	bad := strings.Replace(certificate, "["+bVar+", "+aVar+"]", "["+bVar+", "+bVar+"]", 1)
 	if bad == certificate {
@@ -271,7 +271,7 @@ end Koto.Installed.Probe
 	if err != nil {
 		t.Fatal(err)
 	}
-	certificate = lang.BranchCertificate(p.Program, tree, out, tree.Compact())
+	certificate = lang.BranchCertificate(p, tree, out, tree.Compact())
 	edge := "[(.literal .unit), " + aVar + "]"
 	at := strings.LastIndex(certificate, edge)
 	if at < 0 {

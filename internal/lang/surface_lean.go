@@ -106,18 +106,18 @@ func (p Program) hasMoves() bool {
 	return p.Choice != nil && (p.Choice.Yes.hasMoves() || p.Choice.No.hasMoves())
 }
 
-// The checked Option.get makes the authored names and all scope exits part
-// of each source, image, trace, link and replacement certificate.
+// Require successful elaboration of every authored name and scope exit.
 func (p Program) leanLexicalSurface(joins bool) string {
 	elaborator := "OwnedSurface"
 	if joins {
 		elaborator = "JoinSelection"
 	}
 	inputs, term := p.leanInputs(), p.leanLexicalTerm()
+	expansion := fmt.Sprintf("(Koto.%s.elaborate %s %s)", elaborator, inputs, term)
 	if p.hasControl() {
-		term = fmt.Sprintf("(Koto.Delimited.admitted %s %s (by decide)).val", inputs, term)
+		expansion = fmt.Sprintf("((Koto.Delimited.expand %s %s).bind (Koto.%s.elaborate %s))", inputs, term, elaborator, inputs)
 	}
-	return fmt.Sprintf("((Koto.%s.elaborate %s %s).get (by decide))", elaborator, inputs, term)
+	return "(Koto.FiniteText.checked " + expansion + " (by decide))"
 }
 
 func (p Program) leanInputs() string {
@@ -131,6 +131,59 @@ func (p Program) leanInputs() string {
 	}
 	b.WriteByte(']')
 	return b.String()
+}
+
+func (p Program) leanResourceNames() string {
+	names := make([]string, len(p.Resources))
+	for i, r := range p.Resources {
+		names[i] = LeanName(r.Name)
+	}
+	return "[" + strings.Join(names, ", ") + "]"
+}
+
+func (p Program) hostOffset() string {
+	if p.GoHost == nil {
+		return "none"
+	}
+	return fmt.Sprintf("(some %d)", p.GoHost.open.Offset)
+}
+
+func (c *control) holeType() string {
+	if c.hole.root().kind == Bool {
+		return ".bool"
+	}
+	return ".unit" // Also covers an unconstrained, unused hole.
+}
+
+// A shift's input type comes from unification. Supply only the proposed
+// types, in source order. Lean resolves the binders and checks each use.
+func (p Program) holeTypes(types []string) []string {
+	switch {
+	case p.control != nil:
+		c := p.control
+		if c.kind == "shift" {
+			types = append(types, c.holeType())
+		}
+		return c.next.holeTypes(c.body.holeTypes(types))
+	case p.join != nil:
+		return p.join.body.holeTypes(types)
+	case p.Choice != nil:
+		return p.Choice.No.holeTypes(p.Choice.Yes.holeTypes(types))
+	}
+	return types
+}
+
+// WriteSourceCheck connects the certificate's program to the exact bytes
+// used by image replay. All expression names here are compiler-generated.
+func (e Endpoint) WriteSourceCheck(b *strings.Builder, witness, names, initial, source, expected string) {
+	var holes []string
+	if e.HasDelimitedControl() {
+		holes = e.authored.holeTypes(nil)
+	}
+	fmt.Fprintf(b, "def %s : ByteArray := ", witness)
+	WriteSourceBytes(b, e.Source)
+	fmt.Fprintf(b, "\n#guard Koto.FiniteText.derive %s %s [%s] = some (⟨%s, %s, %s⟩, %s)\n",
+		witness, e.hostOffset(), strings.Join(holes, ", "), names, initial, source, expected)
 }
 
 func (p Program) leanLexicalTerm() string {
@@ -169,11 +222,7 @@ func (p Program) leanLexicalTerm() string {
 			case "reset":
 				body(c.body)
 			case "shift":
-				hole := c.hole.root().kind
-				if hole == "" {
-					hole = Unit // unconstrained, never resumed
-				}
-				fmt.Fprintf(&b, "%s .%s ", LeanName(c.name), strings.ToLower(string(hole)))
+				fmt.Fprintf(&b, "%s %s ", LeanName(c.name), c.holeType())
 				body(c.body)
 			case "resume":
 				fmt.Fprintf(&b, "%s ", LeanName(c.name))

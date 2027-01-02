@@ -6,6 +6,7 @@ Run these commands from the repository root with Go 1.27 or newer. Choose the ch
 | --- | --- |
 | Documentation or formatting | [Static check](#static-check) — `GOWORK=off go run ./cmd/koto-validate -static` |
 | Proofs in progress | [Replay the supporting proofs](#replay-the-supporting-proofs) — `GOWORK=off go run ./cmd/koto-validate -proofs` |
+| Saved Go examples | [Check or refresh a saved example](#refresh-a-saved-go-example) with the compiler from the same checkout. |
 | Go dependencies or bundled sources | [Check the Go modules](#check-the-go-modules) — `bash examples/check-modules.sh` |
 | Compiler, proofs or distribution | [Full acceptance](#full-acceptance) — `GOWORK=off go run ./cmd/koto-validate -timeout 2h` |
 | Multiplayer host or transport | [Include the lobby](#multiplayer-host) by adding `-lobby`, `-lobby=tcp` or `-lobby=sess` to full acceptance. |
@@ -31,8 +32,8 @@ The script disables workspace mode, runs `go mod tidy -diff` and `go mod verify`
 | [Recurring roles](realization/roles.md) | Normalized turn contracts, reentry invariants, the exact set of safe resume rows and preservation of a linked period across local changes. | Nominal schemas and their bit representation, route inference, host commitments and custody. [Live series](examples/penalty-kick/series/play.mjs) · [Cross-target demo](examples/beacon/README.md) |
 | [Recorded roles](realization/roles.md#combine-independent-recordings) | A common history or a refusal, the exact FIFO capacity threshold, pending bits and per-role ownership. For a [measured slot](realization/execution.md#one-measured-frame-slot), reconstruction of each loan and its terminal. | Nominal messages and their field layout, actual peer identities and faithful polls and provider counters. |
 | [Staged execution](correspondence.md#from-a-source-argument-to-a-running-endpoint) | Preservation, progress, reconstruction across worker changes and exact dispatch reads for admitted prefixes. | Slot kinds, complete event reporting, continuous custody and the same loan assignment at replacement. |
-| Finite sequencing (`F_seq`) | Typed send, receive, close and release, the exact residual and lowering, and an additive logical action cost. | Source parsing and encoding, the Go call recognizer, and the meaning of each host commitment. [Compiler contract](compiler.md#evidence-and-trust-boundary) |
-| Finite branching (`F_branch`) | All-arm source typing, Boolean specialization, runs under the same replies, exact branch returns and [instruction count bounds](examples/branching/README.md#portable-image). | The frontend encodes the source. The host supplies the observed replies and preserves uncommitted work. [Branch correspondence](realization/branching.md#control-graph-and-proofs) |
+| Finite sequencing (`F_seq`) | Typed send, receive, close and release, the exact residual and lowering, and an additive logical action cost. | Go identifier validation, the target compiler and the meaning of each host commitment. [Compiler contract](compiler.md#evidence-and-trust-boundary) |
+| Finite branching (`F_branch`) | All-arm source typing, Boolean specialization, runs under the same replies, exact branch returns and [instruction count bounds](examples/branching/README.md#portable-image). | The independent reader checks the encoding. The host supplies the observed replies and preserves uncommitted work. [Branch correspondence](realization/branching.md#control-graph-and-proofs) |
 | [Finite protocols](realization/ports.md#replay-the-peer-assignments) | Rank bounds, ordered peers, [peer codes and exchange numbers](realization/ports.md#bind-a-custom-transport) at both ends, [output indices](realization/ports.md#run-a-role-inside-a-go-service) at the sender, token locations at each prefix and conditional poll bounds. Replay checks the manifest and endpoint files. | Source elaboration, schema fingerprints, stable inputs and faithful delivery to the designated peer. [Address tests](internal/link/ports_test.go) |
 | [Local decisions](realization/ports.md#choose-from-one-observation) | The least common answer at every tag, its use at each send and return, and agreement with the linked plan and compact register layout. | The author supplies the possible cases. The frontend resolves names and groups the rows. [Substitution tests](internal/lang/protocol_choice_test.go) and [linked replay](internal/link/port_cut_test.go) |
 | [Conflicting rows](realization/ports.md#when-the-player-knows-too-little) | [For any finite answer type](examples/ports/Conflict.lean), the selected rows exclude every rank and each is necessary within the group. | The frontend maps positions and constructor names to the normalized rows. [The tests](internal/lang/protocol_choice_test.go) check all 343 triples of nonempty subsets of three answers. |
@@ -47,10 +48,12 @@ The script disables workspace mode, runs `go mod tidy -diff` and `go mod verify`
 | [Linked histories](realization/ports.md#check-a-running-game) | Agreement with the linked calls, reachable positions, outstanding deliveries, ticket custody and remaining poll credit. The [prefix test](internal/link/port_cut_test.go) checks all 88 pairs of stopping points, including each unfinished role's missing producers, blocking loans and retry balance at every reachable pair. | Each host must report its own observations and loans faithfully. The ordering proof assumes no queue capacity limit. Physical completion and future service remain host obligations. |
 | [Parallel calls](realization/ports.md#how-far-can-play-continue) | Earliest rounds for the linked suffix under the recorded loans. The [schedule test](internal/link/port_rounds_test.go) compares every reachable pair with independent exploration and follows a delayed delegation across three roles. Tag and manual CI runs also [replay eight matches](realization/ports.md#play-eight-matches) on generated Go workers. | At most one successful call per role per round, with no new owner events between checks. Producers must finish before their consumers' round. |
 | Typed joins | Both arms supply the continuation's scalar values and owned resources. Reuse of a continuation preserves the operations on each path, including the identity and order of releases. | The physical binding must identify the corresponding owners. [Join rules](realization/branching.md#passing-arguments-to-a-common-continuation) |
-| Portable endpoint (`.kir`) | The independent reader checks the file, its graph and its correspondence to the encoded source. A different graph can implement the same source. | Source parsing and its encoding remain in the trusted frontend. [Artifact replay](realization/endpoint-ir.md#export-and-replay) |
+| Portable endpoint (`.kir`) | The independent reader checks the file, its graph and its correspondence to the encoded source. A different graph can implement the same source. | Replay assumes a trusted certificate, the matching proof library and correct evaluation of the reader. [Artifact replay](realization/endpoint-ir.md#export-and-replay) |
 | Direct Go and five host-driven targets | Direct Go checks calls recovered from the emitted code against the source. Projection checks offered operations and next addresses and reproduces each selected artifact. | Go, C++17, C#, TypeScript and WebAssembly execute through their own compilers or engines. Native probes exercise their entry points. [Target contract](realization/endpoint-ir.md#project-to-a-host-driven-target) |
 
 For one framed sender, Lean follows the accepted receipt across worker handoffs and an arbitrary finite sequence of release polls. The first matching, settled record lets the sender return its buffer. The example supplies an independent proof export and a Linux execution. [Framed send](examples/framed/README.md) · [Broader calculus obligations](metatheory/properties.md)
+
+The [recurring exchange](examples/framed/README.md#generate-both-sides-of-round) runs both generated participants over framed and stream connections. Its [provider check](realization/lifetime.md#derive-the-inventory-from-the-provider) derives the outstanding sends from queue operations. The loopback tests compare direct and generated control and check block returns separately from receipt charges.
 
 The [native table](examples/framed/README.md#generate-the-table-and-both-players) checks generated commands against direct Go and kills a worker before and after send admission. A successor recovers the unresolved poll at the original owner. The [service test](examples/framed/testdata/native/service_test.go) rotates grants after each poll. The [inventory test](examples/framed/testdata/native/owner_test.go) exercises every subset of the two retries and checks the live receipt charges before and after release.
 
@@ -313,7 +316,7 @@ Lean reads the imports of every `.lean` file directly in `examples/`. The valida
 
 Three examples run with `--run`. The [causal certificate](examples/causal.lean) and [retirement schedule](examples/retirement.lean) programs enumerate finite cases. The [two-site example](examples/facet-run.lean) compares three launch rules with the same placement options.
 
-`PASS proofs` covers this replay. You can run it before regenerating saved Go records. Run [full acceptance](#full-acceptance) to check those records, the Go tests, generated history and target correspondence.
+`PASS proofs` covers this replay. You can run it before [refreshing saved Go examples](#refresh-a-saved-go-example). Run [full acceptance](#full-acceptance) to check the records, Go tests, generated history and target correspondence.
 
 The standalone validator checks the following groups of claims.
 
@@ -456,7 +459,7 @@ The validator runs the checks in this order.
 1. Go/Koto formatting and local documentation checks. Koto formatting checks frontend syntax; it does not imply source typing or proof acceptance.
 2. Module identity through `go mod edit -json`, which parses the staged `go.mod` without rewriting it. The module must be `code.hybscloud.com/koto`; comments, directive order, and quoted paths follow Go's module syntax.
 3. `go vet ./...`.
-4. `koto doctor -json` checks the installed Go and pinned Lean/Lake tools. Before starting the race suite, the validator compares the reported Lean toolchain and proof input digest with the saved Go records for the exchange, echo, framed sender, gate and four lobby roles. It lists stale records together so you can recompile the affected examples in one pass. With `-root`, the selected distribution supplies both the compiler and the records. A match still requires the target checks below.
+4. `koto doctor -json` checks the installed Go and pinned Lean/Lake tools. Before the race suite, the validator compares the [saved Go records](#refresh-a-saved-go-example) with that compiler's proof inputs and the files in the selected distribution. This covers the exchange, echo, framed sender, gate and four lobby roles.
 5. `go test -race -count=1 ./...` with Lean required and the remaining validation time as the test timeout. CLI tests pass their remaining test budget to each fresh proof build.
 6. `koto infer` on a pair of injections and `koto check -json` on the sequencing and branching examples.
 7. `koto check -target` on both saved compiler examples and `koto ir -check` on the saved echo image and proof against its current source. The [named execution example](examples/branching/Named.lean) imports that certificate to check a blocked send across a worker change, a wrong payload and a premature release.
@@ -476,6 +479,31 @@ The pinned Lean toolchain must already be installed. Child checks disable Go wor
 
 `PASS static` confirms only formatting and documentation checks. Full success ends with `PASS standalone acceptance: ...`. A failure stops the gate. For a subprocess failure, inspect the last `RUN` line and its diagnostic.
 
+### Refresh a saved Go example
+
+Changing a Go host method can leave the generated endpoint unchanged. Before the race tests, the validator compares each `_koto.go.json` record with the selected compiler's Lean toolchain and proof inputs. It checks the Koto source and binding, the recorded Go sources and embedded files, and the generated Go file and Lean certificate.
+
+The validator compares the saved target with `go env GOOS GOARCH`. For matching targets, it uses `go list -find` to check each host's import path, selected Go sources and embedded files. A module rename can change the import path even when the files stay the same.
+
+If you replace a map with a directory of tiles under `//go:embed maps`, the validator lists the old map as removed and the tiles as added. If the generated machine is the only Go file left, the validator checks whether the endpoint now supplies the host in a [Go block](compiler.md#embedding-go).
+
+The validator and `koto compile` use the same JSON reader for saved records. If a record is truncated or contains an unknown field, the validator names the record and continues checking the other examples. Restore the matching record before rebuilding.
+
+If the OS or architecture differs, check which target you intended before regenerating anything. For an intentional package or input change, review the suggested rebuild and run it from the root of the selected distribution.
+
+For example, after an intentional change to the [echo endpoint](examples/branching/echo.koto), rebuild it and check the saved result.
+
+```sh
+GOWORK=off go run ./cmd/koto compile -binding examples/branching/host.json \
+  -host examples/branching examples/branching/echo.koto
+GOWORK=off go run ./cmd/koto check -binding examples/branching/host.json \
+  -host examples/branching -target examples/branching/echo_koto.go examples/branching/echo.koto
+```
+
+Omitting `-o` lets the compiler check the previous Go file and certificate against their record before replacing them. Each shipped example needs all three files. If a generated file differs or the set is incomplete, [recover the matching files](tooling.md#generate-code) first.
+
+Run `koto check -target` after rebuilding. It regenerates the method, type-checks the host package and replays the proof.
+
 ## Options and Environment
 
 Use `-root directory` to select another Koto distribution in any mode. Choose at most one of `-static`, `-proofs` and an enabled `-lobby`.
@@ -488,7 +516,7 @@ The validator allows up to one additional second per subprocess to close capture
 
 Acceptance leaves original source and saved artifacts unchanged. Successful working-tree checks do not establish that all files have been included in a published distribution.
 
-The saved example evidence identifies Linux/amd64. On another native target, first regenerate it with the [compile command](examples/compiler/README.md#run) under that target. Verification deliberately rejects mismatched environments. This gate does not run urex or claim real-kernel, network, timing, or general physical-cost validation.
+The saved examples target Linux/amd64. To verify a host on another supported platform, [regenerate its files](#refresh-a-saved-go-example) on that platform first. The target check rejects mismatched build environments. The [framed example](examples/framed/README.md#run) exercises `urex` separately. Standalone acceptance makes no claim about kernel execution, network performance or physical costs.
 
 ## Troubleshooting
 
@@ -498,5 +526,6 @@ The saved example evidence identifies Linux/amd64. On another native target, fir
 | `staging directory must be outside source` | Set `TMPDIR` to a directory outside the selected distribution, including after resolving symlinks. |
 | `distribution entry must be a regular file` | Check the named entry. Supply regular files and directories in the distribution; selected symlinks and special files are rejected. |
 | `required toolchain ... is not installed` | Run in an environment with the exact version in `lean-toolchain`; the gate does not install it. |
+| `check the saved Go examples` | Review the changed paths. [Refresh the affected examples](#refresh-a-saved-go-example) if the input changes were intentional. |
 | A command times out | Check the last `RUN` line. The validator reports `context deadline exceeded` alongside the child status when the [shared deadline](#options-and-environment) expires during a failed command. For a direct `go test` run, check its own `-timeout`. A partial run cannot establish acceptance. |
 | `evidence mismatch: ...` | Review the named changed input and follow the [compiler recovery guidance](compiler.md#diagnostics). Regenerate the saved example for the current native target when required. |

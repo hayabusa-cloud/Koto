@@ -56,7 +56,9 @@ The script compiles the server against a [Go host](testdata/round/round_host.go)
 
 The server keeps [two local histories](../execution/README.md#record-the-worker-and-owner-separately). The worker records polls and the owner records admissions and completions. Both record a successful release. The proof checks that every order preserving these histories gives the same next instruction and outstanding loans. The provider readings narrow down where the actual admissions and completions occurred.
 
-The script also checks what would happen if the player chose differently. [Lean reads both Koto files](testdata/round/Play.lean) and relates each role to its table for every finite sequence of polls. For this server binding, [an independent printer](testdata/round/Emitted.lean) reconstructs the Go file from the switch arms used in the proof. Changing a branch, the completion flag on a retry or the name of a host method breaks the comparison. The live test exercises the compiled Go and the provider on the two rounds above.
+The live test covers two rounds. [Lean reads both roles](testdata/round/Play.lean) and checks their behavior for every finite sequence of polls, including choices the player could have made.
+
+The [server binding](testdata/round/binding.json) names the Go method for each action. The [same Lean renderer](../../Proof/EndpointGo.lean) that checks a compiled endpoint uses those names to reconstruct the server from its switch arms. The [comparison](testdata/round/Emitted.lean) covers every byte of the Go file. Changing a branch, reporting completion on a retry, or calling a different method breaks the match.
 
 Each 8,193-byte banner occupies two provider blocks. Before dispatching the last completion, the test lets the player read the final byte. At that point the provider has returned only the two blocks of the first frame. Dispatching the completion raises the count to four without sending another bit.
 
@@ -151,6 +153,36 @@ The [script](revision.sh) checks both images against the same source, compiles b
 
 The [three-way verdict](testdata/port/verdict.koto) separates acquisition from publication. Its [host](testdata/port/payload.go) retains a sealed record on a refused send and uses the same native receipt for release. Run `sh examples/framed/port.sh` from the Koto root with the same runtime setup to exercise both handoff schedules. [Protocol semantics](../../realization/ports.md)
 
+## Generate both sides of Round
+
+The [two-round example](#two-rounds-share-one-frame-slot) lets you inspect a handwritten host. You can also generate the host for each participant. The server sends a banner and the player sends a choice. Both send first, so each side needs somewhere to keep the incoming message until it reaches its receive.
+
+From the repository root, put the two sources beside their manifest and compile a package for each role.
+
+```sh
+work=$(mktemp -d)
+cp examples/execution/round.koto examples/framed/testdata/round/player.koto examples/framed/testdata/round/room.json "$work/"
+for role in server player; do
+  mkdir "$work/$role"
+  koto link -repeat -role "$role" -package "$role" -transport framed \
+    -o "$work/$role/$role.go" "$work/room.json"
+done
+```
+
+Pass `-check` to compare both saved files with a fresh compilation. To use fixed-width records over a byte stream, choose `-transport stream` on both sides. Both encodings use one payload byte by default. The two packages import `code.hybscloud.com/koto/custody` and the [native runtime](go.mod).
+
+The [driver](testdata/exchange/exchange_test.go) supplies addresses and schedules the work. Each participant serializes these calls.
+
+1. Call `Open` with the other role’s name as the address key. One side listens on `listen://127.0.0.1:0` and announces the bound address to the other.
+2. Start at `worker.Drive(1)`. If the report is lost, repeat its number to recover it, even after `session.Replace`. A received `Blocked` report counts as an attempt. Service the connection with `session.Poll()` and use the **next** number to retry.
+3. After `Done`, call `session.Settle()`. On `iox.ErrWouldBlock`, keep polling and retry settlement. Always call `session.Shutdown()` once when finished, including on failure.
+
+Run `sh examples/framed/exchange.sh` under the [Linux prerequisites](#run). The test chooses `-record-bytes 8193` on both sides so the final payload byte occupies a second block. It compares generated and direct control, fills the only slot, replaces a worker and stops a send while its last completion is pending. The peer can already have every byte while the sender still owes a block return.
+
+In [the retry test](testdata/exchange/retry_test.go), the owner accepts call 1 and loses its reply. A second worker process repeats call 1 before the owner handles the final completion. The test compares retaining the original grant with replacing it. A replacement without the owner fails, and a revoked grant can neither recover call 1 nor issue call 2. In both runs a separate peer process receives one record. The owner returns two blocks, then drains the connection on shutdown. All processes run on one machine.
+
+To [check the provider transitions](../../realization/lifetime.md#derive-the-inventory-from-the-provider), run `sh examples/framed/exchange.sh "$src"` with a clean source tree for the `urex` version in [go.mod](go.mod) and the module dependencies in the Go cache. This mode rebuilds the proof from source without opening a socket. To save it for independent replay, export `KOTO_EXCHANGE_EXPORT` with a new output path before running the script. Then run `lake check --from-export "$KOTO_EXCHANGE_EXPORT" --paranoid` on the resulting file.
+
 ## Generate the table and both players
 
 In the multiplayer example, Ada and Bo send bids of the same type. The [table](testdata/award/table.koto) considers the north bid first, and the [lineup](testdata/award/round.json) seats Ada in the north. Ada therefore wins regardless of which bid arrives first. Swapping the seats changes the winner.
@@ -171,7 +203,7 @@ To embed the table in a Go server, add `-package award` to the [linked role comm
 
 The table receives two bids before it sends its first award. Both endpoints know that award as exchange 2. The table stores it as output 0. To retry the award after a confirmed loss, the successor reads `peer_code` and `output_index` from the table's send in the same [link report](../../realization/ports.md#run-a-role-inside-a-go-service) the clients use.
 
-In the loss test, the relay discards the first reply before either client sees it. The original owner still holds the receipt. A successor takes over, retries the recorded answer once and sends the other reply. The test also checks a direct Go implementation under the same schedule, including a blocked release, a stale worker and a move that would abandon the original owner.
+In the loss test, the relay discards the first reply before either client sees it. The original owner still holds the receipt. A successor takes over, retries the recorded answer once and sends the other reply. The generated and handwritten Go implementations face the same faults, including a blocked release, a stale worker and a move that would abandon the original owner. The test reports dispatches by operation. Separate runs can take different numbers of polls.
 
 The [interruption test](testdata/native/drive_test.go) stops a worker process just before or just after the first send. In the second case, both the worker and the player miss a reply. Each needs a different recovery step.
 
@@ -182,7 +214,9 @@ The [interruption test](testdata/native/drive_test.go) stops a worker process ju
 
 This policy retains the replacement copy until final drain. The table can reserve four output records for two sends with one possible retry each. The test uses three. Given a known loss and a choice of schedules, the [route planner](#retry-an-award-on-a-new-route) can find a smaller reservation.
 
-To compare the table’s polling method with [direct Go](testdata/native/owner_test.go), run `KOTO_COMPARE_CODE=1 sh examples/framed/native.sh`. The script compares instruction bytes and call relocations in one build without race instrumentation. This check is specific to the two methods, compiler and architecture. It excludes worker records, transport setup and kernel work.
+While the release is blocked, the test measures allocations for both methods against the same live owner. It copies only the worker’s position and data. The probes leave both unchanged and count separately from the workload. After settlement, the test checks that the owner still remembers every issued identity.
+
+To compare the table’s polling method with [direct Go](testdata/native/owner_test.go), run `KOTO_COMPARE_CODE=1 sh examples/framed/native.sh`. For each provider the script compares instruction bytes and relocation records in one build without race instrumentation. It also counts disassembled instructions and static call sites. These counts apply to the two methods on that compiler and architecture. The [polling cost proofs](../../realization/finite-contract.md#recurring-service-and-polling-cost) compare operations on a shared input history. Neither comparison measures kernel work or end-to-end latency.
 
 ## Follow a buffer across a handoff
 

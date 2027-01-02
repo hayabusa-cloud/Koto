@@ -66,6 +66,33 @@ theorem named_exit (permit : D → Prop) (d : D) :
     observe (tail true) () permit label (.abort d) none ↔ permit d := by
   simp [observe]
 
+open CloseCut (dispose waiting finished frames)
+
+inductive Exit where
+  | disconnect
+
+/-- In this example error 7 is terminal for the sole active role.
+    The owner supplies a separate finalization route. -/
+def permits (routed : Bool) (ctrl : Sequence.Control) : Exit → Sequence.State → Sequence.State → Prop
+  | .disconnect, s, t => routed = true ∧ ctrl = .fail 7 ∧
+      s.session = some .end ∧ t.session = none ∧ s.owned = t.owned
+
+theorem routed_exit (m : Kernel.Depth) (rs : List Sequence.Resource) :
+    let slot := (some (Kernel.capture m 0 (frames .before)),waiting.frame rs)
+    let spent := (none,finished.frame rs)
+    let finish := dispose (permits true (.fail 7)) .before m rs
+    finish (.abort .disconnect) slot spent ∧
+    ¬ finish .discard slot spent ∧
+    ¬ dispose (permits false (.fail 7)) .before m rs (.abort .disconnect) slot spent ∧
+    ¬ dispose (permits true .wouldBlock) .before m rs (.abort .disconnect) slot spent ∧
+    ∀ u next, ¬ finish u spent next := by
+  have test := fun routed ctrl =>
+    CloseCut.terminal (permits routed ctrl) .disconnect m true rs
+  obtain ⟨_,reject,iffAbort,spent⟩ := test true (.fail 7)
+  exact ⟨iffAbort.mpr ⟨rfl,rfl,rfl,rfl,rfl⟩,reject,
+    fun h => Bool.noConfusion (((test false (.fail 7)).2.2.1.mp h).1),
+    fun h => Sequence.Control.noConfusion (((test true .wouldBlock).2.2.1.mp h).2.1),spent⟩
+
 /-- The event is already visible even when the runner admits no exit. -/
 theorem pending_without_exit :
     (∃ k, erase (request true) () = Tree.ask () k) ∧
@@ -96,6 +123,7 @@ theorem choice_of_answer :
 #koto_audit no_exit
 #koto_audit disposal_observable
 #koto_audit named_exit
+#koto_audit routed_exit
 #koto_audit pending_without_exit
 #koto_audit choice_of_answer
 

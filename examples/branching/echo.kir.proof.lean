@@ -11,6 +11,8 @@ def initial : State := ⟨[⟨.buffer, 0⟩], some (.recv .bool (.send .bool .en
 def expected : Result := ⟨.bool, ⟨[], none⟩⟩
 def target : Code := [.receive 1 5, .action (.send (.bool true)) 2, .action .close 3, .action (.release ⟨.buffer, 0⟩) 4, .ret (.bool true), .action (.send (.bool false)) 6, .action .close 7, .action (.release ⟨.buffer, 0⟩) 8, .ret (.bool false)]
 def reserved : List String := [(String.ofList ['p','a','y','l','o','a','d'])]
+def witness : ByteArray := ⟨#[114,101,115,111,117,114,99,101,32,98,117,102,102,101,114,32,112,97,121,108,111,97,100,59,10,115,101,115,115,105,111,110,32,63,66,111,111,108,46,33,66,111,111,108,46,101,110,100,59,10,114,101,99,118,32,66,111,111,108,32,97,115,32,114,101,112,108,121,59,10,105,102,32,114,101,112,108,121,32,123,10,32,32,115,101,110,100,32,114,101,112,108,121,59,10,32,32,99,108,111,115,101,59,10,32,32,114,101,108,101,97,115,101,32,112,97,121,108,111,97,100,59,10,32,32,114,101,116,117,114,110,32,114,101,112,108,121,59,10,125,32,101,108,115,101,32,123,10,32,32,115,101,110,100,32,114,101,112,108,121,59,10,32,32,99,108,111,115,101,59,10,32,32,114,101,108,101,97,115,101,32,112,97,121,108,111,97,100,59,10,32,32,114,101,116,117,114,110,32,114,101,112,108,121,59,10,125,10]⟩
+#guard Koto.FiniteText.derive witness none [] = some (⟨reserved, initial, source⟩, expected)
 theorem source_accepted : Koto.Surface.check source reserved initial = some expected := by decide
 theorem specialized : Koto.Surface.specialize source [] = some program :=
   Koto.SharedReceive.source (p := source) (r := residual) (by decide)
@@ -106,4 +108,4 @@ theorem image_quotient : Koto.LayoutMap.Quotient target program :=
     (List.Pairwise.imp (fun ne eq => ne (congrArg _ eq)) (List.pairwise_map.mp image_distinct))
 #print axioms image_quotient
 end Koto.BranchCertificate
-def main (args : List String) : IO UInt32 := Koto.EndpointImage.replay ⟨#[114,101,115,111,117,114,99,101,32,98,117,102,102,101,114,32,112,97,121,108,111,97,100,59,10,115,101,115,115,105,111,110,32,63,66,111,111,108,46,33,66,111,111,108,46,101,110,100,59,10,114,101,99,118,32,66,111,111,108,32,97,115,32,114,101,112,108,121,59,10,105,102,32,114,101,112,108,121,32,123,10,32,32,115,101,110,100,32,114,101,112,108,121,59,10,32,32,99,108,111,115,101,59,10,32,32,114,101,108,101,97,115,101,32,112,97,121,108,111,97,100,59,10,32,32,114,101,116,117,114,110,32,114,101,112,108,121,59,10,125,32,101,108,115,101,32,123,10,32,32,115,101,110,100,32,114,101,112,108,121,59,10,32,32,99,108,111,115,101,59,10,32,32,114,101,108,101,97,115,101,32,112,97,121,108,111,97,100,59,10,32,32,114,101,116,117,114,110,32,114,101,112,108,121,59,10,125,10]⟩ Koto.BranchCertificate.target args
+def main (args : List String) : IO UInt32 := Koto.EndpointImage.replay Koto.BranchCertificate.witness Koto.BranchCertificate.target args
